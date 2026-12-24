@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MotionEventList } from './MotionEventList';
@@ -205,7 +206,7 @@ describe('Activity timeline', () => {
     fireEvent.change(screen.getByLabelText('Sort activity'), {
       target: { value: 'old' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /^Household/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Motion \d+$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
     expect(await screen.findByText('reset')).toBeVisible();
     expect(screen.getByRole('searchbox')).toHaveValue('');
@@ -216,6 +217,255 @@ describe('Activity timeline', () => {
       'true',
     );
   });
+
+  it('queries recording history beyond the default timeline and keeps filters on later pages', async () => {
+    localStorage.setItem('motion-test:camera', 'camera-one');
+    localStorage.setItem('motion-test:time', 'all');
+    const householdEvent = (
+      id: string,
+      eventType: string,
+      occurredAt: string,
+    ) => ({
+      id,
+      eventType,
+      occurredAt,
+      cameraSourceId: 'camera-one',
+      deviceName: 'Hallway phone',
+      sourceName: 'Rear camera',
+      metadata: {},
+    });
+    const fetch = vi.fn((url: string) => {
+      const params = new URL(url, 'https://beacon.test').searchParams;
+      if (!url.startsWith('/api/activity'))
+        return Promise.resolve(response([event('motion-only')]));
+      const recordings = params
+        .getAll('eventType')
+        .includes('recording_failed');
+      return Promise.resolve({
+        ...response([]),
+        json: () =>
+          Promise.resolve({
+            events: !recordings
+              ? []
+              : params.get('offset') === '0'
+                ? [
+                    householdEvent(
+                      'failed-clip',
+                      'recording_failed',
+                      new Date().toISOString(),
+                    ),
+                  ]
+                : [
+                    householdEvent(
+                      'ready-clip',
+                      'recording_available',
+                      new Date(Date.now() - 60_000).toISOString(),
+                    ),
+                  ],
+            total: recordings ? 2 : 0,
+          }),
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<MotionEventList {...props} includeHouseholdActivity />);
+    await screen.findByText('motion-only');
+    const initialMotionCalls = fetch.mock.calls.filter(([url]) =>
+      url.startsWith('/api/motion-events'),
+    ).length;
+    fireEvent.click(screen.getByRole('button', { name: /^Recordings/ }));
+    await screen.findByText('Recording failed');
+    expect(screen.queryByText('motion-only')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Recording available');
+    const pages = fetch.mock.calls
+      .map(([url]) => new URL(url, 'https://beacon.test'))
+      .filter(
+        (url) =>
+          url.pathname === '/api/activity' && url.searchParams.has('eventType'),
+      );
+    expect(pages.map((url) => url.searchParams.get('offset'))).toEqual([
+      '0',
+      '1',
+    ]);
+    for (const page of pages) {
+      expect(page.searchParams.get('cameraId')).toBe('camera-one');
+      expect(page.searchParams.has('since')).toBe(false);
+      expect(page.searchParams.getAll('eventType')).toContain(
+        'recording_available',
+      );
+      expect(page.searchParams.getAll('eventType')).not.toContain(
+        'device_offline',
+      );
+    }
+    expect(
+      fetch.mock.calls.filter(([url]) => url.startsWith('/api/motion-events')),
+    ).toHaveLength(initialMotionCalls);
+  });
+
+  it('returns to authorized motion history when a selected security filter loses administrator access', async () => {
+    const fetch = vi.fn((url: string) =>
+      Promise.resolve(
+        url.startsWith('/api/activity')
+          ? {
+              ...response([]),
+              json: () =>
+                Promise.resolve({
+                  events: [
+                    {
+                      id: 'privacy-event',
+                      eventType: 'privacy_enabled',
+                      occurredAt: new Date().toISOString(),
+                      metadata: {},
+                    },
+                  ],
+                  total: 1,
+                }),
+            }
+          : response([event('allowed-motion', new Date().toISOString())]),
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    const view = render(
+      <MotionEventList {...props} includeHouseholdActivity />,
+    );
+    await screen.findByText('allowed-motion');
+    fireEvent.click(screen.getByRole('button', { name: /^Security/ }));
+    await waitFor(() =>
+      expect(
+        fetch.mock.calls.some(([url]) =>
+          new URL(url, 'https://beacon.test').searchParams
+            .getAll('eventType')
+            .includes('privacy_enabled'),
+        ),
+      ).toBe(true),
+    );
+    await screen.findByText('Privacy mode enabled');
+    const privateCalls = fetch.mock.calls.filter(([url]) =>
+      url.startsWith('/api/activity'),
+    ).length;
+    view.rerender(
+      <MotionEventList {...props} includeHouseholdActivity={false} />,
+    );
+    await screen.findByText('allowed-motion');
+    expect(screen.queryByText('Privacy mode enabled')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Security/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /^Motion \d+$/ }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      fetch.mock.calls.filter(([url]) => url.startsWith('/api/activity')),
+    ).toHaveLength(privateCalls);
+  });
+
+  it.each([
+    ['upload_failed', 'The clip could not be uploaded.'],
+    [
+      'private-provider-error-with-sensitive-data',
+      'No recognized reason was recorded.',
+    ],
+    ['__proto__', 'No recognized reason was recorded.'],
+  ])(
+    'shows a safe failure reason for %s without treating audit success as clip success',
+    async (reason, message) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          Promise.resolve(
+            url.startsWith('/api/activity')
+              ? {
+                  ...response([]),
+                  json: () =>
+                    Promise.resolve({
+                      events: [
+                        {
+                          id: 'failure-detail',
+                          eventType: 'recording_failed',
+                          occurredAt: new Date().toISOString(),
+                          success: true,
+                          metadata: {
+                            reason,
+                            token: 'sensitive-share-token',
+                            providerError:
+                              'private-provider-error-with-sensitive-data',
+                          },
+                        },
+                      ],
+                      total: 1,
+                    }),
+                }
+              : response([]),
+          ),
+        ),
+      );
+      render(<MotionEventList {...props} includeHouseholdActivity />);
+      fireEvent.click(await screen.findByText('Recording failed'));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('Recorded outcome')).toBeVisible();
+      expect(
+        within(dialog).getAllByText('Recording failed').length,
+      ).toBeGreaterThan(0);
+      expect(dialog).toHaveTextContent(message);
+      expect(dialog.innerHTML).not.toContain('sensitive-share-token');
+      expect(dialog.innerHTML).not.toContain(
+        'private-provider-error-with-sensitive-data',
+      );
+      expect(within(dialog).queryByText('Succeeded')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    '2030-03-10T12:00:00.000Z',
+    'https://private.example/sensitive-share-token',
+    '2030-02-30T12:00:00.000Z',
+  ])(
+    'describes share expiry as historical information and never exposes share metadata (%s)',
+    async (expiresAt) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          Promise.resolve(
+            url.startsWith('/api/activity')
+              ? {
+                  ...response([]),
+                  json: () =>
+                    Promise.resolve({
+                      events: [
+                        {
+                          id: 'share-detail',
+                          eventType: 'recording_share_link_created',
+                          occurredAt: new Date().toISOString(),
+                          metadata: {
+                            expiresAt,
+                            token: 'sensitive-share-token',
+                            url: 'https://private.example/sensitive-share-token',
+                          },
+                        },
+                      ],
+                      total: 1,
+                    }),
+                }
+              : response([]),
+          ),
+        ),
+      );
+      render(<MotionEventList {...props} includeHouseholdActivity />);
+      fireEvent.click(await screen.findByText('Recording share link created'));
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('Recorded link expiry')).toBeVisible();
+      expect(dialog).toHaveTextContent('may have expired or been revoked');
+      expect(dialog).toHaveTextContent(
+        expiresAt === '2030-03-10T12:00:00.000Z' ? '2030' : 'Not recorded',
+      );
+      expect(dialog.innerHTML).not.toContain('sensitive-share-token');
+      expect(dialog.innerHTML).not.toContain('private.example');
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Back to activity' }),
+      );
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    },
+  );
 
   it('restores a saved legacy week filter as seven days', async () => {
     localStorage.setItem('motion-test:time', 'week');
