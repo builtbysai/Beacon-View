@@ -47,7 +47,9 @@ Activity details now interpret existing recording lifecycle, failure and share-l
 
 Focused workflows and the full web suite passed, along with lint, web typechecking/build and isolated Edge drawer/layout/accessibility checks at phone/desktop widths. The calendar-validation hardening passed its focused rerun. No API, SQL, retention, authorization or live-service changes were made.
 
-The next independent Activity slice is scoped backend audit coverage: the current device-failure route updates the recording and logs its reason without writing a household Activity event, and several lifecycle/share audit rows lack camera/source context. Address those gaps with atomic, household-scoped recording/audit changes and real disposable-database regressions, preserving idempotency and retention. Issue #20 and combined-flow/device acceptance remain open.
+### Recording events from the backend (December 23)
+
+Camera-reported failures and clips finished by the camera now reach household Activity, and deletion and sharing events name their camera, each written with the change itself ([ADR 0124](decisions/0124-unified-activity-category-filters.md)). Still open: an event when the server gives up on a stale recording. Issue #20 and combined-flow/device acceptance remain open.
 
 ## Work ownership
 

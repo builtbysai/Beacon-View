@@ -1,6 +1,7 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 import type {
+  RecordingActor,
   RecordingDeletionClaim,
   RecordingPlaybackClaim,
   RecordingRecord,
@@ -10,9 +11,82 @@ import type {
   RecordingThumbnailUploadClaim,
   RecordingUploadClaim,
 } from './recording-types.js';
+import type { HouseholdActivityEventType } from './store-contract.js';
 
 export class PostgresRecordingRepository {
   constructor(private readonly pool: Pool) {}
+
+  private async transaction<T>(
+    work: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Writes the Activity event for a recording change in the change's own
+   * transaction, so neither exists without the other. The household, camera
+   * and names come from the recording itself, never from the caller, and the
+   * names are kept as they were at the time (ADR 0057). */
+  private async recordEvent(
+    client: PoolClient,
+    recordingId: string,
+    eventType: HouseholdActivityEventType,
+    actor: RecordingActor,
+    metadata: Record<string, string> = {},
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO audit_events
+         (user_id, household_id, camera_id, event_type, success, ip_address, metadata)
+       SELECT $2, r.household_id, d.id, $3, true, $4,
+              $5::jsonb || jsonb_build_object(
+                'recordingId', r.id::text,
+                'cameraId', cs.public_camera_id::text,
+                'cameraName', cs.display_name,
+                'deviceId', d.public_device_id::text,
+                'deviceName', d.name)
+       FROM recordings r
+       JOIN camera_sources cs ON cs.id = r.camera_source_id
+       JOIN cameras d ON d.id = cs.device_id
+       WHERE r.id = $1`,
+      [
+        recordingId,
+        actor.userId ?? null,
+        eventType,
+        actor.ipAddress ?? null,
+        JSON.stringify(metadata),
+      ],
+    );
+  }
+
+  /** Marks a locked recording failed. A repeated report changes nothing and
+   * adds no second event; a retry that fails again is a new failure. */
+  private async failLocked(
+    client: PoolClient,
+    recording: { id: string; status: string } | undefined,
+    reason: string,
+    actor: RecordingActor,
+  ): Promise<boolean> {
+    if (!recording) return false;
+    if (recording.status === 'failed') return true;
+    await client.query(
+      `UPDATE recordings SET status='failed', updated_at=now() WHERE id=$1`,
+      [recording.id],
+    );
+    await this.recordEvent(client, recording.id, 'recording_failed', actor, {
+      reason,
+    });
+    return true;
+  }
 
   async createRequested(input: {
     cameraSourceId: string;
@@ -119,14 +193,19 @@ export class PostgresRecordingRepository {
   async markDeleted(
     householdId: string,
     recordingId: string,
+    actor: RecordingActor,
   ): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
-       WHERE id=$2 AND household_id=$1 AND deleted_at IS NULL
-         AND status IN ('requested', 'failed')`,
-      [householdId, recordingId],
-    );
-    return (result.rowCount ?? 0) === 1;
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
+         WHERE id=$2 AND household_id=$1 AND deleted_at IS NULL
+           AND status IN ('requested', 'failed')`,
+        [householdId, recordingId],
+      );
+      if (result.rowCount !== 1) return false;
+      await this.recordEvent(client, recordingId, 'recording_deleted', actor);
+      return true;
+    });
   }
 
   /**
@@ -239,13 +318,18 @@ export class PostgresRecordingRepository {
   async finishDeletion(
     householdId: string,
     recordingId: string,
+    actor: RecordingActor,
   ): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
-       WHERE id=$2 AND household_id=$1 AND status='deleting'`,
-      [householdId, recordingId],
-    );
-    return (result.rowCount ?? 0) === 1;
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
+         WHERE id=$2 AND household_id=$1 AND status='deleting'`,
+        [householdId, recordingId],
+      );
+      if (result.rowCount !== 1) return false;
+      await this.recordEvent(client, recordingId, 'recording_deleted', actor);
+      return true;
+    });
   }
 
   async cancelDeletion(recordingId: string): Promise<void> {
@@ -384,32 +468,48 @@ export class PostgresRecordingRepository {
     householdId: string,
     userId: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recordings SET status='failed', updated_at=now()
-       WHERE id=$3 AND household_id=$1 AND created_by_user_id=$2
-         AND status IN ('requested', 'recording', 'uploading', 'failed')
-         AND deleted_at IS NULL`,
-      [householdId, userId, recordingId],
-    );
-    return (result.rowCount ?? 0) === 1;
+    return this.transaction(async (client) => {
+      const recording = await client.query<{ id: string; status: string }>(
+        `SELECT id, status FROM recordings
+         WHERE id=$3 AND household_id=$1 AND created_by_user_id=$2
+           AND status IN ('requested', 'recording', 'uploading', 'failed')
+           AND deleted_at IS NULL
+         FOR UPDATE`,
+        [householdId, userId, recordingId],
+      );
+      return this.failLocked(client, recording.rows[0], reason, {
+        userId,
+        ipAddress,
+      });
+    });
   }
 
   async markFailedByCredential(
     credentialHash: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recordings r SET status='failed', updated_at=now()
-       FROM camera_sources cs, cameras d, device_credentials dc
-       WHERE r.id=$2 AND r.camera_source_id=cs.id AND cs.device_id=d.id
-         AND dc.camera_id=d.id AND $1 IN (dc.credential_hash, dc.previous_credential_hash)
-         AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
-         AND r.status IN ('requested', 'recording', 'uploading', 'failed')
-         AND r.deleted_at IS NULL`,
-      [credentialHash, recordingId],
-    );
-    return (result.rowCount ?? 0) === 1;
+    return this.transaction(async (client) => {
+      const recording = await client.query<{ id: string; status: string }>(
+        `SELECT r.id, r.status
+         FROM recordings r
+         JOIN camera_sources cs ON cs.id=r.camera_source_id
+         JOIN cameras d ON d.id=cs.device_id
+         JOIN device_credentials dc ON dc.camera_id=d.id
+         WHERE r.id=$2 AND $1 IN (dc.credential_hash, dc.previous_credential_hash)
+           AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
+           AND r.status IN ('requested', 'recording', 'uploading', 'failed')
+           AND r.deleted_at IS NULL
+         FOR UPDATE OF r`,
+        [credentialHash, recordingId],
+      );
+      // The camera reported it, so no person is named as the actor.
+      return this.failLocked(client, recording.rows[0], reason, { ipAddress });
+    });
   }
 
   async recoverStale(now: Date): Promise<number> {
@@ -428,15 +528,25 @@ export class PostgresRecordingRepository {
     recordingId: string;
     providerFileId: string;
     userId: string;
+    ipAddress: string;
   }): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recordings SET status='available', provider_file_id=$3,
-              updated_at=now()
-       WHERE id=$2 AND created_by_user_id=$1 AND status='uploading'
-         AND deleted_at IS NULL AND provider_file_id IS NULL`,
-      [input.userId, input.recordingId, input.providerFileId],
-    );
-    return (result.rowCount ?? 0) === 1;
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE recordings SET status='available', provider_file_id=$3,
+                updated_at=now()
+         WHERE id=$2 AND created_by_user_id=$1 AND status='uploading'
+           AND deleted_at IS NULL AND provider_file_id IS NULL`,
+        [input.userId, input.recordingId, input.providerFileId],
+      );
+      if (result.rowCount !== 1) return false;
+      await this.recordEvent(
+        client,
+        input.recordingId,
+        'recording_available',
+        input,
+      );
+      return true;
+    });
   }
 
   /** At most one active link per recording: revokes any existing one first,
@@ -449,6 +559,7 @@ export class PostgresRecordingRepository {
     createdByUserId: string;
     tokenHash: string;
     expiresAt: Date;
+    ipAddress: string;
   }): Promise<RecordingShareLinkStatus | null> {
     const client = await this.pool.connect();
     try {
@@ -485,6 +596,13 @@ export class PostgresRecordingRepository {
           input.expiresAt,
         ],
       );
+      await this.recordEvent(
+        client,
+        input.recordingId,
+        'recording_share_link_created',
+        { userId: input.createdByUserId, ipAddress: input.ipAddress },
+        { expiresAt: input.expiresAt.toISOString() },
+      );
       await client.query('COMMIT');
       return inserted.rows[0] ?? null;
     } catch (error) {
@@ -510,13 +628,29 @@ export class PostgresRecordingRepository {
     return result.rows[0] ?? null;
   }
 
-  async revokeShareLink(householdId: string, linkId: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `UPDATE recording_share_links SET revoked_at=now(), updated_at=now()
-       WHERE id=$2 AND household_id=$1 AND revoked_at IS NULL`,
-      [householdId, linkId],
-    );
-    return (result.rowCount ?? 0) === 1;
+  async revokeShareLink(
+    householdId: string,
+    linkId: string,
+    actor: RecordingActor,
+  ): Promise<boolean> {
+    return this.transaction(async (client) => {
+      const result = await client.query<{ recordingId: string }>(
+        `UPDATE recording_share_links SET revoked_at=now(), updated_at=now()
+         WHERE id=$2 AND household_id=$1 AND revoked_at IS NULL
+         RETURNING recording_id AS "recordingId"`,
+        [householdId, linkId],
+      );
+      const link = result.rows[0];
+      if (!link) return false;
+      await this.recordEvent(
+        client,
+        link.recordingId,
+        'recording_share_link_revoked',
+        actor,
+        { linkId },
+      );
+      return true;
+    });
   }
 
   /** Resolves a share token straight to a playback claim in one query, so

@@ -365,22 +365,12 @@ export function registerRecordingRoutes(
         createdByUserId: session.userId,
         tokenHash: hashSecret(token),
         expiresAt,
+        ipAddress: request.ip,
       });
       if (!link)
         return reply
           .code(409)
           .send({ error: 'Only an available clip can be shared' });
-      await store.audit({
-        eventType: 'recording_share_link_created',
-        householdId: session.householdId,
-        ipAddress: request.ip,
-        metadata: {
-          recordingId: parameters.data.recordingId,
-          expiresAt: link.expiresAt.toISOString(),
-        },
-        success: true,
-        userId: session.userId,
-      });
       return reply.code(201).send({
         expiresAt: link.expiresAt.toISOString(),
         token,
@@ -424,17 +414,10 @@ export function registerRecordingRoutes(
     const revoked = await store.revokeRecordingShareLink(
       session.householdId,
       parameters.data.linkId,
+      { userId: session.userId, ipAddress: request.ip },
     );
     if (!revoked)
       return reply.code(404).send({ error: 'Share link unavailable' });
-    await store.audit({
-      eventType: 'recording_share_link_revoked',
-      householdId: session.householdId,
-      ipAddress: request.ip,
-      metadata: { linkId: parameters.data.linkId },
-      success: true,
-      userId: session.userId,
-    });
     return reply.code(204).send();
   });
 
@@ -533,6 +516,8 @@ export function registerRecordingRoutes(
         session.householdId,
         session.userId,
         recording.id,
+        'capture_failed',
+        request.ip,
       );
       return reply.code(409).send({ error: 'Camera is offline' });
     }
@@ -541,7 +526,13 @@ export function registerRecordingRoutes(
       householdId: session.householdId,
       cameraId: camera.deviceId,
       ipAddress: request.ip,
-      metadata: { recordingId: recording.id },
+      metadata: {
+        recordingId: recording.id,
+        cameraId: recording.cameraId,
+        cameraName: recording.cameraName,
+        deviceId: camera.publicDeviceId,
+        deviceName: recording.deviceName,
+      },
       success: true,
       userId: session.userId,
     });
@@ -556,9 +547,11 @@ export function registerRecordingRoutes(
     const parameters = parametersSchema.safeParse(request.params);
     if (!parameters.success)
       return reply.code(404).send({ error: 'Recording unavailable' });
+    const actor = { userId: session.userId, ipAddress: request.ip };
     let deleted = await store.deleteRecording(
       session.householdId,
       parameters.data.recordingId,
+      actor,
     );
     if (!deleted) {
       const claim = await store.beginAvailableRecordingDeletion(
@@ -575,6 +568,7 @@ export function registerRecordingRoutes(
         deleted = await store.finishRecordingDeletion(
           session.householdId,
           claim.recordingId,
+          actor,
         );
       } catch (error) {
         await store.cancelRecordingDeletion(claim.recordingId);
@@ -594,14 +588,6 @@ export function registerRecordingRoutes(
     }
     if (!deleted)
       return reply.code(409).send({ error: 'Recording state changed' });
-    await store.audit({
-      eventType: 'recording_deleted',
-      householdId: session.householdId,
-      ipAddress: request.ip,
-      metadata: { recordingId: parameters.data.recordingId },
-      success: true,
-      userId: session.userId,
-    });
     return reply.code(204).send();
   });
 
@@ -694,7 +680,6 @@ export function registerRecordingRoutes(
       userId: string;
     },
     providerFileId: string,
-    householdId?: string,
   ) => {
     try {
       const accessToken = await recordingAccessToken(claim.userId);
@@ -709,17 +694,10 @@ export function registerRecordingRoutes(
         providerFileId,
         recordingId: claim.recordingId,
         userId: claim.userId,
+        ipAddress: request.ip,
       });
       if (!completed)
         return reply.code(409).send({ error: 'Recording state changed' });
-      await store.audit({
-        eventType: 'recording_available',
-        ipAddress: request.ip,
-        metadata: { recordingId: claim.recordingId },
-        success: true,
-        userId: claim.userId,
-        ...(householdId ? { householdId } : {}),
-      });
       return reply.code(204).send();
     } catch (error) {
       app.log.warn(
@@ -757,7 +735,6 @@ export function registerRecordingRoutes(
       reply,
       claim,
       body.data.providerFileId,
-      session.householdId,
     );
   });
 
@@ -774,20 +751,11 @@ export function registerRecordingRoutes(
       session.householdId,
       session.userId,
       parameters.data.recordingId,
+      body.data.reason,
+      request.ip,
     );
     if (!failed)
       return reply.code(404).send({ error: 'Recording request unavailable' });
-    await store.audit({
-      eventType: 'recording_failed',
-      householdId: session.householdId,
-      ipAddress: request.ip,
-      metadata: {
-        reason: body.data.reason,
-        recordingId: parameters.data.recordingId,
-      },
-      success: true,
-      userId: session.userId,
-    });
     return reply.code(204).send();
   });
 
@@ -994,6 +962,8 @@ export function registerRecordingRoutes(
       const failed = await store.markDeviceRecordingFailed(
         hashSecret(token),
         parameters.data.recordingId,
+        body.data.reason,
+        request.ip,
       );
       if (!failed)
         return reply.code(404).send({ error: 'Recording request unavailable' });

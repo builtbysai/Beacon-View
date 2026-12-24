@@ -14,6 +14,7 @@ import type {
   SecurityEventType,
 } from './notification-types.js';
 import type {
+  RecordingActor,
   RecordingDeletionClaim,
   RecordingRecord,
 } from './recording-types.js';
@@ -422,6 +423,7 @@ export interface MilestoneStore {
     createdByUserId: string;
     tokenHash: string;
     expiresAt: Date;
+    ipAddress: string;
   }): Promise<RecordingShareLinkStatus | null>;
   getActiveRecordingShareLink(
     householdId: string,
@@ -430,6 +432,7 @@ export interface MilestoneStore {
   revokeRecordingShareLink(
     householdId: string,
     linkId: string,
+    actor: RecordingActor,
   ): Promise<boolean>;
   getRecordingShareLinkPlaybackClaim(
     tokenHash: string,
@@ -474,7 +477,11 @@ export interface MilestoneStore {
     recordingId: string,
     cameraSourceIds: string[],
   ): Promise<RecordingThumbnailPlaybackClaim | null>;
-  deleteRecording(householdId: string, recordingId: string): Promise<boolean>;
+  deleteRecording(
+    householdId: string,
+    recordingId: string,
+    actor: RecordingActor,
+  ): Promise<boolean>;
   listRemovedCameraSourceIds(householdId: string): Promise<string[]>;
   rewrapRecordingKeys(
     transform: (row: {
@@ -494,6 +501,7 @@ export interface MilestoneStore {
   finishRecordingDeletion(
     householdId: string,
     recordingId: string,
+    actor: RecordingActor,
   ): Promise<boolean>;
   cancelRecordingDeletion(recordingId: string): Promise<void>;
   beginRecordingUpload(input: {
@@ -532,16 +540,21 @@ export interface MilestoneStore {
     householdId: string,
     userId: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean>;
   markDeviceRecordingFailed(
     credentialHash: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean>;
   recoverStaleRecordings(now: Date): Promise<number>;
   completeRecordingUpload(input: {
     recordingId: string;
     providerFileId: string;
     userId: string;
+    ipAddress: string;
   }): Promise<boolean>;
   googleDriveConfigured(): boolean;
   getGoogleDriveConnection(
