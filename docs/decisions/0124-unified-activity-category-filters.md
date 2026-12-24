@@ -62,3 +62,22 @@ retention or permission changed.
 Workflow regressions and isolated phone/desktop drawer/accessibility checks
 passed. Device-originated failure audit coverage and richer lifecycle/source
 context remain backend work, with atomicity/idempotency/database checks required.
+
+## Follow-up: recording events from the backend (December 23, 2026)
+
+A camera's own failure report changed the recording but wrote no event, and a
+clip the camera finished uploading was recorded without a household, so neither
+appeared in Activity. Deletion and share-link events did not name the camera, so
+the camera filter hid them.
+
+Recording failure, completion, deletion, sharing and revoking now write their
+event in the same transaction as the change. The household, camera and names
+come from the recording, not from the caller, and names are kept as they were at
+the time (ADR 0057). A repeated failure report adds no second event; a retry that
+fails again does. An event caused by the camera itself names no person, except
+completion, which keeps naming the owner whose Drive holds the clip. No event
+type, permission, retention rule or table changed, and older events stay as they
+were.
+
+Not covered: clips the server gives up on after a timeout, or whose upload
+session could not be started, are still marked failed without an event.

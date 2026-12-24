@@ -968,6 +968,22 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/recordings/share-links/${currentLinkId}`,
     });
     expect(revokeCurrent.statusCode).toBe(204);
+    // Sharing shows up under the camera the clip came from.
+    const sharing = await app!.inject({
+      headers: { cookie: owner.cookie },
+      method: 'GET',
+      url: `/api/activity?eventType=recording_share_link_created&eventType=recording_share_link_revoked&cameraId=${camera.cameraId}`,
+    });
+    expect(
+      sharing
+        .json<{ events: { eventType: string }[] }>()
+        .events.map((event) => event.eventType),
+    ).toEqual([
+      'recording_share_link_revoked',
+      'recording_share_link_created',
+      'recording_share_link_created',
+    ]);
+    expect(sharing.body).not.toContain(reshared.token);
 
     const afterRevoke = await app!.inject({
       method: 'GET',
@@ -1467,7 +1483,9 @@ describe.skipIf(!app || !store)('recording routes', () => {
       payload: { cameraId: camera.cameraId },
       url: '/api/recordings',
     });
-    const recording = created.json<{ recording: { id: string } }>().recording;
+    const recording = created.json<{
+      recording: { id: string; cameraId: string };
+    }>().recording;
 
     const wrongDevice = await app!.inject({
       headers: { Authorization: 'Bearer wrong-device-credential' },
@@ -1499,6 +1517,32 @@ describe.skipIf(!app || !store)('recording routes', () => {
     expect(
       afterFailure.json<{ recordings: { status: string }[] }>().recordings,
     ).toEqual([expect.objectContaining({ status: 'failed' })]);
+    const activity = async (query: string) =>
+      (
+        await app!.inject({
+          headers: { cookie: owner.cookie },
+          method: 'GET',
+          url: `/api/activity?${query}`,
+        })
+      ).json<{ events: Record<string, unknown>[] }>().events;
+    // The camera's own report reaches Activity once, with the first reason,
+    // the camera it came from and no person named as having done it.
+    expect(
+      await activity(
+        `eventType=recording_failed&cameraId=${recording.cameraId}`,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        actorEmail: null,
+        cameraSourceId: recording.cameraId,
+        deviceName: expect.any(String) as string,
+        sourceName: expect.any(String) as string,
+        metadata: expect.objectContaining({
+          reason: 'capture_failed',
+          recordingId: recording.id,
+        }) as unknown,
+      }),
+    ]);
 
     const noAuth = await app!.inject({
       method: 'POST',
@@ -1559,6 +1603,26 @@ describe.skipIf(!app || !store)('recording routes', () => {
     expect(
       listed.json<{ recordings: { status: string }[] }>().recordings,
     ).toEqual([expect.objectContaining({ status: 'available' })]);
+    // A clip the camera finished by itself belongs to its household's feed.
+    expect(
+      await activity(
+        `eventType=recording_available&cameraId=${recording.cameraId}`,
+      ),
+    ).toHaveLength(1);
+
+    const deleted = await app!.inject({
+      headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+      method: 'DELETE',
+      url: `/api/recordings/${recording.id}`,
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(
+      await activity(
+        `eventType=recording_deleted&cameraId=${recording.cameraId}`,
+      ),
+    ).toEqual([
+      expect.objectContaining({ actorEmail: 'device-driven@example.com' }),
+    ]);
 
     device.close();
   });

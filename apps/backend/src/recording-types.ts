@@ -7,6 +7,13 @@ export type RecordingStatus =
   | 'deleting'
   | 'deleted';
 
+/** Who changed a recording, for its Activity event. No user when the camera
+ * itself did. */
+export interface RecordingActor {
+  userId?: string;
+  ipAddress?: string;
+}
+
 export interface RecordingRecord {
   id: string;
   cameraId: string;

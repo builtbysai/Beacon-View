@@ -57,6 +57,30 @@ describe.skipIf(!store)('recording persistence', () => {
       await store!.listRecordings(randomUUID(), [camera!.cameraId]),
     ).toHaveLength(0);
 
+    // If the Activity event cannot be written, the recording does not change.
+    await store!.pool.query(
+      `ALTER TABLE audit_events ADD CONSTRAINT refuse_failures
+       CHECK (event_type <> 'recording_failed') NOT VALID`,
+    );
+    try {
+      await expect(
+        store!.markOwnerRecordingFailed(
+          owner.householdId,
+          owner.id,
+          recording!.id,
+          'capture_failed',
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow('refuse_failures');
+    } finally {
+      await store!.pool.query(
+        'ALTER TABLE audit_events DROP CONSTRAINT refuse_failures',
+      );
+    }
+    expect(
+      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+    ).toEqual([expect.objectContaining({ status: 'requested' })]);
+
     await store!.pool.query(`UPDATE recordings SET updated_at=$2 WHERE id=$1`, [
       recording!.id,
       new Date(Date.now() - 16 * 60_000),
@@ -66,9 +90,11 @@ describe.skipIf(!store)('recording persistence', () => {
       await store!.listRecordings(owner.householdId, [camera!.cameraId]),
     ).toEqual([expect.objectContaining({ status: 'failed' })]);
 
-    expect(await store!.deleteRecording(owner.householdId, recording!.id)).toBe(
-      true,
-    );
+    expect(
+      await store!.deleteRecording(owner.householdId, recording!.id, {
+        userId: owner.id,
+      }),
+    ).toBe(true);
     expect(
       await store!.listRecordings(owner.householdId, [camera!.cameraId]),
     ).toHaveLength(0);
@@ -100,6 +126,7 @@ describe.skipIf(!store)('recording persistence', () => {
         providerFileId: 'drive-file-for-recording-test',
         recordingId: uploaded!.id,
         userId: owner.id,
+        ipAddress: '127.0.0.1',
       }),
     ).toBe(true);
     expect(
@@ -114,7 +141,9 @@ describe.skipIf(!store)('recording persistence', () => {
       recordingId: uploaded!.id,
     });
     expect(
-      await store!.finishRecordingDeletion(owner.householdId, uploaded!.id),
+      await store!.finishRecordingDeletion(owner.householdId, uploaded!.id, {
+        userId: owner.id,
+      }),
     ).toBe(true);
     expect(
       await store!.listRecordings(owner.householdId, [camera!.cameraId]),
@@ -196,6 +225,7 @@ describe.skipIf(!store)('recording persistence', () => {
         providerFileId: 'drive-file-for-device-recording-test',
         recordingId: requested!.id,
         userId: owner.id,
+        ipAddress: '127.0.0.1',
       }),
     ).toBe(true);
     expect(

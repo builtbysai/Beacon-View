@@ -25,6 +25,7 @@ import { PostgresGoogleDriveRepository } from './postgres-google-drive-repositor
 import { PostgresRecordingRepository } from './postgres-recording-repository.js';
 import { PostgresAccountRecoveryRepository } from './postgres-account-recovery-repository.js';
 import type {
+  RecordingActor,
   RecordingDeletionClaim,
   RecordingRecord,
   RecordingUploadClaim,
@@ -210,6 +211,7 @@ export class PostgresStore implements MilestoneStore {
     createdByUserId: string;
     tokenHash: string;
     expiresAt: Date;
+    ipAddress: string;
   }) {
     return this.recordings.createShareLink(input);
   }
@@ -218,8 +220,12 @@ export class PostgresStore implements MilestoneStore {
     return this.recordings.getActiveShareLink(householdId, recordingId);
   }
 
-  async revokeRecordingShareLink(householdId: string, linkId: string) {
-    return this.recordings.revokeShareLink(householdId, linkId);
+  async revokeRecordingShareLink(
+    householdId: string,
+    linkId: string,
+    actor: RecordingActor,
+  ) {
+    return this.recordings.revokeShareLink(householdId, linkId, actor);
   }
 
   async getRecordingShareLinkPlaybackClaim(tokenHash: string) {
@@ -311,8 +317,9 @@ export class PostgresStore implements MilestoneStore {
   async deleteRecording(
     householdId: string,
     recordingId: string,
+    actor: RecordingActor,
   ): Promise<boolean> {
-    return this.recordings.markDeleted(householdId, recordingId);
+    return this.recordings.markDeleted(householdId, recordingId, actor);
   }
 
   async beginAvailableRecordingDeletion(
@@ -346,8 +353,9 @@ export class PostgresStore implements MilestoneStore {
   async finishRecordingDeletion(
     householdId: string,
     recordingId: string,
+    actor: RecordingActor,
   ): Promise<boolean> {
-    return this.recordings.finishDeletion(householdId, recordingId);
+    return this.recordings.finishDeletion(householdId, recordingId, actor);
   }
 
   async cancelRecordingDeletion(recordingId: string): Promise<void> {
@@ -408,15 +416,30 @@ export class PostgresStore implements MilestoneStore {
     householdId: string,
     userId: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean> {
-    return this.recordings.markOwnerFailed(householdId, userId, recordingId);
+    return this.recordings.markOwnerFailed(
+      householdId,
+      userId,
+      recordingId,
+      reason,
+      ipAddress,
+    );
   }
 
   async markDeviceRecordingFailed(
     credentialHash: string,
     recordingId: string,
+    reason: string,
+    ipAddress: string,
   ): Promise<boolean> {
-    return this.recordings.markFailedByCredential(credentialHash, recordingId);
+    return this.recordings.markFailedByCredential(
+      credentialHash,
+      recordingId,
+      reason,
+      ipAddress,
+    );
   }
 
   async recoverStaleRecordings(now: Date): Promise<number> {
@@ -427,6 +450,7 @@ export class PostgresStore implements MilestoneStore {
     recordingId: string;
     providerFileId: string;
     userId: string;
+    ipAddress: string;
   }): Promise<boolean> {
     return this.recordings.completeUpload(input);
   }
