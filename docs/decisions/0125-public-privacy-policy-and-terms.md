@@ -21,6 +21,6 @@ guest links and clip links.
 
 - A change to stored data, Google access, services or retention must change the page and its date in the same pull
   request.
-- `drive.appdata` is only used to check the connection. Dropping it would simplify Google's review, but it is a separate
-  decision; no permission changed here.
+- `drive.appdata` is only used to check the connection. Whether to keep asking for it is a separate decision;
+  no permission changed here.
 - The pages have not been reviewed by a lawyer, and no postal address is given for legal notices.
