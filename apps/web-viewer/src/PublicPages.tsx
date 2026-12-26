@@ -354,6 +354,8 @@ export function PublicTrustPage({
             monitoring.
           </span>
           <div className="footlinks">
+            <a href="/privacy">Privacy policy</a>
+            <a href="/terms">Terms</a>
             <a href="/contact">Contact</a>
             <a href={returnHref}>{returnLabel}</a>
           </div>

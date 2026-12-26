@@ -259,6 +259,8 @@ export function ContactPage({
           <span>Beacon · Private alpha</span>
           <div className="links">
             <a href="/trust">Trust & privacy</a>
+            <a href="/privacy">Privacy policy</a>
+            <a href="/terms">Terms</a>
             <a href="/">Return to Beacon</a>
           </div>
         </footer>
