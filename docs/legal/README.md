@@ -1,6 +1,7 @@
 # Beacon legal and trust package
 
-Status: **draft for owner and qualified legal review; do not publish yet.**
+Status: **the privacy policy and terms are published (ADR 0125) at the owner's order, without a lawyer's review. The
+other documents here are still drafts; where they differ from the published pages, the pages are current.**
 
 This package is grounded in the current implementation, not an aspirational feature
 list. It is written for a US-only, adults-only private alpha as the lowest-risk

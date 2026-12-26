@@ -71,7 +71,8 @@ import /etc/caddy/products/*.caddy
 
 	handle {
 		root * /srv
-		try_files {path} /index.html
+		# {path}.html serves the plain /privacy and /terms pages (ADR 0125).
+		try_files {path} {path}.html /index.html
 		file_server
 	}
 }

@@ -343,6 +343,8 @@ export function SplashScreen({ onContinue }: { onContinue: () => void }) {
             <span>Beacon · Private alpha</span>
             <div className="footlinks">
               <a href="/trust">Trust & privacy</a>
+              <a href="/privacy">Privacy policy</a>
+              <a href="/terms">Terms</a>
               <a href="/contact">Contact</a>
             </div>
           </div>
