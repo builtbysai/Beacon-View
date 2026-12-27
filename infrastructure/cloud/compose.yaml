@@ -30,7 +30,7 @@ services:
     working_dir: /app/apps/backend
     command:
       [
-        '/app/apps/backend/node_modules/.bin/drizzle-kit',
+        '/app/node_modules/.bin/drizzle-kit',
         'migrate',
         '--config',
         'drizzle.config.ts',
