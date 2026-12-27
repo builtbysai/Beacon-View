@@ -160,7 +160,9 @@ export function NoticePage({
           </button>
         </SettingsRow>
       </SettingsCard>
-      <BrowserSessions key={ended} onCurrentRevoked={onSignedOut} />
+      <SettingsCard aria-label="Signed-in devices">
+        <BrowserSessions key={ended} onCurrentRevoked={onSignedOut} />
+      </SettingsCard>
       <button className="secondary" onClick={() => leave()} type="button">
         Done
       </button>

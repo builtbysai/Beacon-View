@@ -1136,7 +1136,8 @@ function AppShell() {
       </main>
     );
 
-  if (!user && !splashSeen)
+  // Someone checking on their account needs the sign-in form, not the welcome page.
+  if (!user && !splashSeen && !noticeId)
     return (
       <SplashScreen
         onContinue={() => {
@@ -1156,7 +1157,9 @@ function AppShell() {
         mode={mode}
         busy={authBusy}
         error={error}
-        notice={authNotice}
+        notice={
+          authNotice || (noticeId ? 'Sign in to review this change.' : '')
+        }
         googleAvailable={capabilities?.auth.google !== false}
         onSubmit={(event) => void authenticate(event)}
         onMode={() => {

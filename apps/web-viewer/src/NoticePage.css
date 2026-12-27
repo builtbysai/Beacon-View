@@ -23,3 +23,12 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.notice-page > p {
+  margin: 0 0 14px;
+}
+.notice-page > button:last-child {
+  margin-top: 12px;
+}
+.notice-page .settings-subsection-heading {
+  padding: 20px 32px 12px;
+}
