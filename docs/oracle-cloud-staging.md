@@ -159,9 +159,9 @@ The VM includes a five-minute public-readiness and required-container monitor. T
 readiness endpoint verifies that the backend can query PostgreSQL, while `/health`
 remains a liveness check. It also
 alerts when the daily backup fails or is more than 30 hours old, or when a previously
-successful weekly repository check fails or is more than nine days old. It sends one
-email on the first continuous failure and one on recovery; it does not send routine
-healthy messages. Before enabling it, add these non-application delivery settings to
+successful weekly repository check fails or is more than nine days old. Everything
+that fails together is one email; it sends another when a further check joins, one a day while
+the outage lasts and one on recovery, and no routine healthy messages. It needs `python3`. Before enabling it, add these non-application delivery settings to
 the existing owner-readable `/etc/beacon/production.env` file:
 
 ```ini
@@ -181,8 +181,8 @@ sudo systemctl start beacon-monitor.service
 ```
 
 Validate the script before installation and then run one silent healthy-path check.
-The static test is intentionally credential-free; it checks Bash syntax and the
-required backup-freshness safeguards, not email delivery.
+The test is credential-free; it simulates an outage and checks which emails would be
+written, not their delivery.
 
 ```bash
 bash infrastructure/cloud/test-beacon-monitor.sh

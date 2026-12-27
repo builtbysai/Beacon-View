@@ -1,6 +1,6 @@
 # ADR 0116: Remind the owner when Google Drive stops working
 
-- Status: Accepted (2026-10-12)
+- Status: Accepted (2026-10-12); the number of reminders and the email were changed by ADR 0126
 
 ## Context
 

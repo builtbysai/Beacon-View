@@ -10,7 +10,7 @@ Deploying and rolling back are in `docs/oracle-cloud-staging.md` and `docs/deplo
 3. A container is down or restarting: `sudo docker logs --tail 100 <name>`. A backend that crash-loops right after a deploy is nearly always an environment value that fails validation; roll back (step 4).
 4. Roll back: the previous images are tagged `beacon-backend-rollback:pre-<sha>` and `beacon-web-rollback:pre-<sha>`. Tag them back to `beacon-secureview-cloud-backend` and `-web`, then `up -d --no-deps backend web` with the same `docker compose` command used to deploy. Point `/opt/beacon/current` back at the previous release directory and update `/opt/beacon/DEPLOYED_RELEASE`. Never recreate `coturn`: it is hand-run and shared with Beacon Remote.
 5. Live video fails but pages load: the relay (coturn) or the UDP/TCP 3478 path. Check `sudo docker logs --tail 50 beacon-secureview-cloud-coturn-1` and that the `TURN_SHARED_SECRET` in the backend and relay match.
-6. The monitor (`beacon-monitor.timer`) emails the alert address when `/ready` fails, once and then daily while the problem lasts. If it is silent, check `systemctl status beacon-monitor.service`: it runs from `/opt/beacon/current`, so that link must exist.
+6. The monitor (`beacon-monitor.timer`) emails the alert address when checks fail: one email for everything that fails together, another if a further check joins, one a day while it lasts, and one when all is well. If it is silent, check `systemctl status beacon-monitor.service`: it runs from `/opt/beacon/current`, so that link must exist.
 
 ## 2. The database is damaged or lost
 

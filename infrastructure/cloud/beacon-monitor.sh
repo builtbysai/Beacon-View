@@ -1,45 +1,57 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-readonly state_dir=/var/lib/beacon-monitor
-readonly alert_marker="$state_dir/alert-sent"
+# Everything that fails together is one incident with one email: at once, again when another check joins, once a day while
+# it lasts, and once when every check passes again. An email that could not be sent is tried again on the next run.
+#
+#   MONITOR_SIMULATE="<names>"  check nothing: only these fail ("none" for no failure). Needs MONITOR_STATE_DIR.
+#   MONITOR_STATE_DIR=<dir>     keep state there instead
+#   MONITOR_OUTBOX=<dir>        write each email there instead of sending it
+#   MONITOR_NOW=<seconds>       pretend it is this time
+readonly state_dir=${MONITOR_STATE_DIR:-/var/lib/beacon-monitor}
+readonly incident="$state_dir/incident"
+readonly outbox=${MONITOR_OUTBOX:-}
+readonly simulate=${MONITOR_SIMULATE:-}
+readonly python=${MONITOR_PYTHON:-python3}
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+readonly script_dir
 # The units run this script from the release the timers were installed from;
 # point /opt/beacon/current (a symlink to the deployed release) so nothing runs older code.
 readonly app_dir=/opt/beacon/current/infrastructure/cloud
 readonly daily_backup_max_age_seconds=$((30 * 60 * 60))
 readonly weekly_backup_check_max_age_seconds=$((9 * 24 * 60 * 60))
 # A standing problem is reported again after this many minutes (V68).
-readonly alert_repeat_minutes=$((24 * 60))
+readonly alert_repeat_seconds=$((24 * 60 * 60))
 
+if [[ -n "$simulate" && -z "${MONITOR_STATE_DIR:-}" ]]; then
+  echo 'MONITOR_SIMULATE needs its own MONITOR_STATE_DIR' >&2
+  exit 2
+fi
 mkdir -p "$state_dir"
 chmod 700 "$state_dir"
 
-# Escapes text for a JSON string, so a quote or backslash in RESEND_FROM or in
-# a message cannot break the request body.
-json_escape() {
-  local text="$1"
-  text=${text//\\/\\\\}
-  text=${text//\"/\\\"}
-  text=${text//$'\n'/\\n}
-  text=${text//$'\r'/}
-  text=${text//$'\t'/\\t}
-  printf '%s' "$text"
-}
+readable() { LC_ALL=C date -u -d "@$1" '+%B %-d, %-I:%M %p UTC'; }
 
-send_email() {
-  local subject="$1"
-  local body="$2"
-  local from to
-  from=$(json_escape "${RESEND_FROM:?RESEND_FROM is required}")
-  to=$(json_escape "${ALERT_EMAIL_TO:?ALERT_EMAIL_TO is required}")
-  subject=$(json_escape "$subject")
-  body=$(json_escape "$body")
+send_email() { # subject, tone, title, body
+  local from to payload
+  if [[ -n "$outbox" ]]; then
+    from='Beacon View <fixture@example.test>'
+    to='owner@example.test'
+  else
+    from=${RESEND_FROM:?RESEND_FROM is required}
+    to=${ALERT_EMAIL_TO:?ALERT_EMAIL_TO is required}
+  fi
+  payload=$("$python" "$script_dir/render-alert.py" "$from" "$to" "$1" "$2" "$3" \
+    "https://${BEACON_DOMAIN:-example.test}/icons/icon-192.png" <<<"$4") || return 1
+  if [[ -n "$outbox" ]]; then
+    printf '%s' "$payload" >"$outbox/$(printf '%03d' "$(find "$outbox" -type f | wc -l)").json"
+    return
+  fi
   curl --fail --silent --show-error --max-time 20 \
     --request POST 'https://api.resend.com/emails' \
     --header "Authorization: Bearer ${RESEND_API_KEY:?RESEND_API_KEY is required}" \
     --header 'Content-Type: application/json' \
-    --data "{\"from\":\"${from}\",\"to\":[\"${to}\"],\"subject\":\"${subject}\",\"text\":\"${body}\"}" \
-    >/dev/null
+    --data-binary "$payload" >/dev/null
 }
 
 backup_job_failure() {
@@ -87,37 +99,93 @@ backup_job_failure() {
   return 0
 }
 
-failure=''
-if ! curl --fail --silent --show-error --max-time 15 https://"${BEACON_DOMAIN:?BEACON_DOMAIN is required}"/ready >/dev/null; then
-  failure='The public Beacon readiness endpoint did not respond successfully.'
-elif ! (cd "$app_dir" && docker compose --env-file /etc/beacon/production.env ps --status running --services | grep --quiet --fixed-strings backend); then
-  failure='The Beacon backend container is not running.'
-elif ! (cd "$app_dir" && docker compose --env-file /etc/beacon/production.env ps --status running --services | grep --quiet --fixed-strings postgres); then
-  failure='The Beacon PostgreSQL container is not running.'
-elif ! (cd "$app_dir" && docker compose --env-file /etc/beacon/production.env ps --status running --services | grep --quiet --fixed-strings coturn); then
-  failure='The Beacon TURN relay container is not running.'
-elif ! (cd "$app_dir" && docker compose --env-file /etc/beacon/production.env ps --status running --services | grep --quiet --fixed-strings web); then
-  failure='The Beacon web container is not running.'
+declare -A problem=() # name -> what to say, only for failing checks
+names=()
+
+record() { # name, what to say when it fails (empty: it passes)
+  names+=("$1")
+  if [[ -n "$2" ]]; then problem[$1]="$2"; fi
+}
+
+if [[ -n "$simulate" ]]; then
+  for name in site backend database relay web backup backup-check; do
+    message=''
+    case " $simulate " in *" $name "*) message="The $name check failed." ;; esac
+    record "$name" "$message"
+  done
 else
-  failure=$(backup_job_failure beacon-backup.service 'The daily Beacon backup' "$daily_backup_max_age_seconds")
-  if [[ -z "$failure" ]]; then
-    failure=$(backup_job_failure beacon-backup-check.service 'The weekly Beacon backup integrity check' "$weekly_backup_check_max_age_seconds")
-  fi
+  message=''
+  curl --fail --silent --show-error --max-time 15 https://"${BEACON_DOMAIN:?BEACON_DOMAIN is required}"/ready >/dev/null ||
+    message='The public Beacon readiness endpoint did not respond successfully.'
+  record site "$message"
+  running=$(cd "$app_dir" && docker compose --env-file /etc/beacon/production.env ps --status running --services) || running=''
+  container() { # name, service, what to say
+    if grep --quiet --line-regexp --fixed-strings "$2" <<<"$running"; then record "$1" ''; else record "$1" "$3"; fi
+  }
+  container backend backend 'The Beacon backend container is not running.'
+  container database postgres 'The Beacon PostgreSQL container is not running.'
+  container relay coturn 'The Beacon TURN relay container is not running.'
+  container web web 'The Beacon web container is not running.'
+  record backup "$(backup_job_failure beacon-backup.service 'The daily Beacon backup' "$daily_backup_max_age_seconds")"
+  record backup-check "$(backup_job_failure beacon-backup-check.service 'The weekly Beacon backup integrity check' "$weekly_backup_check_max_age_seconds")"
 fi
 
-if [[ -n "$failure" ]]; then
-  logger --tag beacon-monitor -- "$failure"
-  # Alert once, and again each day the same problem is still open.
-  if [[ ! -f "$alert_marker" ]] || [[ -n "$(find "$alert_marker" -mmin "+$alert_repeat_minutes" 2>/dev/null)" ]]; then
-    send_email 'Beacon service needs attention' "$failure Check the Oracle VM and Beacon service status."
-    date --utc --iso-8601=seconds >"$alert_marker"
+now=${MONITOR_NOW:-$(date +%s)}
+since=0
+told=0
+named=''
+if [[ -f "$incident" ]]; then read -r since told named <"$incident" || true; fi
+# The marker of the release before this one: that problem was reported, so its end is worth an email too.
+if [[ -f "$state_dir/alert-sent" ]]; then
+  if ((since == 0)); then
+    since=$(date --reference="$state_dir/alert-sent" +%s)
+    told=$since
+    echo "$since $told $named" >"$incident"
   fi
+  rm -f "$state_dir/alert-sent"
+fi
+
+if ((${#problem[@]} > 0)); then
+  ((since > 0)) || since=$now
+  body=''
+  passing=()
+  joined=0
+  for name in "${names[@]}"; do
+    if [[ -z "${problem[$name]:-}" ]]; then
+      passing+=("$name")
+      continue
+    fi
+    if [[ -z "$simulate" ]]; then logger --tag beacon-monitor -- "${problem[$name]}"; fi
+    body+="${problem[$name]}"$'\n'
+    case " $named " in *" $name "*) ;; *) joined=1 ;; esac
+  done
+  if ((joined == 1 || now - told >= alert_repeat_seconds)); then
+    count=${#problem[@]}
+    if ((count == 1)); then say='1 server check is failing'; else say="$count server checks are failing"; fi
+    body+="Since $(readable "$since")"$'\n'
+    if ((${#passing[@]} > 0)); then body+="Passing: $(printf '%s, ' "${passing[@]}" | sed 's/, $//')"$'\n'; fi
+    if send_email "Beacon View server: $say" alert "$say." "$body
+You get another email if something else fails, one a day while this lasts, and one when everything passes again."; then
+      told=$now
+      for name in "${names[@]}"; do
+        if [[ -n "${problem[$name]:-}" && " $named " != *" $name "* ]]; then named="${named:+$named }$name"; fi
+      done
+    fi
+  fi
+  echo "$since $told $named" >"$incident"
   exit 1
 fi
 
-if [[ -f "$alert_marker" ]]; then
-  send_email 'Beacon service recovered' 'The public readiness endpoint, required service containers and backups are healthy again.'
-  rm -f "$alert_marker"
+if [[ -f "$incident" ]]; then
+  if ((told > 0)); then
+    minutes=$(((now - since) / 60))
+    if ((minutes < 120)); then lasted="$minutes minutes"; else lasted="$((minutes / 60)) hours"; fi
+    send_email 'Beacon View server: back to normal' go 'The server is back to normal.' "Every check passes since $(readable "$now").
+It lasted $lasted.
+
+There is nothing to do."
+  fi
+  rm -f "$incident"
 fi
 
-logger --tag beacon-monitor -- 'Beacon public readiness and required services are healthy.'
+if [[ -z "$simulate" ]]; then logger --tag beacon-monitor -- 'Beacon public readiness and required services are healthy.'; fi
