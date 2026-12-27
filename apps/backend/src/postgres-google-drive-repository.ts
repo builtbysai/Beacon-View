@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 
 import { GoogleDriveTokenCipher } from './google-drive-crypto.js';
+import type { DriveReminderTarget } from './store-contract.js';
 
 interface GoogleDriveConnectionRecord {
   providerEmail: string | null;
@@ -110,9 +111,16 @@ export class PostgresGoogleDriveRepository {
     gapMs: number;
     maxReminders: number;
     now: Date;
-  }): Promise<Array<{ email: string; userId: string }>> {
-    const result = await this.pool.query<{ email: string; userId: string }>(
-      `SELECT c.user_id AS "userId", u.email
+  }): Promise<DriveReminderTarget[]> {
+    const result = await this.pool.query<DriveReminderTarget>(
+      `SELECT c.user_id AS "userId", u.email, c.expired_at AS "expiredAt",
+              c.expiry_reminder_count AS sent,
+              (SELECT max(r.updated_at) FROM recordings r
+               JOIN households h ON h.id = r.household_id
+               WHERE h.owner_id = c.user_id AND r.status = 'available') AS "lastClipAt",
+              (SELECT s.time_zone FROM browser_sessions s
+               WHERE s.user_id = c.user_id AND s.time_zone IS NOT NULL
+               ORDER BY s.last_seen_at DESC LIMIT 1) AS "timeZone"
        FROM google_drive_connections c
        JOIN users u ON u.id = c.user_id
        WHERE c.expired_at IS NOT NULL AND c.expiry_reminder_count < $3
@@ -131,6 +139,15 @@ export class PostgresGoogleDriveRepository {
        WHERE user_id = $1 AND expired_at IS NOT NULL`,
       [userId, now],
     );
+  }
+
+  async reminded(userId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM google_drive_connections
+       WHERE user_id = $1 AND expired_at IS NOT NULL AND expiry_reminder_count > 0`,
+      [userId],
+    );
+    return result.rows.length === 1;
   }
 
   async isExpired(userId: string): Promise<boolean> {

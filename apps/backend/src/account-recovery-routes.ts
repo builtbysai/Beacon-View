@@ -1,13 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
-import {
-  deliverEmailVerificationEmail,
-  deliverGoogleOnlyPasswordResetEmail,
-  deliverPasswordChangedAlert,
-  deliverPasswordResetEmail,
-} from './account-recovery-email.js';
+import { requestedMail } from './account-mail.js';
+import type { Tell } from './account-notices.js';
+import { askedFrom } from './asked-from.js';
 import type { AppConfig } from './config.js';
+import { deliverResendEmail } from './contact.js';
 import type { HouseholdEventHub } from './household-events.js';
 import type { RateLimiter } from './rate-limit.js';
 import {
@@ -52,15 +50,18 @@ interface AccountRecoveryRouteDependencies {
   limiter: RateLimiter;
   signaling: SignalingHub;
   store: MilestoneStore;
+  tell: Tell;
 }
 
 export function registerAccountRecoveryRoutes(
   app: FastifyInstance,
   dependencies: AccountRecoveryRouteDependencies,
 ): void {
-  const { auth, config, householdEvents, limiter, signaling, store } =
+  const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
   const emailConfigured = Boolean(config.RESEND_API_KEY && config.RESEND_FROM);
+  const send = (to: string, mail: ReturnType<typeof requestedMail>) =>
+    deliverResendEmail(config, { from: config.RESEND_FROM!, to, ...mail });
 
   app.post('/api/auth/password-reset/request', async (request, reply) => {
     const parsed = passwordResetRequestSchema.safeParse(request.body);
@@ -95,20 +96,31 @@ export function registerAccountRecoveryRoutes(
       // actually visible to operators instead of silently invisible.
       // Not awaited: the provider's latency would otherwise tell a caller
       // whether the address has an account (V23).
-      void deliverPasswordResetEmail(config, {
-        expiresAt,
-        to: email,
-        token,
-      }).catch((error: unknown) =>
+      void send(
+        email,
+        requestedMail('recover', {
+          expiresAt,
+          from: askedFrom(request),
+          origin: config.WEB_ORIGIN,
+          to: email,
+          token,
+        }),
+      ).catch((error: unknown) =>
         app.log.warn({ err: error }, 'password reset email delivery failed'),
       );
     } else if (user) {
-      void deliverGoogleOnlyPasswordResetEmail(config, email).catch(
-        (error: unknown) =>
-          app.log.warn(
-            { err: error },
-            'google-only password reset email delivery failed',
-          ),
+      void send(
+        email,
+        requestedMail('recover-google', {
+          from: askedFrom(request),
+          origin: config.WEB_ORIGIN,
+          to: email,
+        }),
+      ).catch((error: unknown) =>
+        app.log.warn(
+          { err: error },
+          'google-only password reset email delivery failed',
+        ),
       );
     }
     // Response and audit success both depend only on account existence, not
@@ -169,8 +181,7 @@ export function registerAccountRecoveryRoutes(
       success: true,
       userId,
     });
-    if (emailConfigured)
-      await deliverPasswordChangedAlert(config, user.email).catch(() => {});
+    await tell({ userId }, 'password-changed', [], request);
     return reply.code(204).send();
   });
 
@@ -194,11 +205,16 @@ export function registerAccountRecoveryRoutes(
       userId: session.userId,
     });
     try {
-      await deliverEmailVerificationEmail(config, {
-        expiresAt,
-        to: user.email,
-        token,
-      });
+      await send(
+        user.email,
+        requestedMail('verify', {
+          expiresAt,
+          from: askedFrom(request),
+          origin: config.WEB_ORIGIN,
+          to: user.email,
+          token,
+        }),
+      );
     } catch (error) {
       // Unlike password-reset-request, this endpoint is session-authenticated
       // -- there is no account to enumerate, so the caller can be told the
@@ -317,8 +333,7 @@ export function registerAccountRecoveryRoutes(
       success: true,
       userId: session.userId,
     });
-    if (emailConfigured)
-      await deliverPasswordChangedAlert(config, user.email).catch(() => {});
+    await tell({ userId: session.userId }, 'password-added', [], request);
     return reply.code(204).send();
   });
 }

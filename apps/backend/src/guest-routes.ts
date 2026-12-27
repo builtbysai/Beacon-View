@@ -1,3 +1,4 @@
+import type { Tell } from './account-notices.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
@@ -39,9 +40,10 @@ export function registerGuestRoutes(
     limiter: RateLimiter;
     signaling: SignalingHub;
     store: MilestoneStore;
+    tell: Tell;
   },
 ): void {
-  const { auth, config, householdEvents, limiter, signaling, store } =
+  const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
 
   app.post('/api/household/guest-links', async (request, reply) => {
@@ -86,6 +88,16 @@ export function registerGuestRoutes(
       success: true,
       userId: session.userId,
     });
+    await tell(
+      { householdId: session.householdId },
+      'guest-link',
+      [
+        ...(body.data.label ? [`Named ${body.data.label}`] : []),
+        `${body.data.cameraIds.length} ${body.data.cameraIds.length === 1 ? 'camera' : 'cameras'}, for ${body.data.expiresInHours ?? 24} hours`,
+        `Made by ${session.email}`,
+      ],
+      request,
+    );
     return reply
       .code(201)
       .send({ expiresAt: expiresAt.toISOString(), id, token });

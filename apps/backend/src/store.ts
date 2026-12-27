@@ -11,6 +11,7 @@ import { PostgresDeviceRepository } from './postgres-device-repository.js';
 import { PostgresPairingRepository } from './postgres-pairing-repository.js';
 import { PostgresSessionRepository } from './postgres-session-repository.js';
 import { PostgresNotificationRepository } from './postgres-notification-repository.js';
+import { PostgresNoticeRepository } from './postgres-notice-repository.js';
 import { PostgresSharingRepository } from './postgres-sharing-repository.js';
 import {
   PostgresHouseholdModeRepository,
@@ -64,6 +65,11 @@ import {
   type GoogleDriveConnectionRecord,
   type GuestLinkRecord,
   type UserRecord,
+  type AccountNotice,
+  type DriveReminderTarget,
+  type NewNotice,
+  type PendingInvitation,
+  type SavedNotice,
 } from './store-contract.js';
 import type { ThermalStatus } from './http-schemas.js';
 
@@ -78,6 +84,7 @@ export class PostgresStore implements MilestoneStore {
   private readonly pairing: PostgresPairingRepository;
   private readonly sessions: PostgresSessionRepository;
   private readonly sharing: PostgresSharingRepository;
+  private readonly notices: PostgresNoticeRepository;
   private readonly notifications: PostgresNotificationRepository;
   private readonly googleDrive: PostgresGoogleDriveRepository;
   private readonly recordings: PostgresRecordingRepository;
@@ -123,6 +130,7 @@ export class PostgresStore implements MilestoneStore {
       this.notifications,
     );
     this.sharing = new PostgresSharingRepository(this.pool);
+    this.notices = new PostgresNoticeRepository(this.pool);
     this.householdModes = new PostgresHouseholdModeRepository(this.pool);
   }
 
@@ -496,8 +504,57 @@ export class PostgresStore implements MilestoneStore {
     gapMs: number;
     maxReminders: number;
     now: Date;
-  }): Promise<Array<{ email: string; userId: string }>> {
+  }): Promise<DriveReminderTarget[]> {
     return this.googleDrive.listReminderTargets(input);
+  }
+
+  async googleDriveReminded(userId: string): Promise<boolean> {
+    return this.googleDrive.reminded(userId);
+  }
+
+  async addAccountNotice(input: NewNotice): Promise<SavedNotice | null> {
+    return this.notices.add(input);
+  }
+
+  async findAccountNotice(
+    userId: string,
+    id: string,
+  ): Promise<AccountNotice | null> {
+    return this.notices.find(userId, id);
+  }
+
+  async optionalMail(userId: string): Promise<boolean> {
+    return this.notices.optionalMail(userId);
+  }
+
+  async setOptionalMail(userId: string, optional: boolean): Promise<void> {
+    await this.notices.setOptionalMail(userId, optional);
+  }
+
+  async accountTimeZone(userId: string): Promise<string | null> {
+    return this.notices.timeZone(userId);
+  }
+
+  async findPendingInvitation(
+    tokenHash: string,
+    now: Date,
+  ): Promise<PendingInvitation | null> {
+    return this.sharing.findPending(tokenHash, now);
+  }
+
+  async declineHouseholdInvitation(
+    tokenHash: string,
+    now: Date,
+    report: boolean,
+  ): Promise<PendingInvitation | null> {
+    return this.sharing.decline(tokenHash, now, report);
+  }
+
+  async invitationsRefused(
+    householdId: string,
+    email: string,
+  ): Promise<boolean> {
+    return this.sharing.refused(householdId, email);
   }
 
   async markGoogleDriveReminderSent(userId: string, now: Date): Promise<void> {
@@ -669,8 +726,14 @@ export class PostgresStore implements MilestoneStore {
     absoluteExpiresAt: Date;
     reauthenticatedAt?: Date;
     userAgent?: string | null | undefined;
-  }): Promise<void> {
-    await this.sessions.create(input);
+    browserHash?: string | undefined;
+    timeZone?: string | null | undefined;
+  }): Promise<{ newBrowser: boolean }> {
+    return this.sessions.create(input);
+  }
+
+  async noteSessionTimeZone(id: string, timeZone: string): Promise<void> {
+    await this.sessions.noteTimeZone(id, timeZone);
   }
 
   async findSession(
@@ -688,8 +751,11 @@ export class PostgresStore implements MilestoneStore {
     await this.sessions.refreshReauthentication(sessionId);
   }
 
-  async revokeAllSessions(userId: string): Promise<string[]> {
-    return this.sessions.revokeAllOwned(userId);
+  async revokeAllSessions(
+    userId: string,
+    exceptId?: string,
+  ): Promise<string[]> {
+    return this.sessions.revokeAllOwned(userId, exceptId);
   }
 
   async createEmailVerificationToken(input: {

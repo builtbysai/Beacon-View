@@ -1,3 +1,4 @@
+import type { Tell } from './account-notices.js';
 import type { FastifyInstance } from 'fastify';
 
 import { canRemoveCamera, presentCamera } from './camera-presentation.js';
@@ -18,13 +19,14 @@ interface CameraManagementRouteDependencies {
   householdEvents: HouseholdEventHub;
   signaling: SignalingHub;
   store: MilestoneStore;
+  tell: Tell;
 }
 
 export function registerCameraManagementRoutes(
   app: FastifyInstance,
   dependencies: CameraManagementRouteDependencies,
 ): void {
-  const { auth, householdEvents, signaling, store } = dependencies;
+  const { auth, householdEvents, signaling, store, tell } = dependencies;
   const {
     authenticate,
     authenticateHouseholdAdminStateChange,
@@ -434,6 +436,12 @@ export function registerCameraManagementRoutes(
       userId: session.userId,
       metadata: { deviceName: device.name },
     });
+    await tell(
+      { householdId: session.householdId },
+      'camera-removed',
+      [device.name, `Removed by ${session.email}`],
+      request,
+    );
     householdEvents.publish(session.householdId, {
       type: 'device-management-changed',
     });

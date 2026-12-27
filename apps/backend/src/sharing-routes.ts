@@ -2,7 +2,13 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
 import { canAssignRole } from './household-authorization.js';
-import { deliverHouseholdInvitation } from './contact.js';
+import { accessGranted } from './account-mail.js';
+import type { Tell } from './account-notices.js';
+import { askedFrom } from './asked-from.js';
+import {
+  deliverHouseholdInvitation,
+  deliverInvitationReport,
+} from './contact.js';
 import type { AppConfig } from './config.js';
 import type { HouseholdEventHub } from './household-events.js';
 import { cameraParameterSchema } from './http-schemas.js';
@@ -49,6 +55,9 @@ const invitationParameterSchema = z.object({ invitationId: z.string().uuid() });
 const invitationAcceptanceSchema = z
   .object({ token: z.string().min(32).max(512) })
   .strict();
+const invitationDeclineSchema = z
+  .object({ report: z.boolean(), token: z.string().min(32).max(512) })
+  .strict();
 const memberParameterSchema = z.object({ memberId: z.string().uuid() });
 const grantsSchema = z
   .object({
@@ -83,9 +92,10 @@ export function registerSharingRoutes(
     limiter: RateLimiter;
     signaling: SignalingHub;
     store: MilestoneStore;
+    tell: Tell;
   },
 ): void {
-  const { auth, config, householdEvents, limiter, signaling, store } =
+  const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
 
   // Invitations are sent from Beacon's own email address to any address the
@@ -167,6 +177,15 @@ export function registerSharingRoutes(
           .code(400)
           .send({ error: 'Choose cameras in this household' });
     }
+    if (
+      await store.invitationsRefused(
+        session.householdId,
+        normalizeEmail(body.data.email),
+      )
+    )
+      return reply
+        .code(409)
+        .send({ error: 'That person asked not to be invited' });
     const token = generateToken();
     const expiresAt = new Date(
       Date.now() + (body.data.expiresInHours ?? 48) * HOUR,
@@ -190,7 +209,16 @@ export function registerSharingRoutes(
         await deliverHouseholdInvitation(config, {
           expiresAt,
           invitedBy: session.email,
-          role: body.data.role,
+          access: {
+            cameraCount: selected?.length ?? 0,
+            cameraScope: selected ? 'selected' : 'all',
+            canFlip: body.data.defaultCanFlip ?? false,
+            canListen: body.data.defaultCanListen ?? false,
+            canPause: body.data.defaultCanPause ?? false,
+            canTalk: body.data.defaultCanTalk ?? false,
+            role: body.data.role,
+          },
+          timeZone: askedFrom(request).timeZone,
           token,
           to: body.data.email,
         });
@@ -269,7 +297,16 @@ export function registerSharingRoutes(
           await deliverHouseholdInvitation(config, {
             expiresAt,
             invitedBy: session.email,
-            role: pending.role,
+            access: {
+              cameraCount: pending.cameraPublicIds.length,
+              cameraScope: pending.cameraScope,
+              canFlip: pending.defaultCanFlip,
+              canListen: pending.defaultCanListen,
+              canPause: pending.defaultCanPause,
+              canTalk: pending.defaultCanTalk,
+              role: pending.role,
+            },
+            timeZone: askedFrom(request).timeZone,
             token,
             to: pending.invitedEmail,
           });
@@ -298,6 +335,60 @@ export function registerSharingRoutes(
         .send({ expiresAt: expiresAt.toISOString(), id, token });
     },
   );
+
+  // Whoever holds the emailed link may see what it offers, and say no, without an account. Neither happens by opening
+  // it: both are requests a person's press sends.
+  app.post('/api/household/invitations/preview', async (request, reply) => {
+    if (!limiter.take(`household-invite-view:${request.ip}`, 60, HOUR))
+      return reply.code(429).send({ error: 'Too many invitation attempts' });
+    const body = invitationAcceptanceSchema.safeParse(request.body);
+    const pending = body.success
+      ? await store.findPendingInvitation(
+          hashSecret(body.data.token),
+          new Date(),
+        )
+      : null;
+    if (!pending)
+      return reply.code(400).send({ error: 'Invitation unavailable' });
+    return {
+      access: accessGranted(pending),
+      expiresAt: pending.expiresAt.toISOString(),
+      invitedBy: pending.invitedBy,
+      invitedEmail: pending.invitedEmail,
+    };
+  });
+
+  app.post('/api/household/invitations/decline', async (request, reply) => {
+    if (!limiter.take(`household-invite-decline:${request.ip}`, 20, HOUR))
+      return reply.code(429).send({ error: 'Too many invitation attempts' });
+    const body = invitationDeclineSchema.safeParse(request.body);
+    const declined = body.success
+      ? await store.declineHouseholdInvitation(
+          hashSecret(body.data.token),
+          new Date(),
+          body.data.report,
+        )
+      : null;
+    if (!body.success || !declined)
+      return reply.code(400).send({ error: 'Invitation unavailable' });
+    householdEvents.publish(declined.householdId, {
+      type: 'household-membership-changed',
+    });
+    await store.audit({
+      eventType: body.data.report
+        ? 'household_invitation_reported'
+        : 'household_invitation_declined',
+      householdId: declined.householdId,
+      ipAddress: request.ip,
+      metadata: { invitationId: declined.id, role: declined.role },
+      success: true,
+    });
+    if (body.data.report)
+      void deliverInvitationReport(config, declined).catch((error: unknown) =>
+        app.log.warn({ err: error }, 'invitation report email failed'),
+      );
+    return reply.code(204).send();
+  });
 
   app.post('/api/household/invitations/accept', async (request, reply) => {
     const session = await auth.authenticateStateChange(request, reply);
@@ -329,6 +420,10 @@ export function registerSharingRoutes(
       success: true,
       userId: session.userId,
     });
+    await tell({ householdId: accepted.householdId }, 'member-joined', [
+      session.email,
+      `Role: ${accepted.role}`,
+    ]);
     await store
       .recordSecurityEvent({
         now: new Date(),
@@ -480,6 +575,12 @@ export function registerSharingRoutes(
       success: true,
       userId: session.userId,
     });
+    await tell(
+      { householdId: session.householdId },
+      'member-removed',
+      [member.email, `Removed by ${session.email}`],
+      request,
+    );
     await store
       .recordSecurityEvent({
         now: new Date(),

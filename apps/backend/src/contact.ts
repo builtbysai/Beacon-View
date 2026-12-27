@@ -1,3 +1,8 @@
+import {
+  invitationMail,
+  operatorMail,
+  type InvitationAccess,
+} from './account-mail.js';
 import type { AppConfig } from './config.js';
 
 type ResendConfig = Pick<AppConfig, 'RESEND_API_KEY' | 'RESEND_FROM'>;
@@ -7,6 +12,7 @@ interface ResendMessage {
   replyTo?: string | undefined;
   subject: string;
   text: string;
+  html: string;
   to: string;
 }
 
@@ -33,7 +39,7 @@ interface ContactMessage {
 export async function deliverContactMessage(
   config: Pick<
     AppConfig,
-    'CONTACT_EMAIL_TO' | 'RESEND_API_KEY' | 'RESEND_FROM'
+    'CONTACT_EMAIL_TO' | 'RESEND_API_KEY' | 'RESEND_FROM' | 'WEB_ORIGIN'
   >,
   message: ContactMessage,
 ): Promise<void> {
@@ -47,8 +53,16 @@ export async function deliverContactMessage(
   await deliverResendEmail(config, {
     from: config.RESEND_FROM,
     replyTo: message.email,
-    subject: `[Beacon contact] ${message.subject}`,
-    text: `${message.name ? `Name: ${message.name}\n` : ''}Email: ${message.email}\n\n${message.message}`,
+    ...operatorMail({
+      body: message.message,
+      details: [
+        ...(message.name ? [`Name: ${message.name}`] : []),
+        `Email: ${message.email}`,
+      ],
+      origin: config.WEB_ORIGIN,
+      subject: `[Beacon contact] ${message.subject}`,
+      title: message.subject,
+    }),
     to: config.CONTACT_EMAIL_TO,
   });
 }
@@ -56,10 +70,11 @@ export async function deliverContactMessage(
 export async function deliverHouseholdInvitation(
   config: Pick<AppConfig, 'RESEND_API_KEY' | 'RESEND_FROM' | 'WEB_ORIGIN'>,
   invitation: {
+    access: InvitationAccess;
     expiresAt: Date;
     /** Who sent it, so an unexpected invitation can be judged (V28). */
-    invitedBy?: string;
-    role: 'admin' | 'guest' | 'viewer';
+    invitedBy: string;
+    timeZone: string | null;
     token: string;
     to: string;
   },
@@ -68,22 +83,30 @@ export async function deliverHouseholdInvitation(
     throw new Error('Invitation delivery is unavailable');
   await deliverResendEmail(config, {
     from: config.RESEND_FROM,
-    subject: 'You have a Beacon View invitation',
-    text: [
-      invitation.invitedBy
-        ? `${invitation.invitedBy} invited you to share their Beacon View household.`
-        : 'You have been invited to share a Beacon View household.',
-      '',
-      `Access level: ${invitation.role}`,
-      `Expires: ${invitation.expiresAt.toISOString()}`,
-      '',
-      `Open this link to accept: ${config.WEB_ORIGIN}/join?token=${encodeURIComponent(invitation.token)}`,
-      '',
-      `Or open ${config.WEB_ORIGIN}, sign in, and paste this code in Settings → Household sharing: ${invitation.token}`,
-      '',
-      'If you were not expecting this invitation, you can ignore this email.',
-    ].join('\n'),
     to: invitation.to,
+    ...invitationMail({ ...invitation, origin: config.WEB_ORIGIN }),
+  });
+}
+
+/** To whoever runs this Beacon View: somebody says an invitation was unwanted. */
+export async function deliverInvitationReport(
+  config: Pick<
+    AppConfig,
+    'CONTACT_EMAIL_TO' | 'RESEND_API_KEY' | 'RESEND_FROM' | 'WEB_ORIGIN'
+  >,
+  report: { id: string; invitedBy: string },
+): Promise<void> {
+  if (!config.CONTACT_EMAIL_TO || !config.RESEND_FROM) return;
+  await deliverResendEmail(config, {
+    from: config.RESEND_FROM,
+    to: config.CONTACT_EMAIL_TO,
+    ...operatorMail({
+      body: 'That household can no longer invite this person. If the same account keeps being reported, look at what it does.',
+      details: [`Sent by ${report.invitedBy}`, `Invitation ${report.id}`],
+      origin: config.WEB_ORIGIN,
+      subject: 'Beacon View: an invitation was reported',
+      title: 'An invitation was reported.',
+    }),
   });
 }
 
@@ -101,6 +124,7 @@ export async function deliverResendEmail(
       ...(message.replyTo ? { reply_to: message.replyTo } : {}),
       subject: message.subject,
       text: message.text,
+      html: message.html,
       to: [message.to],
     }),
     headers: {

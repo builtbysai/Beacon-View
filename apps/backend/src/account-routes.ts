@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 
-import { deliverAccountDeletedAlert } from './account-recovery-email.js';
+import { accountDeletedMail } from './account-mail.js';
+import { askedFrom } from './asked-from.js';
+import { deliverResendEmail } from './contact.js';
 import type { AppConfig } from './config.js';
 import { revokeDriveRefreshToken } from './google-drive-client.js';
 import type { HouseholdEventHub } from './household-events.js';
@@ -32,6 +34,8 @@ export function registerAccountRoutes(
   app.get('/api/auth/me', async (request, reply) => {
     const session = await auth.authenticate(request, reply);
     if (!session) return;
+    const { timeZone } = askedFrom(request);
+    if (timeZone) await store.noteSessionTimeZone(session.id, timeZone);
     const user = await store.findUserById(session.userId);
     return {
       user: {
@@ -205,7 +209,17 @@ export function registerAccountRoutes(
       success: true,
     });
     if (config.RESEND_API_KEY && config.RESEND_FROM) {
-      await deliverAccountDeletedAlert(config, session.email).catch(() => {});
+      await deliverResendEmail(config, {
+        from: config.RESEND_FROM,
+        to: session.email,
+        ...accountDeletedMail({
+          from: askedFrom(request),
+          origin: config.WEB_ORIGIN,
+          to: session.email,
+        }),
+      }).catch((error: unknown) =>
+        app.log.warn({ err: error }, 'account deleted email failed'),
+      );
     }
     auth.clearSessionCookies(reply);
     for (const browserSession of browserSessions) {

@@ -31,7 +31,10 @@ describe('API request headers', () => {
     expect(fetch).toHaveBeenCalledWith(
       '/api/devices/device-id',
       expect.objectContaining({
-        headers: { 'x-csrf-token': 'test-csrf' },
+        headers: {
+          'x-csrf-token': 'test-csrf',
+          'x-time-zone': expect.any(String) as string,
+        },
         method: 'DELETE',
       }),
     );

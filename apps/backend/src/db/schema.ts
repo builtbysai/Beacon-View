@@ -40,12 +40,32 @@ export const users = pgTable(
     googleSubject: text('google_subject'),
     avatarUrl: text('avatar_url'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /** Whether emails that are not about signing in are wanted (ADR 0126). */
+    optionalMail: boolean('optional_mail').notNull().default(true),
     ...timestamps,
   },
   (table) => [
     uniqueIndex('users_email_unique').on(table.email),
     uniqueIndex('users_google_subject_unique').on(table.googleSubject),
   ],
+);
+
+/** What the owner was told by email; "This wasn't me" opens it (ADR 0126). */
+export const accountNotices = pgTable(
+  'account_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    detail: text('detail').array().notNull(),
+    browser: text('browser'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index('account_notices_user_idx').on(table.userId)],
 );
 
 export const emailVerificationTokens = pgTable(
@@ -196,6 +216,9 @@ export const householdInvitations = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     acceptedAt: timestamp('accepted_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    /** The invited person said no, and asked not to be invited by this household again. */
+    declinedAt: timestamp('declined_at', { withTimezone: true }),
+    reportedAt: timestamp('reported_at', { withTimezone: true }),
     // The camera permissions a 'viewer' invite is accepted with, chosen by
     // whoever created it -- applied to the default grant every current
     // camera gets at acceptance (see acceptInvitation). Meaningless for
@@ -256,6 +279,9 @@ export const browserSessions = pgTable(
     tokenHash: text('token_hash').notNull(),
     csrfHash: text('csrf_hash').notNull(),
     userAgent: text('user_agent'),
+    /** Hash of a random cookie kept by the browser: tells a new browser from a known one. */
+    browserHash: text('browser_hash'),
+    timeZone: text('time_zone'),
     idleExpiresAt: timestamp('idle_expires_at', {
       withTimezone: true,
     }).notNull(),

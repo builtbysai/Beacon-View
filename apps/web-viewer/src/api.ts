@@ -43,6 +43,9 @@ function csrfToken(): string {
   );
 }
 
+/** Lets emails say times the way this person reads them. */
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export async function request<T>(
   path: string,
   options?: RequestInit,
@@ -68,6 +71,7 @@ export async function request<T>(
         ...(options?.method && options.method !== 'GET'
           ? { 'x-csrf-token': csrfToken() }
           : {}),
+        ...(timeZone ? { 'x-time-zone': timeZone } : {}),
         ...options?.headers,
       },
     });

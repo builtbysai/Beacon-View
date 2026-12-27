@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import type { Tell } from './account-notices.js';
+import { askedFrom } from './asked-from.js';
 import type { AppConfig } from './config.js';
 import { generateToken, hashSecret, secretsEqual } from './security.js';
 import type { MilestoneStore, SessionRecord } from './store.js';
@@ -8,6 +10,9 @@ const DAY = 24 * 60 * 60 * 1_000;
 const SEVEN_DAYS = 7 * DAY;
 const THIRTY_DAYS = 30 * DAY;
 const CSRF_COOKIE = 'beacon_csrf';
+/** A random value this browser keeps after signing out, so a sign-in from any other browser can be reported. It opens nothing. */
+const BROWSER_COOKIE = 'beacon_browser';
+const YEAR = 365 * DAY;
 
 export function unauthorized(reply: FastifyReply): FastifyReply {
   // The code lets the app tell a lapsed session from, say, a wrong password.
@@ -16,7 +21,11 @@ export function unauthorized(reply: FastifyReply): FastifyReply {
     .send({ code: 'session_required', error: 'Authentication required' });
 }
 
-export function createSessionAuth(config: AppConfig, store: MilestoneStore) {
+export function createSessionAuth(
+  config: AppConfig,
+  store: MilestoneStore,
+  tell: Tell,
+) {
   async function authenticate(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -96,7 +105,10 @@ export function createSessionAuth(config: AppConfig, store: MilestoneStore) {
     const token = generateToken();
     const csrfToken = generateToken();
     const now = Date.now();
-    await store.createSession({
+    const known = reply.request.cookies[BROWSER_COOKIE];
+    const browser =
+      known && /^[\w-]{20,100}$/.test(known) ? known : generateToken();
+    const { newBrowser } = await store.createSession({
       absoluteExpiresAt: new Date(now + THIRTY_DAYS),
       csrfHash: hashSecret(csrfToken),
       idleExpiresAt: new Date(now + SEVEN_DAYS),
@@ -105,7 +117,10 @@ export function createSessionAuth(config: AppConfig, store: MilestoneStore) {
       userId,
       // Coarse browser/OS identification only; never an IP or fingerprint.
       userAgent: userAgent?.slice(0, 300),
+      browserHash: hashSecret(browser),
+      timeZone: askedFrom(reply.request).timeZone,
     });
+    if (newBrowser) await tell({ userId }, 'new-browser', [], reply.request);
     if (!setCookies) return token;
     const cookieOptions = {
       path: '/',
@@ -116,6 +131,11 @@ export function createSessionAuth(config: AppConfig, store: MilestoneStore) {
       ...cookieOptions,
       httpOnly: true,
       maxAge: THIRTY_DAYS / 1_000,
+    });
+    reply.setCookie(BROWSER_COOKIE, browser, {
+      ...cookieOptions,
+      httpOnly: true,
+      maxAge: YEAR / 1_000,
     });
     reply.setCookie(CSRF_COOKIE, csrfToken, {
       ...cookieOptions,

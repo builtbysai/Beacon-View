@@ -1,6 +1,7 @@
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { createTell, registerAccountNoticeRoutes } from './account-notices.js';
 import { registerAccountRecoveryRoutes } from './account-recovery-routes.js';
 import { registerAccountRoutes } from './account-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
@@ -74,7 +75,10 @@ export function buildApp(
   });
   registerErrorHandling(app);
   const store = suppliedStore ?? createPostgresStore(config);
-  const sessionAuth = createSessionAuth(config, store);
+  const tell = createTell(store, config, (error) =>
+    app.log.warn({ err: error }, 'account notice failed'),
+  );
+  const sessionAuth = createSessionAuth(config, store, tell);
   const limiter = new RateLimiter();
 
   void app.register(cookie);
@@ -94,6 +98,7 @@ export function buildApp(
     config,
     limiter,
     store,
+    tell,
   });
   registerAccountRoutes(app, {
     auth: sessionAuth,
@@ -109,6 +114,13 @@ export function buildApp(
     limiter,
     signaling,
     store,
+    tell,
+  });
+  registerAccountNoticeRoutes(app, {
+    auth: sessionAuth,
+    householdEvents,
+    signaling,
+    store,
   });
   registerEnrollmentRoutes(app, {
     auth: sessionAuth,
@@ -117,12 +129,14 @@ export function buildApp(
     limiter,
     signaling,
     store,
+    tell,
   });
   registerCameraManagementRoutes(app, {
     auth: sessionAuth,
     householdEvents,
     signaling,
     store,
+    tell,
   });
   registerActivityRoutes(app, {
     auth: sessionAuth,
@@ -167,6 +181,7 @@ export function buildApp(
     limiter,
     signaling,
     store,
+    tell,
   });
   registerGuestRoutes(app, {
     auth: sessionAuth,
@@ -175,6 +190,7 @@ export function buildApp(
     limiter,
     signaling,
     store,
+    tell,
   });
 
   return app;

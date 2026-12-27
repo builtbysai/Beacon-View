@@ -76,6 +76,8 @@ const SERVER_MESSAGES: Record<string, string> = {
     'You can’t invite someone with that role. Choose a different access level.',
   'Invalid household invitation':
     'Enter a valid email and access level for the invitation.',
+  'That person asked not to be invited':
+    'This person asked not to be invited by your household.',
   'Invitation unavailable':
     'That invitation has expired or was already used. Ask for a new one.',
   'Invitation email could not be delivered': `The invitation was created, but the email couldn’t be sent. Copy the invite link to share it another way.`,
