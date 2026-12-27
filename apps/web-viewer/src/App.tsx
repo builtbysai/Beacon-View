@@ -180,6 +180,8 @@ function AppShell() {
     null,
   );
   const [activityNotice, setActivityNotice] = useState('');
+  // A household invitation whose link was opened and that waits for an answer.
+  const [invitation, setInvitation] = useState<string | null>(null);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
   const [motionClearRevision, setMotionClearRevision] = useState(0);
   const [eventsView, setEventsView] = useState<EventsView>('activity');
@@ -482,7 +484,7 @@ function AppShell() {
   // Applies a /join link's stashed token once a session exists -- either
   // immediately (already signed in) or right after this same load's sign-in/
   // register completes, since authenticate() below also triggers a re-render
-  // with a non-null user.
+  // with a non-null user. Opening the link only asks; joining takes a press.
   useEffect(() => {
     if (!user) return;
     let token: string | null;
@@ -497,6 +499,11 @@ function AppShell() {
     } catch {
       /* Not essential; a stale entry just gets overwritten by the next join link. */
     }
+    setInvitation(token);
+  }, [user]);
+
+  function joinHousehold(token: string) {
+    setInvitation(null);
     void request<{ householdId: string }>('/api/household/invitations/accept', {
       body: JSON.stringify({ token }),
       method: 'POST',
@@ -526,7 +533,7 @@ function AppShell() {
         );
         window.setTimeout(() => setActivityNotice(''), 6_000);
       });
-  }, [user, loadCameras]);
+  }
 
   const handleHouseholdEvent = useCallback(
     (message: HouseholdEvent) => {
@@ -1865,6 +1872,22 @@ function AppShell() {
             busy={pendingConfirmBusy}
             onConfirm={pendingConfirm.onConfirm}
             onCancel={() => setPendingConfirm(null)}
+          />
+        )}
+        {invitation && (
+          <ConfirmDialog
+            title="Join this household?"
+            description={
+              <p>
+                Someone invited {user?.email} to share their cameras. If you
+                were not expecting this, choose Not now.
+              </p>
+            }
+            cancelLabel="Not now"
+            confirmLabel="Join household"
+            destructive={false}
+            onConfirm={() => joinHousehold(invitation)}
+            onCancel={() => setInvitation(null)}
           />
         )}
         {reauthenticationOpen && (

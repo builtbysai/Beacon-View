@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { VerifyEmailPage } from './VerifyEmailPage';
 
@@ -17,6 +17,9 @@ it('confirms the token from the URL and reports success', async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 204 });
   vi.stubGlobal('fetch', fetchMock);
   render(<VerifyEmailPage />);
+  // A mail scanner only opens the page: nothing is confirmed yet.
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
   expect(await screen.findByText('Email verified.')).toBeVisible();
   expect(fetchMock).toHaveBeenCalledWith(
     '/api/account/email/verify/confirm',
@@ -41,6 +44,7 @@ it('reports an expired or invalid token without retrying automatically', async (
   });
   vi.stubGlobal('fetch', fetchMock);
   render(<VerifyEmailPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
   expect(
     await screen.findByText('That link is no longer valid.'),
   ).toBeVisible();
