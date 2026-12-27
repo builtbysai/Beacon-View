@@ -300,6 +300,14 @@ describe('App', () => {
 
     render(<App />);
 
+    const join = await screen.findByRole('button', { name: 'Join household' });
+    // Opening the link asks; it never joins by itself.
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/household/invitations/accept',
+      expect.anything(),
+    );
+    fireEvent.click(join);
+
     expect(await screen.findByText('You joined the household.')).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/household/invitations/accept',
