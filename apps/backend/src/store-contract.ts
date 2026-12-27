@@ -1,3 +1,4 @@
+import type { InvitationAccess, NoticeKind } from './account-mail.js';
 import type { HouseholdMode, ModeSettings } from './home-away.js';
 import type {
   HouseholdModeChange,
@@ -180,6 +181,42 @@ export interface CameraAccess extends CameraIdentity {
   canTalk: boolean;
   canFlip: boolean;
   canPause: boolean;
+}
+
+export interface NewNotice {
+  userId?: string;
+  householdId?: string;
+  kind: NoticeKind;
+  detail: string[];
+  browser: string | null;
+}
+export interface SavedNotice {
+  id: string;
+  at: Date;
+  email: string;
+  optionalMail: boolean;
+  timeZone: string | null;
+}
+export interface AccountNotice {
+  kind: NoticeKind;
+  detail: string[];
+  browser: string | null;
+  at: Date;
+}
+export interface DriveReminderTarget {
+  email: string;
+  expiredAt: Date;
+  lastClipAt: Date | null;
+  sent: number;
+  timeZone: string | null;
+  userId: string;
+}
+export interface PendingInvitation extends InvitationAccess {
+  id: string;
+  householdId: string;
+  invitedBy: string;
+  invitedEmail: string;
+  expiresAt: Date;
 }
 
 export interface DeviceRecord {
@@ -579,7 +616,14 @@ export interface MilestoneStore {
     gapMs: number;
     maxReminders: number;
     now: Date;
-  }): Promise<Array<{ email: string; userId: string }>>;
+  }): Promise<DriveReminderTarget[]>;
+  /** The owner was told clips are not being saved and has not reconnected. */
+  googleDriveReminded(userId: string): Promise<boolean>;
+  addAccountNotice(input: NewNotice): Promise<SavedNotice | null>;
+  findAccountNotice(userId: string, id: string): Promise<AccountNotice | null>;
+  optionalMail(userId: string): Promise<boolean>;
+  setOptionalMail(userId: string, optional: boolean): Promise<void>;
+  accountTimeZone(userId: string): Promise<string | null>;
   markGoogleDriveReminderSent(userId: string, now: Date): Promise<void>;
   notificationsConfigured(): boolean;
   recordSecurityEvent(input: {
@@ -680,7 +724,7 @@ export interface MilestoneStore {
   findUserByGoogleSubject(googleSubject: string): Promise<UserRecord | null>;
   updatePassword(userId: string, passwordHash: string): Promise<void>;
   refreshReauthentication(sessionId: string): Promise<void>;
-  revokeAllSessions(userId: string): Promise<string[]>;
+  revokeAllSessions(userId: string, exceptId?: string): Promise<string[]>;
   createEmailVerificationToken(input: {
     userId: string;
     tokenHash: string;
@@ -708,7 +752,10 @@ export interface MilestoneStore {
     absoluteExpiresAt: Date;
     reauthenticatedAt?: Date;
     userAgent?: string | null | undefined;
-  }): Promise<void>;
+    browserHash?: string | undefined;
+    timeZone?: string | null | undefined;
+  }): Promise<{ newBrowser: boolean }>;
+  noteSessionTimeZone(id: string, timeZone: string): Promise<void>;
   findSession(tokenHash: string, now: Date): Promise<SessionRecord | null>;
   revokeSession(id: string): Promise<void>;
   listBrowserSessions(userId: string): Promise<BrowserSessionRecord[]>;
@@ -741,6 +788,17 @@ export interface MilestoneStore {
     cameraScope?: 'all' | 'selected';
     cameraPublicIds?: string[];
   }): Promise<string>;
+  findPendingInvitation(
+    tokenHash: string,
+    now: Date,
+  ): Promise<PendingInvitation | null>;
+  /** Ends the invitation. Null when it was already used, cancelled or expired. */
+  declineHouseholdInvitation(
+    tokenHash: string,
+    now: Date,
+    report: boolean,
+  ): Promise<PendingInvitation | null>;
+  invitationsRefused(householdId: string, email: string): Promise<boolean>;
   acceptHouseholdInvitation(input: {
     tokenHash: string;
     userId: string;

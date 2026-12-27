@@ -1,3 +1,4 @@
+import type { Tell } from './account-notices.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { HouseholdEventHub } from './household-events.js';
@@ -31,13 +32,14 @@ interface EnrollmentRouteDependencies {
   limiter: RateLimiter;
   signaling: SignalingHub;
   store: MilestoneStore;
+  tell: Tell;
 }
 
 export function registerEnrollmentRoutes(
   app: FastifyInstance,
   dependencies: EnrollmentRouteDependencies,
 ): void {
-  const { auth, config, householdEvents, limiter, signaling, store } =
+  const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
   const { authenticateHouseholdAdminStateChange, authenticateStateChange } =
     auth;
@@ -194,6 +196,9 @@ export function registerEnrollmentRoutes(
         pairingState: 'completed',
         type: 'camera-paired',
       });
+      await tell({ householdId: pairedIdentity.householdId }, 'camera-added', [
+        result.name,
+      ]);
     }
     return reply.code(201).send({
       camera: { id: result.publicCameraId, name: result.name },
@@ -304,6 +309,9 @@ export function registerEnrollmentRoutes(
         pairingState: 'completed',
         type: 'camera-paired',
       });
+      await tell({ householdId: identity.householdId }, 'camera-added', [
+        result.name,
+      ]);
     }
     reply.setCookie(BROWSER_CAMERA_COOKIE, credential, {
       httpOnly: true,

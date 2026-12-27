@@ -66,7 +66,15 @@ describe.skipIf(!store)('Google Drive expiry reminders (ADR 0116)', () => {
       await runDriveExpirySweep(store!, health, config, logger, start, send),
     ).toBe(1);
     expect(checked).toEqual([owner.id]);
-    expect(send).toHaveBeenCalledWith(config, 'drive-owner@example.com');
+    expect(send).toHaveBeenCalledWith(
+      config,
+      expect.objectContaining({
+        subject: 'New clips are not being saved',
+        text: expect.stringContaining('No clip has been saved yet') as string,
+        to: 'drive-owner@example.com',
+      }),
+    );
+    expect(await store!.googleDriveReminded(owner.id)).toBe(true);
 
     // Nothing more until the spacing has passed.
     const soon = new Date(start.getTime() + DRIVE_REMINDER_GAP_MS - 60_000);
@@ -89,6 +97,12 @@ describe.skipIf(!store)('Google Drive expiry reminders (ADR 0116)', () => {
     }
     expect(total).toBe(DRIVE_MAX_REMINDERS);
     expect(send).toHaveBeenCalledTimes(DRIVE_MAX_REMINDERS);
+    expect(send).toHaveBeenLastCalledWith(
+      config,
+      expect.objectContaining({
+        text: expect.stringContaining('This is the last reminder') as string,
+      }),
+    );
   });
 
   it('starts over after the owner reconnects, and retries a failed email on the next sweep', async () => {

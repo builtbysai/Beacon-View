@@ -21,6 +21,7 @@ import { HouseholdSwitcher } from './HouseholdSwitcher';
 import { Icon } from './Icon';
 import { LinkGoogleAccount } from './LinkGoogleAccount';
 import { MotionRetentionSettings } from './MotionRetentionSettings';
+import { MailSettings } from './MailSettings';
 import { NotificationSettings } from './NotificationSettings';
 import {
   AutosaveIndicator,
@@ -319,6 +320,7 @@ export function SettingsPage({
           key={`notifications_${user.id}_${household.id}`}
           webPushAvailable={webPushAvailable}
         />
+        <MailSettings />
       </>
     ),
     access: (

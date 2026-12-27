@@ -32,7 +32,7 @@ const app = Fastify();
 const limiter = new RateLimiter();
 await app.register(cookie);
 registerNotificationRoutes(app, {
-  auth: createSessionAuth(config, store),
+  auth: createSessionAuth(config, store, async () => {}),
   store,
   config,
   limiter,

@@ -1,0 +1,25 @@
+.notice-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+}
+.notice-page h1 {
+  margin: 28px 0 16px;
+  font-size: clamp(2rem, 7vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+}
+.notice-page h2 {
+  margin: 40px 0 16px;
+}
+.notice-page .settings-card {
+  margin-bottom: 16px;
+}
+.notice-facts {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

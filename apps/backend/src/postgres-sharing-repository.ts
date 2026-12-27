@@ -7,10 +7,19 @@ import type {
   GuestLinkRecord,
   HouseholdInvitationRecord,
   HouseholdMemberRecord,
+  PendingInvitation,
   SessionRecord,
 } from './store-contract.js';
 
 type ShareRole = Exclude<SessionRecord['role'], 'owner'>;
+
+const PENDING_INVITATION = `SELECT i.id, i.household_id AS "householdId",
+    u.email AS "invitedBy", i.invited_email AS "invitedEmail", i.role,
+    i.expires_at AS "expiresAt", i.camera_scope AS "cameraScope",
+    cardinality(i.camera_public_ids) AS "cameraCount",
+    i.default_can_listen AS "canListen", i.default_can_talk AS "canTalk",
+    i.default_can_flip AS "canFlip", i.default_can_pause AS "canPause"
+  FROM household_invitations i JOIN users u ON u.id = i.invited_by_user_id`;
 
 export class PostgresSharingRepository {
   constructor(private readonly pool: Pool) {}
@@ -130,6 +139,48 @@ export class PostgresSharingRepository {
     } finally {
       client.release();
     }
+  }
+
+  async findPending(
+    tokenHash: string,
+    now: Date,
+  ): Promise<PendingInvitation | null> {
+    const result = await this.pool.query<PendingInvitation>(
+      `${PENDING_INVITATION} WHERE i.token_hash = $1 AND i.accepted_at IS NULL
+         AND i.revoked_at IS NULL AND i.expires_at > $2`,
+      [tokenHash, now],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async decline(
+    tokenHash: string,
+    now: Date,
+    report: boolean,
+  ): Promise<PendingInvitation | null> {
+    const ended = await this.pool.query<{ id: string }>(
+      `UPDATE household_invitations
+       SET revoked_at = $2, declined_at = $2, updated_at = $2,
+           reported_at = CASE WHEN $3 THEN $2::timestamptz END
+       WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+         AND expires_at > $2 RETURNING id`,
+      [tokenHash, now, report],
+    );
+    if (!ended.rows[0]) return null;
+    const result = await this.pool.query<PendingInvitation>(
+      `${PENDING_INVITATION} WHERE i.id = $1`,
+      [ended.rows[0].id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async refused(householdId: string, email: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM household_invitations
+       WHERE household_id = $1 AND invited_email = $2 AND reported_at IS NOT NULL LIMIT 1`,
+      [householdId, email],
+    );
+    return result.rows.length > 0;
   }
 
   async acceptInvitation(input: {

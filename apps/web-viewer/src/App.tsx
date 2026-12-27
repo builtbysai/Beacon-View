@@ -17,6 +17,12 @@ import { CameraTile } from './CameraTile';
 import { CameraSettings } from './CameraSettings';
 import { ModalDialog } from './ModalDialog';
 import { ConfirmDialog } from './ConfirmDialog';
+import {
+  answeringInvitation,
+  pendingNotice,
+  type InvitationDetails,
+} from './email-links';
+import { InvitationFacts } from './InvitationFacts';
 import { ReauthenticationDialog } from './ReauthenticationDialog';
 import { MotionEventList } from './MotionEventList';
 import { RecordingLibrary } from './RecordingLibrary';
@@ -95,6 +101,14 @@ const ResetPasswordPage = lazyPage(() =>
   import('./ResetPasswordPage').then((module) => ({
     default: module.ResetPasswordPage,
   })),
+);
+const InvitationAnswerPage = lazyPage(() =>
+  import('./InvitationAnswerPage').then((module) => ({
+    default: module.InvitationAnswerPage,
+  })),
+);
+const NoticePage = lazyPage(() =>
+  import('./NoticePage').then((module) => ({ default: module.NoticePage })),
 );
 const VerifyEmailPage = lazyPage(() =>
   import('./VerifyEmailPage').then((module) => ({
@@ -182,6 +196,10 @@ function AppShell() {
   const [activityNotice, setActivityNotice] = useState('');
   // A household invitation whose link was opened and that waits for an answer.
   const [invitation, setInvitation] = useState<string | null>(null);
+  const [invitationDetails, setInvitationDetails] =
+    useState<InvitationDetails | null>(null);
+  // "This wasn't me" in an email: shown once signed in.
+  const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
   const [motionClearRevision, setMotionClearRevision] = useState(0);
   const [eventsView, setEventsView] = useState<EventsView>('activity');
@@ -358,7 +376,7 @@ function AppShell() {
   // flow below; a separate effect applies it once a session exists, whether
   // that's immediately (already signed in) or after registering.
   useEffect(() => {
-    if (window.location.pathname !== '/join') return;
+    if (window.location.pathname !== '/join' || answeringInvitation()) return;
     const token = new URLSearchParams(window.location.search).get('token');
     if (token) {
       try {
@@ -377,6 +395,7 @@ function AppShell() {
       window.location.pathname === '/auth/desktop/complete' ||
       window.location.pathname === '/account/verify-email' ||
       window.location.pathname === '/account/reset-password' ||
+      answeringInvitation() ||
       window.location.pathname.startsWith('/g/') ||
       window.location.pathname.startsWith('/shared/')
     )
@@ -500,6 +519,14 @@ function AppShell() {
       /* Not essential; a stale entry just gets overwritten by the next join link. */
     }
     setInvitation(token);
+    setInvitationDetails(null);
+    void request<InvitationDetails>('/api/household/invitations/preview', {
+      body: JSON.stringify({ token }),
+      method: 'POST',
+    })
+      .then(setInvitationDetails)
+      // Joining explains what is wrong with an invitation that cannot be used.
+      .catch(() => undefined);
   }, [user]);
 
   function joinHousehold(token: string) {
@@ -1068,6 +1095,7 @@ function AppShell() {
   if (window.location.pathname === '/pair') return <PairLinkPage />;
   if (window.location.pathname === '/auth/desktop/complete')
     return <DesktopAuthReturnPage />;
+  if (answeringInvitation()) return <InvitationAnswerPage />;
   if (window.location.pathname === '/account/verify-email')
     return <VerifyEmailPage />;
   if (window.location.pathname === '/account/reset-password')
@@ -1136,6 +1164,22 @@ function AppShell() {
           setAuthNotice('');
           setMode(mode === 'login' ? 'register' : 'login');
         }}
+      />
+    );
+
+  if (noticeId)
+    return (
+      <NoticePage
+        id={noticeId}
+        email={user.email}
+        onDone={(href) => {
+          if (href) window.location.assign(href);
+          else {
+            setNoticeId(null);
+            navigate('dashboard');
+          }
+        }}
+        onSignedOut={() => clearLocalSession()}
       />
     );
 
@@ -1878,10 +1922,17 @@ function AppShell() {
           <ConfirmDialog
             title="Join this household?"
             description={
-              <p>
-                Someone invited {user?.email} to share their cameras. If you
-                were not expecting this, choose Not now.
-              </p>
+              <>
+                {invitationDetails ? (
+                  <InvitationFacts invitation={invitationDetails} />
+                ) : (
+                  <p>Someone invited {user?.email} to share their cameras.</p>
+                )}
+                <p>
+                  If you were not expecting this, choose Not now. The email also
+                  has a link to decline or report it.
+                </p>
+              </>
             }
             cancelLabel="Not now"
             confirmLabel="Join household"

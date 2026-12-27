@@ -15,6 +15,8 @@ type CreateSessionInput = {
   absoluteExpiresAt: Date;
   reauthenticatedAt?: Date;
   userAgent?: string | null | undefined;
+  browserHash?: string | undefined;
+  timeZone?: string | null | undefined;
 };
 
 const SESSION_TOUCH_INTERVAL_MS = 60_000;
@@ -26,12 +28,23 @@ export class PostgresSessionRepository {
     private readonly notifications?: PostgresNotificationRepository,
   ) {}
 
-  async create(input: CreateSessionInput): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO browser_sessions
-       (user_id, household_id, token_hash, csrf_hash, idle_expires_at, absolute_expires_at,
-        reauthenticated_at, user_agent)
-       VALUES ($1, COALESCE($2, (SELECT id FROM households WHERE owner_id = $1)), $3, $4, $5, $6, $7, $8)`,
+  /** newBrowser: the account signed in before, but never from this browser. Sessions from before browsers were told
+   * apart count as the same browser when they describe themselves the same way. */
+  async create(input: CreateSessionInput): Promise<{ newBrowser: boolean }> {
+    const result = await this.pool.query<{ newBrowser: boolean }>(
+      `WITH before AS (
+         SELECT count(*) > 0 AS any,
+                count(*) FILTER (WHERE browser_hash = $9
+                  OR (browser_hash IS NULL AND user_agent IS NOT DISTINCT FROM $8)) > 0 AS known
+         FROM browser_sessions WHERE user_id = $1
+       ), made AS (
+         INSERT INTO browser_sessions
+         (user_id, household_id, token_hash, csrf_hash, idle_expires_at, absolute_expires_at,
+          reauthenticated_at, user_agent, browser_hash, time_zone)
+         VALUES ($1, COALESCE($2, (SELECT id FROM households WHERE owner_id = $1)), $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id
+       )
+       SELECT before.any AND NOT before.known AS "newBrowser" FROM before, made`,
       [
         input.userId,
         input.householdId ?? null,
@@ -41,7 +54,18 @@ export class PostgresSessionRepository {
         input.absoluteExpiresAt,
         input.reauthenticatedAt ?? new Date(),
         input.userAgent ?? null,
+        input.browserHash ?? null,
+        input.timeZone ?? null,
       ],
+    );
+    return { newBrowser: result.rows[0]?.newBrowser ?? false };
+  }
+
+  async noteTimeZone(id: string, timeZone: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE browser_sessions SET time_zone = $2
+       WHERE id = $1 AND time_zone IS DISTINCT FROM $2`,
+      [id, timeZone],
     );
   }
 
@@ -103,6 +127,9 @@ export class PostgresSessionRepository {
       guestLinks: 'DELETE FROM guest_links WHERE expires_at < $1',
       recordingShareLinks:
         'DELETE FROM recording_share_links WHERE expires_at < $1',
+      // Kept 90 days in all, as long as the activity they belong to.
+      accountNotices:
+        "DELETE FROM account_notices WHERE created_at < $1::timestamptz - interval '60 days'",
     };
     const counts: Record<string, number> = {};
     for (const [name, sql] of Object.entries(deletes)) {
@@ -190,15 +217,15 @@ export class PostgresSessionRepository {
     return (result.rowCount ?? 0) === 1;
   }
 
-  async revokeAllOwned(userId: string): Promise<string[]> {
+  async revokeAllOwned(userId: string, exceptId?: string): Promise<string[]> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const result = await client.query<{ id: string }>(
         `UPDATE browser_sessions SET revoked_at = now()
-         WHERE user_id = $1 AND revoked_at IS NULL
+         WHERE user_id = $1 AND revoked_at IS NULL AND id IS DISTINCT FROM $2::uuid
          RETURNING id`,
-        [userId],
+        [userId, exceptId ?? null],
       );
       for (const row of result.rows) {
         await this.notifications?.revokeSession(client, row.id);

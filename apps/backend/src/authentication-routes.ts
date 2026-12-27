@@ -2,7 +2,10 @@ import { OAuth2Client } from 'google-auth-library';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { deliverEmailVerificationEmail } from './account-recovery-email.js';
+import { driveBackMail, requestedMail } from './account-mail.js';
+import type { Tell } from './account-notices.js';
+import { askedFrom } from './asked-from.js';
+import { deliverResendEmail } from './contact.js';
 import type { AppConfig } from './config.js';
 import {
   driveProviderEmail,
@@ -59,13 +62,14 @@ interface AuthenticationRouteDependencies {
   config: AppConfig;
   limiter: RateLimiter;
   store: MilestoneStore;
+  tell: Tell;
 }
 
 export function registerAuthenticationRoutes(
   app: FastifyInstance,
   dependencies: AuthenticationRouteDependencies,
 ): void {
-  const { auth, config, limiter, store } = dependencies;
+  const { auth, config, limiter, store, tell } = dependencies;
   const { issueSession } = auth;
   const dummyPasswordHash = hashPassword(generateToken());
   const recordSignIn = (userId: string): Promise<void> =>
@@ -125,11 +129,11 @@ export function registerAuthenticationRoutes(
   async function createPasswordAccount(
     email: string,
     password: string,
-    ipAddress: string,
+    request: FastifyRequest,
   ) {
     const passwordHash = await hashPassword(password);
-    const user = await store.createAccount(email, passwordHash, ipAddress);
-    await sendVerificationEmail(user.id, email);
+    const user = await store.createAccount(email, passwordHash, request.ip);
+    await sendVerificationEmail(user.id, email, request);
     return user;
   }
 
@@ -142,7 +146,11 @@ export function registerAuthenticationRoutes(
 
   // Best-effort: the account exists either way, and a sign-in attempt sends a
   // fresh link if this one never lands (delivery misconfigured, address bounces).
-  async function sendVerificationEmail(userId: string, email: string) {
+  async function sendVerificationEmail(
+    userId: string,
+    email: string,
+    request: FastifyRequest,
+  ) {
     if (!emailVerificationRequired) return;
     const verificationToken = generateToken();
     const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL);
@@ -153,10 +161,16 @@ export function registerAuthenticationRoutes(
         userId,
       })
       .then(() =>
-        deliverEmailVerificationEmail(config, {
-          expiresAt,
+        deliverResendEmail(config, {
+          from: config.RESEND_FROM!,
           to: email,
-          token: verificationToken,
+          ...requestedMail('verify', {
+            expiresAt,
+            from: askedFrom(request),
+            origin: config.WEB_ORIGIN,
+            to: email,
+            token: verificationToken,
+          }),
         }),
       )
       .catch((deliveryError: unknown) =>
@@ -175,7 +189,7 @@ export function registerAuthenticationRoutes(
   ): Promise<boolean> {
     if (!emailVerificationRequired || user.emailVerifiedAt) return false;
     if (limiter.take(`verify-resend:${user.id}`, 3, HOUR))
-      await sendVerificationEmail(user.id, user.email);
+      await sendVerificationEmail(user.id, user.email, reply.request);
     void reply.code(403).send({
       code: 'email_not_verified',
       error: 'Verify your email address to sign in',
@@ -222,7 +236,7 @@ export function registerAuthenticationRoutes(
       const user = await createPasswordAccount(
         email,
         parsed.data.password,
-        request.ip,
+        request,
       );
       if (emailVerificationRequired)
         return reply
@@ -317,6 +331,7 @@ export function registerAuthenticationRoutes(
       success: true,
       userId: user.id,
     });
+    await tell({ userId: user.id }, 'google-linked', [], request);
     return true;
   }
 
@@ -506,6 +521,7 @@ export function registerAuthenticationRoutes(
           stage = 'provider_identity';
           const providerEmail = await driveProviderEmail(accessToken);
           stage = 'credential_storage';
+          const wasReminded = await store.googleDriveReminded(session.userId);
           await store.saveGoogleDriveConnection({
             providerEmail,
             refreshToken,
@@ -529,6 +545,18 @@ export function registerAuthenticationRoutes(
             userId: session.userId,
           });
           app.log.info('google drive connection completed');
+          if (wasReminded && config.RESEND_FROM)
+            void deliverResendEmail(config, {
+              from: config.RESEND_FROM,
+              to: session.email,
+              ...driveBackMail({
+                origin: config.WEB_ORIGIN,
+                timeZone: await store.accountTimeZone(session.userId),
+                to: session.email,
+              }),
+            }).catch((error: unknown) =>
+              app.log.warn({ err: error }, 'Drive reconnected email failed'),
+            );
           return reply.redirect('/settings?section=storage&drive=connected');
         } catch (error) {
           app.log.warn(
@@ -618,6 +646,7 @@ export function registerAuthenticationRoutes(
             success: true,
             userId: session.userId,
           });
+          await tell({ userId: session.userId }, 'google-linked', [], request);
           return reply.redirect('/settings?section=account&googleLink=success');
         } catch {
           return reply.redirect('/settings?section=account&googleLink=failed');
