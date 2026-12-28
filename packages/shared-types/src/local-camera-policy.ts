@@ -3,7 +3,7 @@ import type { LocalCameraProposal } from './device-integration.js';
 // Accept a strict subset of URI syntax before any URL normalization. No DNS,
 // alternate numeric forms, userinfo, escapes, query strings or fragments.
 function privateHost(
-  uri: string,
+  uri: unknown,
   scheme: 'https' | 'rtsp',
 ): string | undefined {
   if (typeof uri !== 'string' || uri.length > 1024) return;
@@ -33,7 +33,10 @@ function privateHost(
 }
 
 /** Only return fixed diagnostic codes. A match grants no right to connect. */
-export function assessLocalCamera(input: LocalCameraProposal) {
+export function assessLocalCamera(proposal: unknown) {
+  if (!proposal || typeof proposal !== 'object' || Array.isArray(proposal))
+    return 'authorization-required';
+  const input = proposal as Partial<LocalCameraProposal>;
   if (
     input.transport !== 'local-network' ||
     input.enrollment !== 'user-initiated-revocable' ||

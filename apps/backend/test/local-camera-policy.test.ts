@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  assessLocalCamera,
-  type LocalCameraProposal,
-} from '@beacon/shared-types';
+import { assessLocalCamera } from '../../../packages/shared-types/src/local-camera-policy.js';
+
+import type { LocalCameraProposal } from '../../../packages/shared-types/src/device-integration.js';
 
 const proposal: LocalCameraProposal = {
   transport: 'local-network',
@@ -30,6 +29,26 @@ describe('offline local camera proposal', () => {
     expect(assessLocalCamera({ ...proposal, profile: 'G' })).toBe(
       'unsupported-profile',
     );
+  });
+
+  it('rejects malformed proposals and control characters before any normalization', () => {
+    for (const input of [null, undefined, [], {}, 'camera', 123]) {
+      expect(assessLocalCamera(input)).toBe('authorization-required');
+    }
+    for (const suffix of ['\n', '\r\n', '\t', '\0', '\\other']) {
+      expect(
+        assessLocalCamera({
+          ...proposal,
+          controlUri: proposal.controlUri + suffix,
+        }),
+      ).toBe('endpoint-denied');
+      expect(
+        assessLocalCamera({
+          ...proposal,
+          streamUri: proposal.streamUri + suffix,
+        }),
+      ).toBe('endpoint-denied');
+    }
   });
 
   it('requires manual authorization and authentication on both paths', () => {
