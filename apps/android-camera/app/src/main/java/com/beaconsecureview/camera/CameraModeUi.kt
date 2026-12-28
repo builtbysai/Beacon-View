@@ -321,6 +321,7 @@ internal fun CameraHome(
     val appContext = LocalContext.current.applicationContext
     val labelConsent = remember(appContext) { EventLabelConsent(appContext) }
     var shareLabels by remember { mutableStateOf(labelConsent.enabled) }
+    var diagnosticsEnabled by remember { mutableStateOf(localDiagnostics.optedIn()) }
     var settingsOpen by remember { mutableStateOf(false) }
     val qualityStore = CaptureQualityStore(androidx.compose.ui.platform.LocalContext.current)
     var quality by remember { mutableStateOf(qualityStore.read()) }
@@ -418,6 +419,28 @@ internal fun CameraHome(
                     onDismissRequest = { settingsOpen = false },
                     containerColor = Color(0xFFF8FAFC),
                 ) {
+                    if (BuildConfig.DEBUG) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(if (diagnosticsEnabled) "Clear and stop diagnostics" else "Enable local diagnostics")
+                                    Text("Connection times only · until process ends", style = MaterialTheme.typography.bodySmall)
+                                    if (diagnosticsEnabled) {
+                                        Text("Under 1s / 1–3s / 3s+ / failed", style = MaterialTheme.typography.bodySmall)
+                                        LocalDiagnostics.Phase.values().forEach { phase ->
+                                            Text("$phase: ${localDiagnostics.snapshot(phase).joinToString(" / ")}",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            },
+                            onClick = {
+                                diagnosticsEnabled = !diagnosticsEnabled
+                                localDiagnostics.consent(diagnosticsEnabled)
+                                settingsOpen = false
+                            },
+                        )
+                    }
                     if (BuildConfig.SMART_DETECTION_ENABLED && !runtime.privacyMode) {
                         DropdownMenuItem(
                             text = {
