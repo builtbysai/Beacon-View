@@ -1,0 +1,61 @@
+package com.beaconsecureview.camera
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class EcoCaptureTest {
+    @Test
+    fun standardCaptureRequiresCoolingAndPermissionEvenWithViewerAndClipDemand() {
+        val policy = EcoCapturePolicy()
+        fun checkAt(now: Long, heat: String?, allowed: Boolean = true) =
+            policy.decide(now, false, 1, true, heat, allowed)
+
+        assertEquals(SensorProfile.Stopped, checkAt(0, "severe"))
+        assertEquals(SensorProfile.Stopped, checkAt(59_999, "none"))
+        assertEquals(SensorProfile.Stopped, checkAt(60_000, null))
+        assertEquals(SensorProfile.Stopped, checkAt(60_001, "light", false))
+        assertEquals(SensorProfile.Standard, checkAt(60_002, "light"))
+        assertEquals(SensorProfile.Stopped, checkAt(70_000, "critical", false))
+        assertEquals(SensorProfile.Stopped, checkAt(70_001, "none"))
+    }
+
+    @Test
+    fun authorizedDemandAndRepeatedEventsHoldTheSensorWithoutFlapping() {
+        val policy = EcoCapturePolicy()
+        fun at(ms: Long, viewers: Int = 0, recording: Boolean = false, thermal: String? = "none", allowed: Boolean = true) =
+            policy.decide(ms, true, viewers, recording, thermal, allowed)
+        assertEquals(SensorProfile.Armed, at(0))
+        assertEquals(SensorProfile.Live, at(1, 1))
+        assertEquals(SensorProfile.Cooling, at(2))
+        policy.event(14_000)
+        policy.event(23_000)
+        assertEquals(SensorProfile.Cooling, at(37_999))
+        assertEquals(SensorProfile.Armed, at(38_000))
+        assertEquals(SensorProfile.Event, at(39_000, recording = true))
+        assertEquals(SensorProfile.Limited, at(39_010, 1, thermal = null))
+        assertEquals(SensorProfile.Limited, at(39_020, 1, thermal = "moderate"))
+        assertEquals(SensorProfile.Stopped, at(39_030, 1, thermal = "severe"))
+        assertEquals(SensorProfile.Stopped, policy.decide(40_000, false, 1, false, "severe", true))
+        assertEquals(SensorProfile.Stopped, at(90_000, 1))
+        assertEquals(SensorProfile.Stopped, at(100_000, 1, thermal = null))
+        assertEquals(SensorProfile.Live, at(101_000, 1))
+        assertEquals(SensorProfile.Stopped, at(101_100, 1, allowed = false))
+        assertEquals(SensorProfile.Armed, at(101_200))
+        assertEquals(SensorProfile.Standard, policy.decide(102_000, false, 0, false, null, true))
+    }
+
+    @Test
+    fun hardwareSelectionAndSyntheticThirtyFpsInput() {
+        assertEquals(5..10, supportedEcoRange(listOf(15..30, 5..10, 10..15), 15))
+        assertNull(supportedEcoRange(listOf(30..30), 15))
+        var last = Long.MIN_VALUE
+        val samples = (0 until 1800).count { frame ->
+            val now = frame * 1_000_000_000L / 30
+            analysisDue(last, now, SensorProfile.Armed).also { if (it) last = now }
+        }
+        assertEquals(120, samples)
+        assertEquals(false, analysisDue(last, 61_000_000_000L, SensorProfile.Stopped))
+    }
+}
+

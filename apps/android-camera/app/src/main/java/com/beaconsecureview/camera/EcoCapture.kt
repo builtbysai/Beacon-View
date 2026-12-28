@@ -1,0 +1,70 @@
+package com.beaconsecureview.camera
+
+import android.content.Context
+
+internal class EcoPreference(context: Context) {
+    private val prefs = context.getSharedPreferences("capture_eco", Context.MODE_PRIVATE)
+    var enabled: Boolean
+        get() = prefs.getBoolean("eco", false)
+        set(value) { prefs.edit().putBoolean("eco", value).apply() }
+}
+
+enum class SensorProfile(val label: String, val fps: Int) {
+    Standard("Standard", 24),
+    Armed("Eco armed", 3),
+    Live("Eco live", 24),
+    Event("Eco event", 24),
+    Cooling("Eco cooldown", 24),
+    Limited("Heat limited", 15),
+    Stopped("Cooling: paused", 0),
+}
+
+internal class EcoCapturePolicy {
+    private var holdUntil = 0L
+    private var recoverAfter = 0L
+    private var paused = false
+
+    fun event(now: Long) { holdUntil = maxOf(holdUntil, now + 15_000L) }
+
+    fun decide(
+        now: Long,
+        enabled: Boolean,
+        viewers: Int,
+        recording: Boolean,
+        thermal: String?,
+        permitted: Boolean,
+    ): SensorProfile {
+        if (thermal in setOf("severe", "critical", "emergency", "shutdown")) {
+            paused = true
+            recoverAfter = now + 60_000L
+        }
+        if (!permitted) {
+            holdUntil = 0
+            return SensorProfile.Stopped
+        }
+        if (paused) {
+            if (thermal !in listOf("none", "light") || now < recoverAfter) return SensorProfile.Stopped
+            paused = false
+        }
+        if (!enabled) {
+            holdUntil = 0
+            paused = false
+            recoverAfter = 0
+            return SensorProfile.Standard
+        }
+        if (viewers > 0 || recording) holdUntil = maxOf(holdUntil, now + 15_000L)
+        if (viewers == 0 && !recording && now >= holdUntil) return SensorProfile.Armed
+        if (thermal !in listOf("none", "light")) return SensorProfile.Limited
+        if (recording) return SensorProfile.Event
+        if (viewers > 0) return SensorProfile.Live
+        return SensorProfile.Cooling
+    }
+}
+
+internal fun supportedEcoRange(ranges: List<IntRange>, cap: Int): IntRange? =
+    ranges.filter { it.first >= 1 && it.last in it.first..cap }
+        .minWithOrNull(compareBy<IntRange> { it.last }.thenBy { it.first })
+
+internal fun analysisDue(previous: Long, now: Long, profile: SensorProfile): Boolean =
+    profile != SensorProfile.Stopped && (profile != SensorProfile.Armed || previous == Long.MIN_VALUE ||
+        now < previous || now - previous >= 500_000_000L)
