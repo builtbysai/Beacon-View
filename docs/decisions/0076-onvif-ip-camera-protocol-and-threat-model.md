@@ -116,3 +116,27 @@ Recording this now gives IP-camera work a reviewable starting point without
 committing to hosting cost, writing a network-facing service, or touching the
 household authorization model yet. It does not move IP cameras out of the
 roadmap's deferred table.
+
+## Offline proposal fixtures (design review only)
+
+The shared policy evaluates synthetic proposals for [Profile T](https://www.onvif.org/profiles/profile-t/)
+and legacy [Profile S](https://www.onvif.org/profiles/profile-s/). Profile S is being phased out.
+Profile T is included here to evaluate H.264 proposals before model selection. This does
+not expand the approved adapter scope. Profile membership alone cannot establish the
+selected stream codec or conformance. See the [ONVIF streaming specification](https://www.onvif.org/specs/stream/ONVIF-Streaming-Spec.pdf).
+
+Fixtures model user-initiated, revocable, authenticated live video only. They use
+a manual HTTPS control URI and an RTSP H.264 stream on the same canonical RFC1918
+IPv4 literal. The ports may differ. Hostnames, redirects, inline credentials, queries,
+fragments and encoded paths are rejected. The result is a fixed diagnostic code.
+Authentication flags are simulated facts and cannot serve as authorization evidence.
+A private address alone proves neither LAN membership nor device identity.
+
+Before any connection, a future household-local bridge must verify the actual
+interface, route, peer and approved ports, enforce authentication and revocation,
+and keep credentials in the local OS credential store. The candidate hosting model
+uses existing household hardware with no subscription. Its electricity, maintenance
+and availability still need owner review. Hardware review must record exact Bosch
+model and firmware, indicator behavior, immediate source privacy stop, supported
+stream settings and behavior after access revocation or interruption. All gates
+above remain open. The fixture validator performs no discovery, pairing or playback.
