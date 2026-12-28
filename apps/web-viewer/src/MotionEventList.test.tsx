@@ -45,6 +45,39 @@ const props = {
 };
 
 describe('Activity timeline', () => {
+  it('requests category-filtered saved motion without exposing arbitrary model text', async () => {
+    const fetch = vi.fn(() =>
+      Promise.resolve(
+        response([
+          {
+            ...event('gate'),
+            categories: ['dog', 'private-unknown'],
+          } as ReturnType<typeof event>,
+        ]),
+      ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    render(<MotionEventList {...props} />);
+    await screen.findByText(/Dog ·/i);
+    expect(screen.queryByText(/private-unknown/)).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: /^Motion /i, pressed: false }),
+    );
+    fireEvent.change(await screen.findByLabelText('Detected object'), {
+      target: { value: 'dog' },
+    });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('category=dog'),
+        expect.anything(),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Detected object')).toBeNull(),
+    );
+  });
+
   it('closes household details when household activity eligibility is removed', async () => {
     const fetch = vi.fn((url: string) =>
       Promise.resolve(

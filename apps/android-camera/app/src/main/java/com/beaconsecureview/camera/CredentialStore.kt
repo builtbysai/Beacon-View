@@ -46,6 +46,7 @@ class CredentialStore(private val context: Context) : DeviceCredentialRepository
     }
 
     override fun clear() {
+        EventLabelConsent(context).enabled = false
         preferences.edit().clear().apply()
     }
 

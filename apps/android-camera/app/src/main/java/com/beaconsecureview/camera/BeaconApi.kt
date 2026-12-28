@@ -203,12 +203,14 @@ class BeaconApi(private val baseUrl: String) {
      * report, or null when this report didn't trigger one (recording-on-motion is
      * off, Drive isn't connected, or one is already in flight). Never an
      * error: the motion event itself is already committed either way. */
-    fun reportMotion(credential: String, cameraId: String, confidence: Float): String? {
+    fun reportMotion(credential: String, cameraId: String, confidence: Float, categories: List<String> = emptyList()): String? {
         val connection = connection("/api/device/cameras/$cameraId/motion-events", "POST")
         connection.setRequestProperty("Authorization", "Bearer $credential")
         connection.outputStream.use {
             it.write(
-                JSONObject().put("confidence", confidence.toDouble()).toString()
+                JSONObject().put("confidence", confidence.toDouble()).apply {
+                    if (categories.isNotEmpty()) put("categories", org.json.JSONArray(categories))
+                }.toString()
                     .toByteArray(Charsets.UTF_8),
             )
         }

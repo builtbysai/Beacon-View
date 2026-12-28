@@ -26,7 +26,7 @@ class CameraMediaSource(
     facing: String,
     audioEnabled: Boolean,
     onCaptureStarted: (Boolean) -> Unit,
-    onMotionDetected: (Float) -> Unit,
+    onMotionDetected: (Float, List<String>) -> Unit,
     motionSettings: () -> MotionSettings,
 ) {
     private val eglBase = EglBase.create()

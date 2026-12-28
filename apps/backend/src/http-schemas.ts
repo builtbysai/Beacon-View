@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { motionCategories } from './motion-categories.js';
 
 import {
   PKCE_CHALLENGE_PATTERN,
@@ -80,6 +81,7 @@ export const heartbeatSchema = z
       (value.batteryCharging === undefined),
   );
 export const motionEventSchema = z.object({
+  categories: motionCategories.optional(),
   confidence: z.number().finite().min(0).max(1),
 });
 export const motionRetentionSchema = z

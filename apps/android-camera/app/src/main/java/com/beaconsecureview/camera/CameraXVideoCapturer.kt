@@ -41,7 +41,7 @@ class CameraXVideoCapturer(
     private val previewView: PreviewView,
     private val cameraSelector: CameraSelector,
     private val onCaptureStarted: (Boolean) -> Unit,
-    private val onMotionDetected: (Float) -> Unit,
+    private val onMotionDetected: (Float, List<String>) -> Unit,
     private val motionSettings: () -> MotionSettings,
 ) : VideoCapturer {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
@@ -52,6 +52,7 @@ class CameraXVideoCapturer(
     private val disposed = AtomicBoolean(false)
     private val captureStartReported = AtomicBoolean(false)
     private val motionDetector = ConfiguredMotionDetector()
+    private val labelConsent = EventLabelConsent(context)
     private var smartDetector: SmartDetector? = null
     private var smartDetectorInitAttempted = false
     @Volatile
@@ -283,7 +284,7 @@ class CameraXVideoCapturer(
             smartDetectorInitAttempted = true
             smartDetector =
                 runCatching { SmartDetector.create(context) }
-                    .onFailure { Log.w(LOG_TAG, "event=smart_detector_init_failed error=${it.message}") }
+                    .onFailure { Log.w(LOG_TAG, "event=smart_detector_init_failed") }
                     .getOrNull()
         }
         return smartDetector
@@ -292,8 +293,9 @@ class CameraXVideoCapturer(
     private fun publish(image: ImageProxy, framerate: Int) {
         try {
             if (disposed.get()) return
-            motionDetector.analyze(
-                motionSettings(),
+            val settings = motionSettings()
+            val confidence = motionDetector.analyze(
+                settings,
                 image.planes[0].buffer,
                 image.planes[0].rowStride,
                 image.planes[0].pixelStride,
@@ -301,17 +303,13 @@ class CameraXVideoCapturer(
                 image.height,
                 image.imageInfo.timestamp,
                 rotationDegrees = image.imageInfo.rotationDegrees,
-            )?.let(onMotionDetected)
-            // ADR 0074/0075: experimental, default-off, logged locally only -- never
-            // sent to the backend or shown in any UI. See smartDetectorOrNull().
-            smartDetectorOrNull()?.let { detector ->
-                runCatching { detector.analyze(image) }
-                    .onSuccess { detections ->
-                        detections?.forEach {
-                            Log.i(LOG_TAG, "event=smart_detection label=${it.label} confidence=${it.confidence}")
-                        }
-                    }
-                    .onFailure { Log.w(LOG_TAG, "event=smart_detection_failed error=${it.message}") }
+            )
+            if (confidence != null) {
+                val categories = motionCategories(
+                    BuildConfig.SMART_DETECTION_ENABLED && labelConsent.enabled,
+                    settings,
+                ) { smartDetectorOrNull()?.analyze(image) }
+                if (!disposed.get()) onMotionDetected(confidence, categories)
             }
             val minimumInterval = 1_000_000_000L / framerate.coerceAtLeast(1)
             if (image.imageInfo.timestamp - lastFrameTimestamp < minimumInterval) return

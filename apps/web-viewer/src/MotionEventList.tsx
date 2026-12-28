@@ -19,6 +19,7 @@ interface MotionEvent {
   cameraName: string;
   deviceName: string;
   confidence: number;
+  categories?: string[];
   occurredAt: string;
   recordingId: string | null;
   recordingStatus: string | null;
@@ -55,6 +56,20 @@ interface CameraOption {
   id: string;
   name: string;
   deviceName: string;
+}
+
+const motionCategories = {
+  person: 'Person',
+  car: 'Car',
+  bicycle: 'Bicycle',
+  dog: 'Dog',
+  cat: 'Cat',
+};
+function categoryNames(event: MotionEvent) {
+  return Object.entries(motionCategories)
+    .filter(([key]) => event.categories?.includes(key))
+    .map(([, label]) => label)
+    .join(', ');
 }
 
 const kinds = [
@@ -301,6 +316,7 @@ export function MotionEventList({
   const [timeFilter, setTimeFilter] = useState(() =>
     savedTimeFilter(`${filterStorageKey}:time`),
   );
+  const [category, setCategory] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
   const [sinceDate, setSinceDate] = useState(() => {
     const saved = savedFilter(`${filterStorageKey}:since`, '');
@@ -419,7 +435,10 @@ export function MotionEventList({
     if (cameraFilter !== 'all') filters.set('cameraId', cameraFilter);
     const since = activitySince(timeFilter, sinceDate);
     if (since) filters.set('since', since);
-    query.current = filters.toString();
+    const motionFilters = new URLSearchParams(filters);
+    if (category && kindFilter === 'motion')
+      motionFilters.set('category', category);
+    query.current = motionFilters.toString();
     for (const eventType of kinds.find((kind) => kind.id === kindFilter)
       ?.eventTypes ?? []) {
       filters.append('eventType', eventType);
@@ -451,6 +470,7 @@ export function MotionEventList({
     timeFilter,
     sinceDate,
     kindFilter,
+    category,
     refreshRevision,
     clearRevision,
     includeHouseholdActivity,
@@ -512,6 +532,7 @@ export function MotionEventList({
           (!isMotionEvent(e) ? (e.actorEmail ?? '') : '')
             .toLowerCase()
             .includes(q) ||
+          (isMotionEvent(e) && categoryNames(e).toLowerCase().includes(q)) ||
           activityLabel(e).toLowerCase().includes(q),
       );
     }
@@ -607,10 +628,9 @@ export function MotionEventList({
                 it.
               </p>
               <p>
-                A basic motion event does not mean Beacon identified a person or
-                object. Beacon currently reports visual motion only; more
-                specific labels such as Person or Vehicle will only appear here
-                once a connected device explicitly supports that detection.
+                On supported Android cameras, turn on object labels in Camera
+                Mode settings. These are on-device estimates and can be wrong.
+                Cameras with ignored zones report motion only.
               </p>
               <p>
                 Beacon's current privacy model stores event metadata rather than
@@ -683,6 +703,7 @@ export function MotionEventList({
             setSearch('');
             setCameraFilter('all');
             setTimeFilter('24');
+            setCategory('');
             setKindFilter('all');
             setSortOrder('new');
           }}
@@ -700,6 +721,24 @@ export function MotionEventList({
           ' Dates start at midnight in your local timezone.'}
       </p>
 
+      {kindFilter === 'motion' && (
+        <label className="activity-label-filter">
+          Detected object
+          <select
+            className="events-select"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            disabled={clearing}
+          >
+            <option value="">All motion</option>
+            {Object.entries(motionCategories).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="events-chips">
         {kinds
           .filter(
@@ -714,7 +753,10 @@ export function MotionEventList({
               <button
                 key={k.id}
                 className={`events-chip ${kindFilter === k.id ? 'on' : ''}`}
-                onClick={() => setKindFilter(k.id)}
+                onClick={() => {
+                  if (k.id !== 'motion') setCategory('');
+                  setKindFilter(k.id);
+                }}
                 aria-pressed={kindFilter === k.id}
               >
                 {k.label} <span className="n">{count}</span>
@@ -825,6 +867,9 @@ export function MotionEventList({
                         <>
                           {' '}
                           &middot; {event.cameraName} &middot;{' '}
+                          {categoryNames(event) && (
+                            <>{categoryNames(event)} &middot; </>
+                          )}
                           {Math.round(event.confidence * 100)}% intensity
                         </>
                       ) : activitySourceName(event) ? (
@@ -951,6 +996,12 @@ export function MotionEventList({
                   <span>{fact.value}</span>
                 </div>
               ))}
+              {isMotionEvent(drawerEvent) && categoryNames(drawerEvent) && (
+                <div className="activity-v3-fact">
+                  <span>Possible objects</span>
+                  <span>{categoryNames(drawerEvent)}</span>
+                </div>
+              )}
               {isMotionEvent(drawerEvent) && (
                 <div className="activity-v3-fact">
                   <span>Motion intensity</span>

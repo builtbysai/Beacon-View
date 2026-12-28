@@ -1072,6 +1072,7 @@ export class PostgresStore implements MilestoneStore {
   }
 
   async createMotionEvent(input: {
+    categories?: string[];
     credentialHash: string;
     publicCameraId: string;
     confidence: number;

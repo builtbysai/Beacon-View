@@ -1631,13 +1631,14 @@ describe.skipIf(!app || !store)('authentication API with PostgreSQL', () => {
     if (!device || typeof device === 'string')
       throw new Error('Expected device');
 
-    const report = () =>
+    const report = (categories = ['person', 'dog']) =>
       app!.inject({
         headers: { authorization: `Bearer ${deviceCredential}` },
         method: 'POST',
-        payload: { confidence: 0.42 },
+        payload: { confidence: 0.42, categories },
         url: `/api/device/cameras/${device.publicCameraId}/motion-events`,
       });
+    expect((await report(['face'])).statusCode).toBe(400);
     expect((await report()).statusCode).toBe(201);
     expect((await report()).statusCode).toBe(204);
 
@@ -1652,12 +1653,25 @@ describe.skipIf(!app || !store)('authentication API with PostgreSQL', () => {
         {
           cameraId: device.publicCameraId,
           cameraName: 'Hallway phone',
+          categories: ['person', 'dog'],
           confidence: 0.42,
           deviceName: 'Hallway phone',
         },
       ],
     });
     expect(events.body).not.toContain('credential');
+
+    for (const [category, count] of [
+      ['dog', 1],
+      ['car', 0],
+    ] as const) {
+      const filtered = await app!.inject({
+        headers: { cookie: credentials.cookie },
+        method: 'GET',
+        url: '/api/motion-events?category=' + category,
+      });
+      expect(filtered.json<{ events: unknown[] }>().events).toHaveLength(count);
+    }
 
     const cleared = await app!.inject({
       headers: {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { motionCategory } from './motion-categories.js';
 
 const cursorSchema = z
   .object({
@@ -8,6 +9,7 @@ const cursorSchema = z
   .strict();
 const querySchema = z
   .object({
+    category: motionCategory.optional(),
     cameraId: z.string().uuid().optional(),
     since: z.string().datetime().max(32).optional(),
     cursor: z
@@ -20,6 +22,7 @@ const querySchema = z
   .strict();
 
 interface MotionHistoryQuery {
+  category?: string;
   cameraId?: string;
   since?: string;
   before?: { time: string; id: string };
@@ -33,6 +36,7 @@ export function parseMotionHistoryQuery(
   if (!parsed.success) return null;
   const { cursor, cameraId, since, limit } = parsed.data;
   const query: MotionHistoryQuery = { limit };
+  if (parsed.data.category) query.category = parsed.data.category;
   if (cameraId) query.cameraId = cameraId;
   if (since) query.since = since;
   if (!cursor) return query;

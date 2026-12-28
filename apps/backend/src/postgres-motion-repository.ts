@@ -31,6 +31,8 @@ export class PostgresMotionRepository {
     const result = await this.pool.query<MotionEventRecord>(
       `SELECT me.id, cs.public_camera_id AS "publicCameraId",
               cs.display_name AS "cameraName", d.name AS "deviceName",
+              ARRAY(SELECT label FROM unnest(ARRAY['person','car','bicycle','dog','cat']) AS labels(label)
+                    WHERE (me.metadata->'categories') @> jsonb_build_array(label)) AS categories,
               me.confidence::double precision AS confidence,
               me.occurred_at AS "occurredAt",
               to_char(me.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorTimestamp",
@@ -47,6 +49,7 @@ export class PostgresMotionRepository {
          AND ($3::timestamptz IS NULL OR me.occurred_at >= $3)
          AND ($4::timestamptz IS NULL OR (me.occurred_at, me.id) < ($4, $5::uuid))
          AND ($6::uuid[] IS NULL OR cs.public_camera_id = ANY($6::uuid[]))
+         AND ($8::text IS NULL OR (me.metadata->'categories') @> jsonb_build_array($8::text))
        ORDER BY me.occurred_at DESC, me.id DESC
        LIMIT $7`,
       [
@@ -57,6 +60,7 @@ export class PostgresMotionRepository {
         options.before?.id ?? null,
         options.allowedCameraIds ?? null,
         options.limit ?? 100,
+        options.category ?? null,
       ],
     );
     return result.rows;
@@ -70,6 +74,8 @@ export class PostgresMotionRepository {
     const result = await this.pool.query<MotionEventRecord>(
       `SELECT me.id, cs.public_camera_id AS "publicCameraId",
               cs.display_name AS "cameraName", d.name AS "deviceName",
+              ARRAY(SELECT label FROM unnest(ARRAY['person','car','bicycle','dog','cat']) AS labels(label)
+                    WHERE (me.metadata->'categories') @> jsonb_build_array(label)) AS categories,
               me.confidence::double precision AS confidence,
               me.occurred_at AS "occurredAt",
               to_char(me.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorTimestamp",
@@ -235,6 +241,7 @@ export class PostgresMotionRepository {
   }
 
   async createMotionEvent(input: {
+    categories?: string[];
     credentialHash: string;
     publicCameraId: string;
     confidence: number;
@@ -275,12 +282,14 @@ export class PostgresMotionRepository {
         id: string;
         motionEnabled: boolean;
         recordOnMotion: boolean;
+        allowLabels: boolean;
         cooldownSeconds: number;
         quietHoursStartMinute: number | null;
         quietHoursEndMinute: number | null;
         quietHoursTimeZone: string | null;
       }>(
         `SELECT cs.id, cs.motion_enabled AS "motionEnabled",
+                cs.motion_ignored_zones = '[]'::jsonb AS "allowLabels",
                 cs.motion_record_enabled AS "recordOnMotion",
                 cs.motion_cooldown_seconds AS "cooldownSeconds",
                 cs.motion_quiet_hours_start_minute AS "quietHoursStartMinute",
@@ -332,8 +341,8 @@ export class PostgresMotionRepository {
         };
       }
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO motion_events (camera_source_id, confidence, occurred_at)
-         SELECT $1, $2::real, $3 WHERE NOT EXISTS (
+        `INSERT INTO motion_events (camera_source_id, confidence, occurred_at, metadata)
+         SELECT $1, $2::real, $3, $5::jsonb WHERE NOT EXISTS (
            SELECT 1 FROM motion_events recent WHERE recent.camera_source_id = $1
              AND recent.occurred_at > $3::timestamptz - ($4::int * interval '1 second')
          ) RETURNING id`,
@@ -342,6 +351,11 @@ export class PostgresMotionRepository {
           input.confidence.toFixed(4),
           input.now,
           sourceSettings.cooldownSeconds,
+          JSON.stringify(
+            sourceSettings.allowLabels && input.categories?.length
+              ? { categories: input.categories }
+              : {},
+          ),
         ],
       );
       const motionEventId = inserted.rows[0]?.id;
