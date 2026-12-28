@@ -596,7 +596,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             activeCamera.facing,
             shouldCaptureAudio(hasMicrophonePermission()),
             { started -> handleCaptureStart(generation, started) },
-            { confidence -> reportMotion(generation, activeCamera.id, confidence) },
+            { confidence, categories -> reportMotion(generation, activeCamera.id, confidence, categories) },
             { motionSettings[activeCamera.id] ?: MotionSettings(enabled = false) },
         )
         media = created
@@ -617,11 +617,18 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
 
-    private fun reportMotion(generation: Int, cameraId: String, confidence: Float) {
+    private fun reportMotion(generation: Int, cameraId: String, confidence: Float, categories: List<String>) {
         if (generation != captureGeneration || CameraRuntime.state.value.privacyMode) return
         lifecycleScope.launch(Dispatchers.IO) {
             val recordingId =
-                runCatching { api.reportMotion(credential, cameraId, confidence) }
+                runCatching {
+                    if (generation != captureGeneration || CameraRuntime.state.value.privacyMode) return@launch
+                    val labels = categories.takeIf {
+                        it.isNotEmpty() && EventLabelConsent(this@CameraForegroundService).enabled &&
+                            motionSettings[cameraId]?.ignoredZones?.isEmpty() == true
+                    }.orEmpty()
+                    api.reportMotion(credential, cameraId, confidence, labels)
+                }
                     .onFailure { error ->
                         if (error is AuthorizationLostException) {
                             if (rejections.reject()) withContext(Dispatchers.Main) { requirePairing() }

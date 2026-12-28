@@ -40,7 +40,7 @@ internal class SmartDetector private constructor(
         /** Security-camera-relevant subset of EfficientDet-Lite0's COCO categories
          * (ADR 0075). Extending this list is a product decision, not a model
          * capability question -- change it here and record why. */
-        val ALLOWED_LABELS = listOf("person", "car", "bicycle", "dog", "cat")
+        val ALLOWED_LABELS = eventLabels
 
         /** Reduced sampling rate per the product brief: never run on every frame. */
         private const val DEFAULT_SAMPLE_INTERVAL_NANOS = 1_000_000_000L

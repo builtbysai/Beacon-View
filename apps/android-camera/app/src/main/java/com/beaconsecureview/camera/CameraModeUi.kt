@@ -87,6 +87,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -317,6 +318,9 @@ internal fun CameraHome(
     onOpenBackgroundSettings: () -> Unit,
     onOpenBeacon: () -> Unit,
 ) {
+    val appContext = LocalContext.current.applicationContext
+    val labelConsent = remember(appContext) { EventLabelConsent(appContext) }
+    var shareLabels by remember { mutableStateOf(labelConsent.enabled) }
     var settingsOpen by remember { mutableStateOf(false) }
     val qualityStore = CaptureQualityStore(androidx.compose.ui.platform.LocalContext.current)
     var quality by remember { mutableStateOf(qualityStore.read()) }
@@ -414,6 +418,24 @@ internal fun CameraHome(
                     onDismissRequest = { settingsOpen = false },
                     containerColor = Color(0xFFF8FAFC),
                 ) {
+                    if (BuildConfig.SMART_DETECTION_ENABLED && !runtime.privacyMode) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Object labels: " + if (shareLabels) "On" else "Off")
+                                    Text(
+                                        "Share estimated categories in household history. No images sent for labeling. Off with ignored zones.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.widthIn(max = 240.dp),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                labelConsent.enabled = !shareLabels
+                                shareLabels = labelConsent.enabled
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Open Beacon") },
                         leadingIcon = { Icon(Icons.Outlined.Person, null) },

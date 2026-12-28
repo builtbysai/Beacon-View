@@ -174,6 +174,7 @@ export function registerDeviceRuntimeRoutes(
       }
       const result = await store.createMotionEvent({
         confidence: body.data.confidence,
+        categories: body.data.categories ?? [],
         credentialHash: hashSecret(token),
         now: new Date(),
         publicCameraId: parameters.data.cameraId,

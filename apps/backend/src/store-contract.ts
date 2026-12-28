@@ -386,6 +386,7 @@ export interface HouseholdActivityPage {
 }
 
 export interface MotionEventRecord {
+  categories?: string[];
   id: string;
   publicCameraId: string;
   cameraName: string;
@@ -400,6 +401,7 @@ export interface MotionEventRecord {
 }
 
 export interface MotionEventOptions {
+  category?: string;
   cameraId?: string;
   allowedCameraIds?: string[];
   since?: string;
@@ -912,6 +914,7 @@ export interface MilestoneStore {
   purgeExpiredMotionEvents(now: Date): Promise<RetentionPurgeRecord[]>;
   clearMotionEvents(householdId: string): Promise<number>;
   createMotionEvent(input: {
+    categories?: string[];
     credentialHash: string;
     publicCameraId: string;
     confidence: number;
