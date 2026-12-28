@@ -25,6 +25,7 @@ class CameraMediaSource(
     previewView: PreviewView,
     facing: String,
     audioEnabled: Boolean,
+    onClipBound: (Long, Boolean) -> Unit,
     onCaptureStarted: (Boolean) -> Unit,
     onMotionDetected: (Float, List<String>) -> Unit,
     motionSettings: () -> MotionSettings,
@@ -68,6 +69,7 @@ class CameraMediaSource(
                 } else {
                     CameraSelector.DEFAULT_BACK_CAMERA
                 },
+                onClipBound,
                 onCaptureStarted,
                 onMotionDetected,
                 motionSettings,
@@ -85,6 +87,8 @@ class CameraMediaSource(
      * 3rd concurrent Recorder use case may or may not be available on this
      * device's camera HAL. */
     /** False when this phone's camera cannot run the extra stream clip recording needs (V72). */
+    internal val bindingRevision: Long get() = capturer.bindingRevision
+
     val clipRecordingAvailable: Boolean
         get() = capturer.clipRecordingAvailable
 

@@ -40,6 +40,7 @@ class CameraXVideoCapturer(
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val cameraSelector: CameraSelector,
+    private val onClipBound: (Long, Boolean) -> Unit,
     private val onCaptureStarted: (Boolean) -> Unit,
     private val onMotionDetected: (Float, List<String>) -> Unit,
     private val motionSettings: () -> MotionSettings,
@@ -53,6 +54,7 @@ class CameraXVideoCapturer(
     private var lastAnalysisTimestamp = Long.MIN_VALUE
     @Volatile private var profile = initialProfile
     @Volatile private var binding = 0L
+    internal val bindingRevision: Long get() = binding
     private var initialWidth = 0
     private var initialHeight = 0
     private var initialFps = 0
@@ -227,6 +229,8 @@ class CameraXVideoCapturer(
                         val rate = if (restricted) target?.let { "${it.first}–${it.last} fps requested" } ?: "auto fps" else "active"
                         CameraRuntime.update { it.copy(energyLabel = "${profile.label} · $rate") }
                     } else CameraRuntime.update { it.copy(energyLabel = "") }
+                    if (disposed.get() || revision != binding) return@runCatching
+                    if (!idle) onClipBound(revision, recorder != null)
                     observer?.onCapturerStarted(true)
                 }.onFailure {
                     if (disposed.get() || revision != binding) return@onFailure

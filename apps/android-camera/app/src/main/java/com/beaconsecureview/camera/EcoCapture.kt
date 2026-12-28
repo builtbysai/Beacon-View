@@ -75,3 +75,31 @@ internal fun allowsEventClassification(profile: SensorProfile): Boolean =
 
 internal fun captureAllowed(foreground: Boolean, privateMode: Boolean, permission: Boolean): Boolean =
     foreground && !privateMode && permission
+
+/** Main-thread owner. A late finalize must never release a newer request. */
+internal class ClipOwner {
+    class Ticket(val id: String, val generation: Int)
+    private var current: Ticket? = null
+
+    fun claim(id: String, generation: Int): Ticket? {
+        if (current != null) return null
+        return Ticket(id, generation).also { current = it }
+    }
+
+    fun owns(id: String) = current?.id == id
+
+    fun finish(ticket: Ticket, generation: Int): Boolean {
+        if (current !== ticket || ticket.generation != generation) return false
+        current = null
+        return true
+    }
+
+    fun cancel() { current = null }
+}
+
+internal fun currentClipCapability(
+    generation: Int, currentGeneration: Int, revision: Long, currentRevision: Long,
+    authorized: Boolean, outcome: Boolean?,
+): Boolean? = outcome?.takeIf {
+    authorized && generation == currentGeneration && revision == currentRevision
+}

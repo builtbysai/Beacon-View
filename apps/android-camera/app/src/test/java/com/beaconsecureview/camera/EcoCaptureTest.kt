@@ -6,6 +6,31 @@ import kotlin.test.assertNull
 
 class EcoCaptureTest {
     @Test
+    fun idleOrStaleBindingPreservesCapabilityUntilActiveResult() {
+        assertNull(currentClipCapability(1, 1, 1, 1, true, null))
+        assertEquals(true, currentClipCapability(1, 1, 2, 2, true, true))
+        assertNull(currentClipCapability(1, 1, 2, 3, true, false))
+        assertNull(currentClipCapability(1, 2, 2, 2, true, true))
+        assertNull(currentClipCapability(1, 1, 2, 2, false, true))
+        assertEquals(false, currentClipCapability(1, 1, 3, 3, true, false))
+    }
+
+    @Test
+    fun competingRequestsAndLateCallbacksCannotClearAnotherClip() {
+        val owner = ClipOwner()
+        val first = requireNotNull(owner.claim("first", 1))
+        assertNull(owner.claim("second", 1))
+        assertEquals(true, owner.owns("first"))
+        assertEquals(false, owner.finish(first, 2))
+        owner.cancel()
+        val second = requireNotNull(owner.claim("second", 2))
+        assertEquals(false, owner.finish(first, 2))
+        assertEquals(true, owner.owns("second"))
+        assertEquals(true, owner.finish(second, 2))
+        assertEquals(false, owner.finish(second, 2))
+    }
+
+    @Test
     fun idleAndHeatSkipClassificationAndRecoveryRequiresAllPermissions() {
         for (mode in SensorProfile.values()) {
             assertEquals(mode in listOf(SensorProfile.Standard, SensorProfile.Event, SensorProfile.Live, SensorProfile.Cooling),
