@@ -28,6 +28,7 @@ class CameraMediaSource(
     onCaptureStarted: (Boolean) -> Unit,
     onMotionDetected: (Float, List<String>) -> Unit,
     motionSettings: () -> MotionSettings,
+    initialProfile: SensorProfile = SensorProfile.Standard,
 ) {
     private val eglBase = EglBase.create()
     private val source: VideoSource
@@ -70,6 +71,7 @@ class CameraMediaSource(
                 onCaptureStarted,
                 onMotionDetected,
                 motionSettings,
+                initialProfile,
             )
         capturer.initialize(null, context, source.capturerObserver)
         // Camera mode is intentionally capture-ready even with no remote viewer. This powers the
@@ -92,6 +94,8 @@ class CameraMediaSource(
         audioEnabled: Boolean,
         onFinalized: (durationMs: Long, success: Boolean) -> Unit,
     ): Boolean = capturer.startClipRecording(outputFile, maxDurationMs, audioEnabled, onFinalized)
+
+    internal fun adjustProfile(profile: SensorProfile): Boolean = capturer.adjustProfile(profile)
 
     @Synchronized
     fun acquire() {

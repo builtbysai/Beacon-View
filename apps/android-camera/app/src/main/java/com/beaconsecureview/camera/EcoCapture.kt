@@ -68,3 +68,10 @@ internal fun supportedEcoRange(ranges: List<IntRange>, cap: Int): IntRange? =
 internal fun analysisDue(previous: Long, now: Long, profile: SensorProfile): Boolean =
     profile != SensorProfile.Stopped && (profile != SensorProfile.Armed || previous == Long.MIN_VALUE ||
         now < previous || now - previous >= 500_000_000L)
+
+internal fun allowsEventClassification(profile: SensorProfile): Boolean =
+    profile == SensorProfile.Standard || profile == SensorProfile.Live ||
+        profile == SensorProfile.Event || profile == SensorProfile.Cooling
+
+internal fun captureAllowed(foreground: Boolean, privateMode: Boolean, permission: Boolean): Boolean =
+    foreground && !privateMode && permission

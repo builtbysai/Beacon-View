@@ -6,6 +6,18 @@ import kotlin.test.assertNull
 
 class EcoCaptureTest {
     @Test
+    fun idleAndHeatSkipClassificationAndRecoveryRequiresAllPermissions() {
+        for (mode in SensorProfile.values()) {
+            assertEquals(mode in listOf(SensorProfile.Standard, SensorProfile.Event, SensorProfile.Live, SensorProfile.Cooling),
+                allowsEventClassification(mode))
+        }
+        assertEquals(false, captureAllowed(false, false, true))
+        assertEquals(false, captureAllowed(true, true, true))
+        assertEquals(false, captureAllowed(true, false, false))
+        assertEquals(true, captureAllowed(true, false, true))
+    }
+
+    @Test
     fun standardCaptureRequiresCoolingAndPermissionEvenWithViewerAndClipDemand() {
         val policy = EcoCapturePolicy()
         fun checkAt(now: Long, heat: String?, allowed: Boolean = true) =
