@@ -393,6 +393,7 @@ describe('Activity timeline', () => {
   });
 
   it.each([
+    ['timeout', 'The recording did not finish within the time limit.'],
     ['upload_failed', 'The clip could not be uploaded.'],
     [
       'private-provider-error-with-sensitive-data',
