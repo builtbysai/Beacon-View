@@ -953,6 +953,15 @@ describe('LiveVideo', () => {
         await Promise.resolve();
       });
       const peer = FakePeer.instances[0]!;
+      const video = view.container.querySelector('video')!;
+      video.requestVideoFrameCallback = vi.fn(() => 42);
+      video.cancelVideoFrameCallback = vi.fn();
+      peer.ontrack?.({
+        receiver: {},
+        streams: [new FakeMediaStream()],
+      } as unknown as RTCTrackEvent);
+      fireEvent.loadedData(video);
+      expect(video.requestVideoFrameCallback).toHaveBeenCalled();
       act(() => {
         peer.connectionState = 'connected';
         peer.onconnectionstatechange?.();

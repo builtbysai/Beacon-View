@@ -585,8 +585,10 @@ export function LiveVideo({
       15_000,
     );
 
+    let cancelFrame: (() => void) | undefined;
     let frameTimer: number | undefined;
     function cleanup() {
+      cancelFrame?.();
       window.clearTimeout(frameTimer);
       active = false;
       playbackGeneration.current += 1;
@@ -702,7 +704,26 @@ export function LiveVideo({
           if ('jitterBufferTarget' in lowLatencyReceiver)
             lowLatencyReceiver.jitterBufferTarget = 0;
           if (videoRef.current) {
-            videoRef.current.srcObject = trackEvent.streams[0] ?? null;
+            const video = videoRef.current;
+            const stream = trackEvent.streams[0];
+            if (!stream || video.srcObject === stream) return;
+            cancelFrame?.();
+            presented.current = false;
+            setVideoReady(false);
+            video.srcObject = stream;
+            if (typeof video.requestVideoFrameCallback === 'function') {
+              const token = video.requestVideoFrameCallback(() => {
+                if (
+                  active &&
+                  generation.current.isCurrent(currentGeneration) &&
+                  peerRef.current === peer &&
+                  videoRef.current === video &&
+                  video.srcObject === stream
+                )
+                  markPresented();
+              });
+              cancelFrame = () => video.cancelVideoFrameCallback(token);
+            }
           }
         };
         peer.onicecandidate = (candidateEvent) => {
@@ -1095,6 +1116,11 @@ export function LiveVideo({
     status !== 'connecting' &&
     status !== 'reconnecting';
 
+  function markFallback() {
+    if (typeof videoRef.current?.requestVideoFrameCallback !== 'function')
+      markPresented();
+  }
+
   function markPresented() {
     if (!videoRef.current?.srcObject || !peerRef.current) return;
     presented.current = true;
@@ -1115,8 +1141,8 @@ export function LiveVideo({
           autoPlay
           playsInline
           muted={!listening}
-          onLoadedData={markPresented}
-          onPlaying={markPresented}
+          onLoadedData={markFallback}
+          onPlaying={markFallback}
         />
         {!compact && (
           <div className="video-top-scrim">
