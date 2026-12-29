@@ -1,7 +1,14 @@
 # Beacon View active roadmap
 
-Owner alpha at main 4b8ec46 includes motion categories (#152). Verify deployed API,
-assets and installed Android version separately. Historical alpha19 Pixel/emulator
+The owner alpha API and web viewer shipped from
+`ea619864d803b794a6bf67d4cfffc9a1030c0169` (#160, main CI 52614734595).
+The release marker and current symlink matched. Readiness returned HTTP 200 and
+`/version.json` identified the served entry `assets/index-DTaevavt.js`.
+Isolated PostgreSQL checks covered registration, motion access and clip recovery.
+Synthetic Chromium verified A to B to A, privacy disconnect and resume.
+Physical device qualification (#21) still needs direct and forced relay video,
+Listen/Talk teardown, older phone latency and actual push delivery. Keep #152
+model-enabled Android builds gated by ADR 0127. Historical alpha19 Pixel/emulator
 evidence covers live view, PiP, snapshots, pause and push. See [development
 status](development-status.md) and [feature notes](feature-notes.md). All milestones
 use owned equipment and existing capacity with zero incremental service fees.
@@ -57,7 +64,8 @@ Each row ends with its release gate.
 ## P3 — Act on events
 
 - **Activity (#20).** Existing filters need combined camera and clip links.
-  Verify actual recording outcome, retention, pagination and household denial
+  Timeout recovery now writes the failure and Activity event atomically (#158).
+  The viewer explains the timeout (#159). Verify retention, pagination and household denial
   without exposing private account audit records.
 - **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
   obstruction and unstable charging. Require unknown state and confirmed recovery.
@@ -74,7 +82,7 @@ Each row ends with its release gate.
 - **Driving research.** Evaluate lawful visible parked events and power loss.
   Heat and privacy approval gate capture. Loop recording stays deferred.
 
-For #20 audit the stale recording timeout path. Require sanitized structured
+For #20 require sanitized structured
 device and camera changes, permission-aware pagination and retention checks.
 
 ## Release gates
