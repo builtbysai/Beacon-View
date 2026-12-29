@@ -206,9 +206,12 @@ describe.skipIf(!app || !store)(
       });
       const fresh = await register(other, randomUUID());
       expect(fresh.statusCode).toBe(201);
-      expect(fresh.json().device.id).not.toBe(first.json().device.id);
-      expect((await register(owner, id)).json().device.id).toBe(
-        first.json().device.id,
+      type Registration = { device: { id: string } };
+      expect(fresh.json<Registration>().device.id).not.toBe(
+        first.json<Registration>().device.id,
+      );
+      expect((await register(owner, id)).json<Registration>().device.id).toBe(
+        first.json<Registration>().device.id,
       );
     });
 

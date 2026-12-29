@@ -279,16 +279,21 @@ describe('BrowserCameraMode', () => {
           data: JSON.stringify({ type: 'switch-source', cameraId }),
         }),
       );
-    await act(async () => choose('camera-two'));
+    act(() => {
+      choose('camera-two');
+    });
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
-    await act(async () => choose('camera-one'));
+    act(() => {
+      choose('camera-one');
+    });
     const stopVirtual = vi.fn();
-    await act(async () =>
+    await act(async () => {
       finishVirtual({
         getTracks: () => [{ stop: stopVirtual }],
         getVideoTracks: () => [{ id: 'virtual' }],
-      } as unknown as MediaStream),
-    );
+      } as unknown as MediaStream);
+      await Promise.resolve();
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(stopVirtual).toHaveBeenCalled();
     expect(stopCurrentTrack).not.toHaveBeenCalled();
@@ -446,9 +451,10 @@ describe('BrowserCameraMode', () => {
     await screen.findByText('Camera Mode ready');
     const id = localStorage.getItem('beacon_browser_device_id');
     expect(id).not.toBe('old-id');
-    expect(
-      JSON.parse(String(fetchMock.mock.calls[1]![1]?.body)).installationId,
-    ).toBe(id);
+    const body = fetchMock.mock.calls[1]![1]?.body;
+    if (typeof body !== 'string')
+      throw new Error('Expected a JSON registration');
+    expect(JSON.parse(body)).toMatchObject({ installationId: id });
   });
 
   it('renames the device and camera from the active settings panel, and Escape closes it', async () => {
