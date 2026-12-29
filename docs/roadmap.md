@@ -9,8 +9,7 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
-- **Switch and recover.** Draft #156 at 4817c9f passed applicable checks in run
-  52555669203. Synthetic Chromium completed six local switches in 99–217 ms.
+- **Switch and recover.** Draft #156 at 4817c9f passed applicable checks in run 52555669203. Synthetic Chromium completed six local switches in 99–217 ms.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
