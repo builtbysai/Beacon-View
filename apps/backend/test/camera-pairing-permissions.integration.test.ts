@@ -173,6 +173,45 @@ describe.skipIf(!app || !store)(
       await app?.close();
     });
 
+    it('rejects a foreign browser ID and allows a fresh registration without transferring ownership', async () => {
+      const owner = await registerAndSignIn(
+        'camera-one@example.com',
+        '10.0.9.1',
+      );
+      const other = await registerAndSignIn(
+        'camera-two@example.com',
+        '10.0.9.2',
+      );
+      const register = (user: typeof owner, installationId: string) =>
+        app!.inject({
+          method: 'POST',
+          headers: { cookie: user.cookie, 'x-csrf-token': user.csrf },
+          payload: {
+            installationId,
+            name: 'Synthetic browser',
+            sources: [
+              { facing: 'external', name: 'Test', sourceKey: 'browser:fake' },
+            ],
+          },
+          url: '/api/browser-devices',
+        });
+      const id = randomUUID();
+      const first = await register(owner, id);
+      expect(first.statusCode).toBe(201);
+      const denied = await register(other, id);
+      expect(denied.statusCode).toBe(409);
+      expect(denied.json()).toEqual({
+        code: 'browser_installation_conflict',
+        error: 'This browser registration cannot be reused.',
+      });
+      const fresh = await register(other, randomUUID());
+      expect(fresh.statusCode).toBe(201);
+      expect(fresh.json().device.id).not.toBe(first.json().device.id);
+      expect((await register(owner, id)).json().device.id).toBe(
+        first.json().device.id,
+      );
+    });
+
     it('lets a viewer pair a camera, see it immediately, and remove only it', async () => {
       const owner = await registerAndSignIn(
         'pair-owner@example.com',

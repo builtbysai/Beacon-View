@@ -617,6 +617,22 @@ describe.skipIf(!store)('PostgreSQL security invariants', () => {
         name: 'My office camera',
       },
     );
+    await expect(
+      store!.registerBrowserDevice({
+        householdId: other.householdId,
+        installationId,
+        name: 'Other browser',
+        now: new Date(),
+        sources: [
+          { facing: 'external', name: 'USB', sourceKey: 'browser:usb' },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'browser_installation_conflict',
+    });
+    expect(await store!.listCameras(other.householdId)).toEqual([]);
+
     const registeredAgain = await store!.registerBrowserDevice({
       householdId: owner.householdId,
       installationId,

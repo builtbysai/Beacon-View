@@ -252,7 +252,11 @@ export class PostgresDeviceRepository {
         ],
       );
       const created = device.rows[0];
-      if (!created) throw new Error('Browser device ownership conflict');
+      if (!created)
+        throw Object.assign(new Error('Browser device ownership conflict'), {
+          statusCode: 409,
+          code: 'browser_installation_conflict',
+        });
       // Same default-on notification opt-in as native pairing (see
       // PostgresPairingRepository.redeem); ON CONFLICT DO NOTHING makes this
       // safe to run on every upsert, not only a device's first registration.
