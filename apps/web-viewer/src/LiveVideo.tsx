@@ -250,7 +250,7 @@ export function LiveVideo({
   const [switching, setSwitching] = useState(false);
   const switchInProgress = useRef(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
-  const presented = useRef(false);
+  const fallback = useRef<(() => void) | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const playbackGeneration = useRef(0);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -556,7 +556,6 @@ export function LiveVideo({
 
   useEffect(() => {
     setQuality(null);
-    presented.current = false;
     setVideoReady(false);
     setListening(false);
     setCameraSound(null);
@@ -586,8 +585,22 @@ export function LiveVideo({
     );
 
     let cancelFrame: (() => void) | undefined;
+    let streamRevision = 0;
+    let displayed = false;
+    let connected = false;
     let frameTimer: number | undefined;
+    function armDeadline() {
+      if (!connected || displayed || frameTimer !== undefined) return;
+      const revision = streamRevision;
+      frameTimer = window.setTimeout(() => {
+        if (revision === streamRevision && !displayed)
+          fail('connection timed out');
+      }, 15000);
+    }
+
     function cleanup() {
+      streamRevision++;
+      fallback.current = null;
       cancelFrame?.();
       window.clearTimeout(frameTimer);
       active = false;
@@ -706,23 +719,39 @@ export function LiveVideo({
           if (videoRef.current) {
             const video = videoRef.current;
             const stream = trackEvent.streams[0];
-            if (!stream || video.srcObject === stream) return;
+            if (!stream || trackEvent.track?.kind === 'audio') return;
+            if (video.srcObject === stream && !trackEvent.track) return;
             cancelFrame?.();
-            presented.current = false;
+            const revision = ++streamRevision;
+            displayed = false;
+            window.clearTimeout(frameTimer);
+            frameTimer = undefined;
+            armDeadline();
             setVideoReady(false);
             video.srcObject = stream;
+            const present = () => {
+              if (
+                !active ||
+                displayed ||
+                revision !== streamRevision ||
+                !generation.current.isCurrent(currentGeneration) ||
+                peerRef.current !== peer ||
+                videoRef.current !== video ||
+                video.srcObject !== stream
+              )
+                return;
+              displayed = true;
+              window.clearTimeout(frameTimer);
+              frameTimer = undefined;
+              retryCount.current = 0;
+              setRetryDisplay(0);
+              setVideoReady(true);
+            };
             if (typeof video.requestVideoFrameCallback === 'function') {
-              const token = video.requestVideoFrameCallback(() => {
-                if (
-                  active &&
-                  generation.current.isCurrent(currentGeneration) &&
-                  peerRef.current === peer &&
-                  videoRef.current === video &&
-                  video.srcObject === stream
-                )
-                  markPresented();
-              });
+              const token = video.requestVideoFrameCallback(present);
               cancelFrame = () => video.cancelVideoFrameCallback(token);
+            } else {
+              fallback.current = present;
             }
           }
         };
@@ -748,17 +777,12 @@ export function LiveVideo({
             return;
           if (peer.connectionState === 'connected') {
             window.clearTimeout(timeout);
-            if (frameTimer === undefined) {
-              frameTimer = window.setTimeout(() => {
-                if (peerRef.current === peer && !presented.current)
-                  fail('connection timed out');
-              }, 15000);
-            }
+            connected = true;
+            armDeadline();
             if (disconnectGraceTimer !== null)
               window.clearTimeout(disconnectGraceTimer);
             disconnectGraceTimer = null;
-            retryCount.current = 0;
-            setRetryDisplay(0);
+
             setStatus('connected');
             if (!compact) {
               if (qualityTimer.current !== null)
@@ -1117,14 +1141,7 @@ export function LiveVideo({
     status !== 'reconnecting';
 
   function markFallback() {
-    if (typeof videoRef.current?.requestVideoFrameCallback !== 'function')
-      markPresented();
-  }
-
-  function markPresented() {
-    if (!videoRef.current?.srcObject || !peerRef.current) return;
-    presented.current = true;
-    setVideoReady(true);
+    fallback.current?.();
   }
 
   const content = (
