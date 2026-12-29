@@ -43,6 +43,7 @@ interface HouseholdEvent {
 type ActivityEvent = MotionEvent | HouseholdEvent;
 
 interface HouseholdEventPage {
+  nextCursor?: string | null;
   events: HouseholdEvent[];
   total: number;
 }
@@ -330,6 +331,7 @@ export function MotionEventList({
   const query = useRef('');
   const activityQuery = useRef('');
   const activityOffset = useRef(0);
+  const activityCursor = useRef<string | null>(null);
   const status = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -385,19 +387,25 @@ export function MotionEventList({
         kindFilter !== 'motion' &&
         (!append || activityHasMore)
           ? request<HouseholdEventPage>(
-              `/api/activity?${activityQuery.current}&offset=${append ? activityOffset.current : 0}`,
+              `/api/activity?${activityQuery.current}&${append && activityCursor.current ? 'cursor=' + encodeURIComponent(activityCursor.current) : 'offset=' + (append ? activityOffset.current : 0)}`,
               { signal: abort.signal },
             )
           : Promise.resolve<HouseholdEventPage>({
               events: [],
               total: activityOffset.current,
+              nextCursor: null,
             }),
       ]);
       if (active !== generation.current) return;
       activityOffset.current = append
         ? activityOffset.current + activityPage.events.length
         : activityPage.events.length;
-      setActivityHasMore(activityOffset.current < activityPage.total);
+      activityCursor.current = activityPage.nextCursor ?? null;
+      setActivityHasMore(
+        activityPage.nextCursor === undefined
+          ? activityOffset.current < activityPage.total
+          : activityPage.nextCursor !== null,
+      );
       const pageEvents: ActivityEvent[] = [
         ...motionPage.events,
         ...activityPage.events,
@@ -455,6 +463,7 @@ export function MotionEventList({
     setCursor(null);
     setActivityHasMore(false);
     activityOffset.current = 0;
+    activityCursor.current = null;
     if (timeFilter === 'since' && !since) {
       setBusy(false);
       pending.current = false;
