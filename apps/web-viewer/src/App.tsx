@@ -1,4 +1,5 @@
 import './App.css';
+import { AddDevicePage } from './AddDevicePage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, request, SESSION_ENDED_EVENT } from './api';
@@ -121,11 +122,6 @@ const SettingsPage = lazyPage(() =>
 const CameraBrowser = lazyPage(() =>
   import('./CameraBrowser').then((module) => ({
     default: module.CameraBrowser,
-  })),
-);
-const AddDevicePage = lazyPage(() =>
-  import('./AddDevicePage').then((module) => ({
-    default: module.AddDevicePage,
   })),
 );
 
@@ -313,6 +309,9 @@ function AppShell() {
     return () => window.removeEventListener(SESSION_ENDED_EVENT, ended);
   }, [clearLocalSession, signedIn]);
 
+  // The activation route acknowledges dispatch, not capture. Ignore a
+  // previous source's presence while the requested producer is starting.
+  const requestedSource = useRef<{ id: string; until: number } | null>(null);
   const loadCameras = useCallback(async () => {
     const [cameraResult, deviceResult] = await Promise.all([
       request<{ cameras: Camera[] }>('/api/cameras'),
@@ -327,6 +326,13 @@ function AppShell() {
         const routeCamera = cameraResult.cameras.find(
           (camera) => camera.id === decodeURIComponent(cameraMatch[1]!),
         );
+        const pending = requestedSource.current;
+        if (
+          pending &&
+          routeCamera?.id === pending.id &&
+          Date.now() < pending.until
+        )
+          return routeCamera;
         const next = current
           ? reconcileLiveCamera(current, cameraResult.cameras)
           : (routeCamera ?? null);
@@ -1064,6 +1070,7 @@ function AppShell() {
   }
 
   function openCamera(camera: Camera) {
+    requestedSource.current = null;
     pushRoute(`/cameras/${encodeURIComponent(camera.id)}`);
     setSelectedDeviceId(null);
     setSelectedCamera(camera);
@@ -1271,7 +1278,16 @@ function AppShell() {
               body: '{}',
               method: 'POST',
             });
+            if (
+              window.location.pathname !==
+              '/cameras/' + encodeURIComponent(selectedCamera.id)
+            )
+              return;
             openCamera(sibling);
+            requestedSource.current = {
+              id: cameraId,
+              until: Date.now() + 8000,
+            };
           }}
           siblingCameras={siblings}
           onDevice={() => openCameraSettings(selectedCamera.deviceId)}

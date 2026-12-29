@@ -252,6 +252,7 @@ export function LiveVideo({
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const playbackGeneration = useRef(0);
+  const renderEpoch = useRef(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [statsOpen, setStatsOpen] = useState(false);
   const hideControlsTimer = useRef<number | null>(null);
@@ -261,6 +262,10 @@ export function LiveVideo({
   // user-facing "camera", so its name leads; the source's own name (e.g.
   // "Rear camera") is secondary and only shown when it actually differs.
   const primaryName = deviceName || camera.name;
+  function invalidateFrame() {
+    renderEpoch.current += 1;
+    setVideoReady(false);
+  }
   const overlay = sleep.expired
     ? {
         title: 'Sleep timer finished',
@@ -585,6 +590,7 @@ export function LiveVideo({
 
     function cleanup() {
       active = false;
+      renderEpoch.current += 1;
       playbackGeneration.current += 1;
       if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
       retryTimer.current = null;
@@ -604,6 +610,7 @@ export function LiveVideo({
       }
       socket.close();
       peerRef.current?.close();
+      setVideoReady(false);
       if (videoRef.current) videoRef.current.srcObject = null;
       if (socketRef.current === socket) socketRef.current = null;
       peerRef.current = null;
@@ -681,6 +688,7 @@ export function LiveVideo({
           setTalkState,
         );
         peer.ontrack = (trackEvent) => {
+          if (!active || completed || peerRef.current !== peer) return;
           const lowLatencyReceiver = trackEvent.receiver as RTCRtpReceiver & {
             jitterBufferTarget?: number;
             playoutDelayHint?: number;
@@ -1072,8 +1080,31 @@ export function LiveVideo({
           autoPlay
           playsInline
           muted={!listening}
-          onLoadedData={() => setVideoReady(true)}
-          onPlaying={() => setVideoReady(true)}
+          onLoadedData={(event) => {
+            if (!event.currentTarget.requestVideoFrameCallback)
+              setVideoReady(true);
+          }}
+          onPlaying={(event) => {
+            const video = event.currentTarget;
+            if (!video.requestVideoFrameCallback) {
+              setVideoReady(true);
+              return;
+            }
+            const stream = video.srcObject;
+            const epoch = ++renderEpoch.current;
+            video.requestVideoFrameCallback(() => {
+              if (
+                epoch === renderEpoch.current &&
+                stream &&
+                video.srcObject === stream &&
+                !video.paused
+              )
+                setVideoReady(true);
+            });
+          }}
+          onWaiting={invalidateFrame}
+          onEmptied={invalidateFrame}
+          onPause={invalidateFrame}
         />
         {!compact && (
           <div className="video-top-scrim">
