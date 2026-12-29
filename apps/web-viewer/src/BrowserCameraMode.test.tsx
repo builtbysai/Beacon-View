@@ -1005,6 +1005,45 @@ describe('BrowserCameraMode standby (wake on view)', () => {
     } as MessageEvent);
   }
 
+  it('releases a standby wake that finishes after the final viewer leaves', async () => {
+    const { getUserMedia } = setup('?autostart=1&power=standby');
+    render(<BrowserCameraMode onBack={() => undefined} />);
+    await screen.findByText('Standby · camera off', undefined, {
+      timeout: 5000,
+    });
+    let resolve!: (value: MediaStream) => void;
+    const pending = new Promise<MediaStream>((done) => {
+      resolve = done;
+    });
+    getUserMedia.mockReturnValueOnce(pending);
+    viewerArrives('late');
+    await waitFor(() => expect(streamingOpens(getUserMedia)).toBe(1));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => {
+      CameraSocket.instances[0]!.onmessage?.({
+        data: JSON.stringify({
+          type: 'peer-left',
+          connectionId: 'late',
+          code: 'left',
+        }),
+      } as MessageEvent);
+      await Promise.resolve();
+    });
+    const stop = vi.fn();
+    await act(async () => {
+      resolve({
+        getTracks: () => [{ stop }],
+        getVideoTracks: () => [],
+        getAudioTracks: () => [],
+      } as unknown as MediaStream);
+      await pending;
+    });
+    await act(() => vi.advanceTimersByTimeAsync(21000));
+    vi.useRealTimers();
+    expect(stop).toHaveBeenCalled();
+    expect(screen.getByText('Camera is off')).toBeVisible();
+  });
+
   it('stays connected with the camera off until a viewer opens it', async () => {
     const { getUserMedia, trackStop } = setup();
     render(<BrowserCameraMode onBack={() => undefined} />);

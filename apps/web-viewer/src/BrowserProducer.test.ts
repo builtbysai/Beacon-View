@@ -99,6 +99,40 @@ afterEach(() => {
 });
 
 describe('BrowserProducer', () => {
+  it('ignores a deferred auth close after stop', () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const state = vi.fn();
+    const producer = new BrowserProducer('camera', stream, state);
+    producer.start();
+    const retired = FakeSocket.instances[0]!.onclose;
+    producer.stop();
+    state.mockClear();
+    retired?.({ code: 4003 } as CloseEvent);
+    expect(state).not.toHaveBeenCalled();
+  });
+
+  it('rechecks standby after the last pending viewer leaves without offering', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    let wake!: (value: MediaStream) => void;
+    const source = new Promise<MediaStream>((resolve) => {
+      wake = resolve;
+    });
+    const state = vi.fn();
+    const producer = new BrowserProducer('camera', () => source, state);
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    socket.emit({ type: 'viewer-ready', connectionId: 'late', iceServers: [] });
+    socket.emit({ type: 'peer-left', connectionId: 'late', code: 'left' });
+    state.mockClear();
+    wake(stream);
+    await source;
+    expect(state).toHaveBeenCalledWith('waiting', 0, 0);
+    expect(FakePeer.instances).toHaveLength(0);
+    expect(socket.sent).toEqual([]);
+    producer.stop();
+  });
+
   it('keeps independent peers for simultaneous viewers', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeer);

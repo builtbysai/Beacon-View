@@ -250,6 +250,7 @@ export function LiveVideo({
   const [switching, setSwitching] = useState(false);
   const switchInProgress = useRef(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
+  const presented = useRef(false);
   const [videoReady, setVideoReady] = useState(false);
   const playbackGeneration = useRef(0);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -555,6 +556,7 @@ export function LiveVideo({
 
   useEffect(() => {
     setQuality(null);
+    presented.current = false;
     setVideoReady(false);
     setListening(false);
     setCameraSound(null);
@@ -583,7 +585,9 @@ export function LiveVideo({
       15_000,
     );
 
+    let frameTimer: number | undefined;
     function cleanup() {
+      window.clearTimeout(frameTimer);
       active = false;
       playbackGeneration.current += 1;
       if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
@@ -654,6 +658,7 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'ready') {
+        if (peerRef.current) return;
         setPermissions({
           canListen: message.canListen !== false,
           canTalk: message.canTalk !== false,
@@ -681,6 +686,13 @@ export function LiveVideo({
           setTalkState,
         );
         peer.ontrack = (trackEvent) => {
+          if (
+            !active ||
+            !generation.current.isCurrent(currentGeneration) ||
+            peerRef.current !== peer ||
+            connectionIdRef.current !== message.connectionId
+          )
+            return;
           const lowLatencyReceiver = trackEvent.receiver as RTCRtpReceiver & {
             jitterBufferTarget?: number;
             playoutDelayHint?: number;
@@ -694,6 +706,12 @@ export function LiveVideo({
           }
         };
         peer.onicecandidate = (candidateEvent) => {
+          if (
+            peerRef.current !== peer ||
+            !active ||
+            !generation.current.isCurrent(currentGeneration)
+          )
+            return;
           if (!candidateEvent.candidate || socket.readyState !== WebSocket.OPEN)
             return;
           socket.send(
@@ -709,6 +727,12 @@ export function LiveVideo({
             return;
           if (peer.connectionState === 'connected') {
             window.clearTimeout(timeout);
+            if (frameTimer === undefined) {
+              frameTimer = window.setTimeout(() => {
+                if (peerRef.current === peer && !presented.current)
+                  fail('connection timed out');
+              }, 15000);
+            }
             if (disconnectGraceTimer !== null)
               window.clearTimeout(disconnectGraceTimer);
             disconnectGraceTimer = null;
@@ -765,7 +789,12 @@ export function LiveVideo({
         return;
       }
       const peer = peerRef.current;
-      if (!peer) return;
+      if (
+        !peer ||
+        !('connectionId' in message) ||
+        message.connectionId !== connectionIdRef.current
+      )
+        return;
       if (message.type === 'ice-config') {
         peer.setConfiguration({
           ...peer.getConfiguration(),
@@ -797,6 +826,13 @@ export function LiveVideo({
           ? limitVideoBitrate(created.sdp, cap)
           : created.sdp;
         await peer.setLocalDescription({ sdp: answerSdp, type: 'answer' });
+        if (
+          !active ||
+          !generation.current.isCurrent(currentGeneration) ||
+          peerRef.current !== peer ||
+          connectionIdRef.current !== message.connectionId
+        )
+          return;
         setCameraSound(
           peer
             .getTransceivers()
@@ -826,6 +862,7 @@ export function LiveVideo({
 
     async function updateStreamQuality(peer: RTCPeerConnection) {
       const report = await peer.getStats();
+      if (peerRef.current !== peer) return;
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
       const sample = readStreamQuality(report, previousBytes.current);
       if (!sample) return;
@@ -1058,6 +1095,12 @@ export function LiveVideo({
     status !== 'connecting' &&
     status !== 'reconnecting';
 
+  function markPresented() {
+    if (!videoRef.current?.srcObject || !peerRef.current) return;
+    presented.current = true;
+    setVideoReady(true);
+  }
+
   const content = (
     <>
       <div
@@ -1072,8 +1115,8 @@ export function LiveVideo({
           autoPlay
           playsInline
           muted={!listening}
-          onLoadedData={() => setVideoReady(true)}
-          onPlaying={() => setVideoReady(true)}
+          onLoadedData={markPresented}
+          onPlaying={markPresented}
         />
         {!compact && (
           <div className="video-top-scrim">

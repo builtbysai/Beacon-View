@@ -109,6 +109,51 @@ afterEach(() => {
 });
 
 describe('LiveVideo', () => {
+  it('keeps the latest A after A to B to A and ignores tracks during privacy', async () => {
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const live = (id: string, privacyMode = false) => (
+      <LiveVideo camera={{ id, name: id }} privacyMode={privacyMode} />
+    );
+    const view = render(live('A'));
+    try {
+      const peers: FakePeer[] = [];
+      for (const id of ['A', 'B', 'A']) {
+        if (peers.length) view.rerender(live(id));
+        const socket = FakeWebSocket.instances.at(-1)!;
+        await act(async () => {
+          socket.message({
+            type: 'ready',
+            connectionId: 'id-' + peers.length,
+            iceServers: [],
+            iceTransportPolicy: 'all',
+          });
+          await Promise.resolve();
+        });
+        peers.push(FakePeer.instances.at(-1)!);
+      }
+      const video = view.container.querySelector('video')!;
+      const attach = (index: number, stream: FakeMediaStream) =>
+        peers[index]!.ontrack?.({
+          receiver: {},
+          streams: [stream],
+        } as unknown as RTCTrackEvent);
+      const latest = new FakeMediaStream();
+      attach(2, latest);
+      attach(1, new FakeMediaStream());
+      attach(0, new FakeMediaStream());
+      expect(video.srcObject).toBe(latest);
+      view.rerender(live('A', true));
+      attach(2, latest);
+      expect(video.srcObject).toBeNull();
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('ends the live peer and signaling on sleep expiry, and only resumes on request', async () => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];
@@ -888,6 +933,44 @@ describe('LiveVideo', () => {
     }
   });
 
+  it('retires a connected peer without a frame and cancels retry on privacy', async () => {
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    vi.useFakeTimers();
+    const camera = { id: 'a', name: 'A' };
+    const view = render(<LiveVideo camera={camera} />);
+    try {
+      const socket = FakeWebSocket.instances[0]!;
+      await act(async () => {
+        socket.message({
+          type: 'ready',
+          connectionId: 'a',
+          iceServers: [],
+          iceTransportPolicy: 'all',
+        });
+        await Promise.resolve();
+      });
+      const peer = FakePeer.instances[0]!;
+      act(() => {
+        peer.connectionState = 'connected';
+        peer.onconnectionstatechange?.();
+        vi.advanceTimersByTime(15000);
+      });
+      expect(socket.close).toHaveBeenCalled();
+      view.rerender(<LiveVideo camera={camera} privacyMode />);
+      act(() => {
+        vi.advanceTimersByTime(30000);
+      });
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('allows a transient disconnected state to recover without replacing the session', async () => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];
@@ -908,6 +991,11 @@ describe('LiveVideo', () => {
       });
       const peer = FakePeer.instances[0]!;
       act(() => {
+        peer.ontrack?.({
+          receiver: {},
+          streams: [new FakeMediaStream()],
+        } as unknown as RTCTrackEvent);
+        fireEvent.loadedData(document.querySelector('video')!);
         peer.connectionState = 'connected';
         peer.onconnectionstatechange?.();
         peer.connectionState = 'disconnected';
@@ -1001,6 +1089,10 @@ describe('LiveVideo', () => {
       screen.getByRole('menuitemcheckbox', { name: /Stream details/ }),
     ).toHaveAccessibleDescription(/TURN relay/);
     expect(screen.getByText('Starting secure video')).toBeVisible();
+    peer.ontrack?.({
+      receiver: {},
+      streams: [new FakeMediaStream()],
+    } as unknown as RTCTrackEvent);
     fireEvent.loadedData(container.querySelector('video')!);
     expect(screen.queryByText('Starting secure video')).not.toBeInTheDocument();
     openMore();
