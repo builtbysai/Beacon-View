@@ -74,7 +74,19 @@ Each row ends with its release gate.
 - **Driving research.** Evaluate lawful visible parked events and power loss.
   Heat and privacy approval gate capture. Loop recording stays deferred.
 
+For #20 audit the stale recording timeout path. Require sanitized structured
+device and camera changes, permission-aware pagination and retention checks.
+
 ## Release gates
+
+Record repository SHA, built artifact, hosted revision and installed version
+separately. Repeat Listen/Talk teardown on freshly signed installs. Audit the
+chosen release lockfile and reassess prior moderate advisories before release.
+Resolve security findings through review and keep audit enforcement active.
+
+Exclude ads, subscriptions, customer media for AI training, iOS hosting, paid
+drivers and paid infrastructure. Kubernetes, Kafka, microservices and an SFU
+each require a separate architecture decision.
 
 Follow [testing policy](testing-policy.md), [readiness](pre-deployment-readiness.md)
 and [release procedure](release-procedure.md). Require independent review, green
