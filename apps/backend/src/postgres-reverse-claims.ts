@@ -1,3 +1,5 @@
+import { PostgresPairingRepository } from './postgres-pairing-repository.js';
+import { PostgresAuditRepository } from './postgres-audit-repository.js';
 import { timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { generatePairingCode, generateToken, hashSecret } from './security.js';
@@ -104,6 +106,99 @@ export class PostgresReverseClaims {
         ],
       );
       return updated.rowCount === 1;
+    });
+  }
+
+  async approve(
+    input: BrowserProof & {
+      requesterId: string;
+      householdId: string;
+      ipAddress: string;
+    },
+  ) {
+    return this.transaction(async (client) => {
+      const row = (
+        await client.query<{
+          proof: string;
+          name: string;
+          source: string;
+          expiresAt: Date;
+        }>(
+          `
+        SELECT proof_hash AS proof,name,source_key AS source,expires_at AS "expiresAt" FROM reverse_claims
+        WHERE id=$1 AND installation_id=$2 AND state='requested' AND requester_id=$3 AND household_id=$4 FOR UPDATE`,
+          [
+            input.id,
+            input.installationId,
+            input.requesterId,
+            input.householdId,
+          ],
+        )
+      ).rows[0];
+      if (!row) return null;
+      const expected = Buffer.from(
+        proofHash(input.installationId, input.proof),
+      );
+      const actual = Buffer.from(row.proof);
+      if (
+        actual.length !== expected.length ||
+        !timingSafeEqual(actual, expected)
+      )
+        return null;
+      const member = await client.query(
+        `SELECT 1 FROM household_members WHERE household_id=$1 AND user_id=$2
+        AND status='active' AND role IN ('owner','admin') AND (expires_at IS NULL OR expires_at>clock_timestamp()) FOR SHARE`,
+        [input.householdId, input.requesterId],
+      );
+      if (member.rowCount !== 1) return null;
+      await client.query('SELECT id FROM households WHERE id=$1 FOR UPDATE', [
+        input.householdId,
+      ]);
+      const limit = await client.query(
+        `SELECT 1 FROM cameras WHERE household_id=$1 AND created_at>clock_timestamp()-interval '1 hour' OFFSET 9 LIMIT 1`,
+        [input.householdId],
+      );
+      if (limit.rowCount) return null;
+      const audit = new PostgresAuditRepository(this.pool);
+      const registrations = new PostgresPairingRepository(this.pool, audit);
+      const credential = generateToken();
+      const { created, defaultCamera } = await registrations.insertDevice(
+        client,
+        {
+          installationId: input.installationId,
+          credentialHash: hashSecret(credential),
+          name: row.name,
+          ipAddress: input.ipAddress,
+          now: new Date(),
+          browserSources: [
+            { sourceKey: row.source, name: row.name, facing: 'external' },
+          ],
+        },
+        { householdId: input.householdId, createdByUserId: input.requesterId },
+      );
+      const consumed = await client.query(
+        "UPDATE reverse_claims SET state='claimed',device_id=$2 WHERE id=$1 AND expires_at>clock_timestamp()",
+        [input.id, created.id],
+      );
+      if (consumed.rowCount !== 1)
+        throw new Error('Claim expired during enrollment');
+      await audit.insert(client, {
+        eventType: 'device_paired',
+        householdId: input.householdId,
+        userId: input.requesterId,
+        ipAddress: input.ipAddress,
+        success: true,
+        metadata: {
+          cameraId: defaultCamera.rows[0]!.publicCameraId,
+          deviceId: created.publicDeviceId,
+          deviceName: created.name,
+        },
+      });
+      return {
+        credential,
+        deviceId: created.publicDeviceId,
+        cameraId: defaultCamera.rows[0]!.publicCameraId,
+      };
     });
   }
 

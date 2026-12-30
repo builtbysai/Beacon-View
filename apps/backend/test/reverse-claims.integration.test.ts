@@ -9,6 +9,39 @@ const store = url ? new PostgresStore(url) : null;
 describe.skipIf(!store)('pending browser claims', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
+  it('issues one scoped credential across racing approvals and denies a copied code', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const owner = await store!.createAccount(
+      'owner@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const installationId = randomUUID();
+    const pending = await claims.create(installationId);
+    const binding = { householdId: owner.householdId, requesterId: owner.id };
+    expect(
+      await claims.request(pending.code, {
+        ...binding,
+        name: 'Desk',
+        sourceKey: 'browser:fixture',
+      }),
+    ).toBe(true);
+    const input = {
+      ...binding,
+      installationId,
+      id: pending.id,
+      proof: pending.proof,
+      ipAddress: '127.0.0.1',
+    };
+    expect(await claims.approve({ ...input, proof: pending.code })).toBeNull();
+    const winners = (
+      await Promise.all([claims.approve(input), claims.approve(input)])
+    ).filter(Boolean);
+    expect(winners).toHaveLength(1);
+    expect(await store!.listDevices(owner.householdId)).toHaveLength(1);
+    expect(await claims.end(input, 'cancel')).toBe(false);
+  });
+
   it('serializes competing households and requires the original tab to reject', async () => {
     const claims = new PostgresReverseClaims(store!.pool);
     const installationId = randomUUID();

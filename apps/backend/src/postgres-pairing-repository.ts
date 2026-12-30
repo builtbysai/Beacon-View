@@ -1,4 +1,4 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { CameraSourceInput } from './store-contract.js';
 import { PostgresAuditRepository } from './postgres-audit-repository.js';
 import {
@@ -172,96 +172,10 @@ export class PostgresPairingRepository {
         await client.query('COMMIT');
         return DEVICE_REGISTRATION_RATE_LIMITED;
       }
-      const device = await client.query<{
-        id: string;
-        publicDeviceId: string;
-        name: string;
-      }>(
-        `INSERT INTO cameras (household_id, installation_id, name, paired_by_user_id, platform, device_type)
-         VALUES ($1, $2, $3, $4, $5, $5)
-         RETURNING id, public_device_id AS "publicDeviceId", name`,
-        [
-          pairingCode.householdId,
-          input.installationId,
-          input.name,
-          pairingCode.createdByUserId,
-          input.browserSources ? 'browser' : 'android',
-        ],
-      );
-      const created = device.rows[0]!;
-      const defaultCamera = await client.query<{
-        id: string;
-        publicCameraId: string;
-      }>(
-        `INSERT INTO camera_sources
-           (device_id, display_name, source_key, facing)
-         VALUES ($1, $2, $3, $4)
-         RETURNING id, public_camera_id AS "publicCameraId"`,
-        [
-          created.id,
-          input.browserSources?.[0]?.name ?? created.name,
-          input.browserSources?.[0]?.sourceKey ?? 'legacy-default',
-          input.browserSources?.[0]?.facing ?? 'rear',
-        ],
-      );
-      for (const source of input.browserSources?.slice(1) ?? []) {
-        await client.query(
-          `INSERT INTO camera_sources
-             (device_id, display_name, source_key, facing)
-           VALUES ($1, $2, $3, $4)`,
-          [created.id, source.name, source.sourceKey, source.facing],
-        );
-      }
-      // A viewer who pairs their own camera gets full access to it
-      // immediately -- they set it up, so waiting on an admin to grant it
-      // back to them would make "pair your own camera" pointless. Owner and
-      // admin already see everything regardless of grants; guests can't
-      // reach this code path at all (pairing requires viewer or higher).
-      if (pairingCode.createdByUserId) {
-        await client.query(
-          `INSERT INTO camera_grants
-             (household_id, member_id, camera_source_id, can_listen, can_talk, can_flip, can_pause)
-           SELECT $1, m.id, $2, true, true, true, true
-           FROM household_members m
-           WHERE m.household_id = $1 AND m.user_id = $3
-             AND m.status = 'active' AND m.role = 'viewer'
-           ON CONFLICT (member_id, camera_source_id) DO NOTHING`,
-          [
-            pairingCode.householdId,
-            defaultCamera.rows[0]!.id,
-            pairingCode.createdByUserId,
-          ],
-        );
-        if (input.browserSources) {
-          await client.query(
-            `INSERT INTO camera_grants
-               (household_id, member_id, camera_source_id, can_listen, can_talk, can_flip, can_pause)
-             SELECT $1, m.id, cs.id, true, true, true, true
-             FROM household_members m
-             JOIN camera_sources cs ON cs.device_id = $2 AND cs.removed_at IS NULL
-             WHERE m.household_id = $1 AND m.user_id = $3
-               AND m.status = 'active' AND m.role = 'viewer'
-             ON CONFLICT (member_id, camera_source_id) DO NOTHING`,
-            [pairingCode.householdId, created.id, pairingCode.createdByUserId],
-          );
-        }
-      }
-      // Notifications default to on for a newly paired device -- without
-      // this row, listPreferences/scanNotificationPresence treat the device
-      // as opted out until the owner visits Settings, so a first-time owner
-      // who never opens Settings never gets motion/offline alerts at all.
-      await client.query(
-        `INSERT INTO notification_preferences
-           (user_id, device_id, motion_enabled, offline_enabled)
-         SELECT h.owner_id, $1, true, true
-         FROM households h WHERE h.id = $2
-         ON CONFLICT (user_id, device_id) DO NOTHING`,
-        [created.id, pairingCode.householdId],
-      );
-      await client.query(
-        `INSERT INTO device_credentials (camera_id, credential_hash)
-         VALUES ($1, $2)`,
-        [created.id, input.credentialHash],
+      const { created, defaultCamera } = await this.insertDevice(
+        client,
+        input,
+        pairingCode,
       );
       await client.query(
         `UPDATE pairing_codes SET consumed_at = $2, camera_id = $3 WHERE id = $1`,
@@ -305,5 +219,103 @@ export class PostgresPairingRepository {
     } finally {
       client.release();
     }
+  }
+  async insertDevice(
+    client: PoolClient,
+    input: Omit<PairingRedemptionInput, 'codeHash'>,
+    pairingCode: { householdId: string; createdByUserId: string | null },
+  ) {
+    const device = await client.query<{
+      id: string;
+      publicDeviceId: string;
+      name: string;
+    }>(
+      `INSERT INTO cameras (household_id, installation_id, name, paired_by_user_id, platform, device_type)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         RETURNING id, public_device_id AS "publicDeviceId", name`,
+      [
+        pairingCode.householdId,
+        input.installationId,
+        input.name,
+        pairingCode.createdByUserId,
+        input.browserSources ? 'browser' : 'android',
+      ],
+    );
+    const created = device.rows[0]!;
+    const defaultCamera = await client.query<{
+      id: string;
+      publicCameraId: string;
+    }>(
+      `INSERT INTO camera_sources
+           (device_id, display_name, source_key, facing)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, public_camera_id AS "publicCameraId"`,
+      [
+        created.id,
+        input.browserSources?.[0]?.name ?? created.name,
+        input.browserSources?.[0]?.sourceKey ?? 'legacy-default',
+        input.browserSources?.[0]?.facing ?? 'rear',
+      ],
+    );
+    for (const source of input.browserSources?.slice(1) ?? []) {
+      await client.query(
+        `INSERT INTO camera_sources
+             (device_id, display_name, source_key, facing)
+           VALUES ($1, $2, $3, $4)`,
+        [created.id, source.name, source.sourceKey, source.facing],
+      );
+    }
+    // A viewer who pairs their own camera gets full access to it
+    // immediately -- they set it up, so waiting on an admin to grant it
+    // back to them would make "pair your own camera" pointless. Owner and
+    // admin already see everything regardless of grants; guests can't
+    // reach this code path at all (pairing requires viewer or higher).
+    if (pairingCode.createdByUserId) {
+      await client.query(
+        `INSERT INTO camera_grants
+             (household_id, member_id, camera_source_id, can_listen, can_talk, can_flip, can_pause)
+           SELECT $1, m.id, $2, true, true, true, true
+           FROM household_members m
+           WHERE m.household_id = $1 AND m.user_id = $3
+             AND m.status = 'active' AND m.role = 'viewer'
+           ON CONFLICT (member_id, camera_source_id) DO NOTHING`,
+        [
+          pairingCode.householdId,
+          defaultCamera.rows[0]!.id,
+          pairingCode.createdByUserId,
+        ],
+      );
+      if (input.browserSources) {
+        await client.query(
+          `INSERT INTO camera_grants
+               (household_id, member_id, camera_source_id, can_listen, can_talk, can_flip, can_pause)
+             SELECT $1, m.id, cs.id, true, true, true, true
+             FROM household_members m
+             JOIN camera_sources cs ON cs.device_id = $2 AND cs.removed_at IS NULL
+             WHERE m.household_id = $1 AND m.user_id = $3
+               AND m.status = 'active' AND m.role = 'viewer'
+             ON CONFLICT (member_id, camera_source_id) DO NOTHING`,
+          [pairingCode.householdId, created.id, pairingCode.createdByUserId],
+        );
+      }
+    }
+    // Notifications default to on for a newly paired device -- without
+    // this row, listPreferences/scanNotificationPresence treat the device
+    // as opted out until the owner visits Settings, so a first-time owner
+    // who never opens Settings never gets motion/offline alerts at all.
+    await client.query(
+      `INSERT INTO notification_preferences
+           (user_id, device_id, motion_enabled, offline_enabled)
+         SELECT h.owner_id, $1, true, true
+         FROM households h WHERE h.id = $2
+         ON CONFLICT (user_id, device_id) DO NOTHING`,
+      [created.id, pairingCode.householdId],
+    );
+    await client.query(
+      `INSERT INTO device_credentials (camera_id, credential_hash)
+         VALUES ($1, $2)`,
+      [created.id, input.credentialHash],
+    );
+    return { created, defaultCamera };
   }
 }
