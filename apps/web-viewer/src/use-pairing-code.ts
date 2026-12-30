@@ -13,6 +13,7 @@ interface PairingCodeState {
   remaining: string;
   /** Creates a fresh one-time code (the old one stops mattering when it expires). */
   create: () => void;
+  cancel: () => Promise<void>;
 }
 
 /**
@@ -21,6 +22,7 @@ interface PairingCodeState {
  * hears about it over the household connection and leaves this page.
  */
 export function usePairingCode(enabled: boolean): PairingCodeState {
+  const [id, setId] = useState('');
   const [code, setCode] = useState('');
   const [expiresAt, setExpiresAt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -30,11 +32,15 @@ export function usePairingCode(enabled: boolean): PairingCodeState {
   const create = useCallback(() => {
     setBusy(true);
     setError('');
-    request<{ code: string; expiresAt?: string }>('/api/pairing-codes', {
-      body: '{}',
-      method: 'POST',
-    })
+    request<{ id: string; code: string; expiresAt?: string }>(
+      '/api/pairing-codes',
+      {
+        body: '{}',
+        method: 'POST',
+      },
+    )
       .then((result) => {
+        setId(result.id);
         setCode(result.code);
         setExpiresAt(
           result.expiresAt
@@ -65,8 +71,27 @@ export function usePairingCode(enabled: boolean): PairingCodeState {
     return () => window.clearInterval(timer);
   }, [code]);
 
+  async function cancel() {
+    if (!id || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await request('/api/pairing-codes/' + encodeURIComponent(id), {
+        method: 'DELETE',
+      });
+      setId('');
+      setCode('');
+      setExpiresAt(0);
+    } catch {
+      setError('Could not cancel. The code may still work until it expires.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const seconds = Math.max(0, Math.round((expiresAt - now) / 1_000));
   return {
+    cancel,
     busy,
     code,
     create,

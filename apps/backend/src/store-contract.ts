@@ -950,6 +950,7 @@ export interface MilestoneStore {
   revokePairingCode(
     householdId: string,
     pairingCodeId: string,
+    creatorId?: string,
   ): Promise<boolean>;
   redeemPairingCode(input: {
     codeHash: string;

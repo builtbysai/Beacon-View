@@ -47,12 +47,13 @@ export class PostgresPairingRepository {
   async revokeCode(
     householdId: string,
     pairingCodeId: string,
+    creatorId?: string,
   ): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE pairing_codes SET revoked_at = now()
        WHERE id = $1 AND household_id = $2 AND consumed_at IS NULL
-         AND revoked_at IS NULL`,
-      [pairingCodeId, householdId],
+         AND revoked_at IS NULL AND ($3::uuid IS NULL OR created_by_user_id=$3)`,
+      [pairingCodeId, householdId, creatorId ?? null],
     );
     return (result.rowCount ?? 0) > 0;
   }

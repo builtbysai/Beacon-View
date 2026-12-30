@@ -320,6 +320,44 @@ describe.skipIf(!app || !store)(
       );
     });
 
+    it('lets a viewer cancel only their own unused code', async () => {
+      const owner = await registerAndSignIn(
+        'cancel-owner@example.com',
+        '10.0.1.1',
+      );
+      const viewer = await inviteAndAccept(
+        owner,
+        'viewer',
+        'cancel-viewer@example.com',
+        '10.0.1.2',
+      );
+      const headers = (member: { cookie: string; csrf: string }) => ({
+        cookie: member.cookie,
+        'x-csrf-token': member.csrf,
+      });
+      async function issue(member: typeof viewer | typeof owner) {
+        const response = await app!.inject({
+          headers: headers(member),
+          method: 'POST',
+          url: '/api/pairing-codes',
+        });
+        expect(response.statusCode).toBe(201);
+        return response.json<{ id: string; code: string }>();
+      }
+      const own = await issue(viewer);
+      const foreign = await issue(owner);
+      const cancel = (id: string, member: typeof viewer | typeof owner) =>
+        app!.inject({
+          headers: headers(member),
+          method: 'DELETE',
+          url: '/api/pairing-codes/' + id,
+        });
+      expect((await cancel(foreign.id, viewer)).statusCode).toBe(404);
+      expect((await cancel(own.id, viewer)).statusCode).toBe(204);
+      expect((await cancel(own.id, viewer)).statusCode).toBe(404);
+      expect((await cancel(foreign.id, owner)).statusCode).toBe(204);
+    });
+
     it('lets a viewer pair a camera, see it immediately, and remove only it', async () => {
       const owner = await registerAndSignIn(
         'pair-owner@example.com',
