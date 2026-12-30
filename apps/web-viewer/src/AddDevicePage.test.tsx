@@ -53,6 +53,19 @@ describe('AddDevicePage', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it('keeps one tab stop per choice group and makes no code on arrow navigation', async () => {
+    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
+    const first = screen.getByRole('radio', { name: /Use this device/ });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    const mobile = screen.getByRole('radio', { name: /Phone or tablet/ });
+    expect(mobile).toHaveFocus();
+    expect(first.tabIndex).toBe(-1);
+    const android = await screen.findByRole('radio', { name: /Android phone/ });
+    fireEvent.keyDown(android, { key: 'End' });
+    expect(screen.getByRole('radio', { name: /iPhone or iPad/ })).toHaveFocus();
+    expect(request).not.toHaveBeenCalled();
+  });
   it('opens a scanned request on its own and restores device choices on close', async () => {
     history.replaceState({}, '', '/camera-mode#beacon-claim-v1=ABCDEF1234');
     try {
@@ -76,6 +89,9 @@ describe('AddDevicePage', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
 
     expect(request).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Android download QR code')).toBeNull();
+    fireEvent.click(screen.getByText('Get the Android app'));
+    expect(screen.queryByText('Show pairing code')).toBeNull();
     const download = await screen.findByRole('link', {
       name: /Download for Android/,
     });
@@ -84,6 +100,8 @@ describe('AddDevicePage', () => {
       '/downloads/Beacon-android-0.1.0-alpha10.apk',
     );
     expect(screen.getByLabelText('Android download QR code')).toBeTruthy();
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Back to pairing'));
     fireEvent.click(screen.getByText('Show pairing code'));
     expect(await screen.findByText('ABCD234567')).toBeVisible();
     expect(screen.queryByLabelText('Android download QR code')).toBeNull();
@@ -122,7 +140,7 @@ describe('AddDevicePage', () => {
     render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
     fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
     fireEvent.click(screen.getByText('Show pairing code'));
-    fireEvent.click(screen.getByRole('radio', { name: /This device/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Use this device/ }));
     await act(async () => {
       finish({ id: 'late-id', code: 'SYNTHETIC1' });
       await Promise.resolve();
@@ -139,6 +157,7 @@ describe('AddDevicePage', () => {
     vi.mocked(request).mockResolvedValue({ code: 'ZZZZ' });
     render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
     fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
+    fireEvent.click(screen.getByText('Get the Android app'));
     expect(
       await screen.findByText(
         'The Android app isn’t published on this server yet.',
@@ -184,7 +203,7 @@ describe('AddDevicePage', () => {
   it('starts the camera in this browser for "This device"', () => {
     const onUseBrowser = vi.fn();
     render(<AddDevicePage onBack={vi.fn()} onUseBrowser={onUseBrowser} />);
-    fireEvent.click(screen.getByRole('radio', { name: /This device/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Use this device/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Start the camera' }));
     expect(onUseBrowser).toHaveBeenCalled();
   });

@@ -47,7 +47,12 @@ it('leads with the download for this device and lists the other ways', async () 
   expect(
     screen.getByText(/Version 0\.4\.1 · installer · 111 MB/),
   ).toBeVisible();
-  expect(screen.getByText('Verify this download')).toBeVisible();
+  expect(screen.getAllByText('Verify this download')[0]).toBeVisible();
+  expect(screen.queryByRole('img', { name: /QR/ })).toBeNull();
+  expect(screen.queryByText('Show pairing code')).toBeNull();
+  const details = screen.getByText('Details for Android');
+  details.click();
+  expect(screen.getByText(/Android asks you to allow/)).toBeVisible();
   const android = screen.getByRole('link', { name: 'Download' });
   expect(android).toHaveAttribute(
     'href',

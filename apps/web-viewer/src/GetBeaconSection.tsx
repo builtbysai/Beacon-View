@@ -7,12 +7,8 @@ export function GetBeaconSection({ onOpenWeb }: { onOpenWeb: () => void }) {
     <section className="section get-beacon" id="download">
       <div className="wrap">
         <div className="section-head">
-          <p>Get Beacon</p>
-          <h2>On every device you have.</h2>
-          <p className="sub">
-            Use the same account everywhere. Computers and phones can watch your
-            cameras or become one.
-          </p>
+          <h2>Downloads</h2>
+          <p className="sub">Choose an app or open Beacon in your browser.</p>
         </div>
         <AppDownloads onOpenWeb={onOpenWeb} variant="landing" />
       </div>
