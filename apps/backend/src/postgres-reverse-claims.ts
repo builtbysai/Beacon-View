@@ -73,7 +73,7 @@ export class PostgresReverseClaims {
             household_id=NULL, requester_id=NULL,name=NULL,source_key=NULL
            WHERE id=$1 AND (expires_at<=clock_timestamp() OR (id=$2 AND proof_hash=$3))`,
           [
-            active.rows[0].id,
+            active.rows[0]!.id,
             previous?.id ?? null,
             previous ? proofHash(installationId, previous.proof) : null,
           ],

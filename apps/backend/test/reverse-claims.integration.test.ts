@@ -81,7 +81,7 @@ describe.skipIf(!store)('pending browser claims', () => {
       "SELECT count(*)::int AS n FROM audit_events WHERE event_type='device_paired' AND household_id=$1",
       [owner.householdId],
     );
-    expect(audit.rows[0].n).toBe(1);
+    expect(audit.rows[0]?.n).toBe(1);
     await store!.pool.query(
       "UPDATE reverse_claims SET created_at=created_at-interval '20 minutes',expires_at=expires_at-interval '20 minutes' WHERE id=$1",
       [input.id],
