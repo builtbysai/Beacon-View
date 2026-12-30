@@ -40,3 +40,22 @@ wrong origin, copied code without proof, lost reply, restart and replay.
 Assert zero capture before local action and denial after privacy or Stop.
 Repeat forward pairing, source switching, #164 ICE and #165 reload checks.
 Require independent review of the proof transport and retry protocol.
+
+## Repeatable local browser check
+
+Build the viewer from the revision under review. Use the existing backend
+test database guard with an isolated, migrated PostgreSQL database on
+`127.0.0.1` whose name ends in `_test`. This test **resets the fixture**.
+Reserve loopback ports 3000 and 5173. From the backend directory, with
+`TEST_DATABASE_URL` set to that fixture and `BEACON_CLAIM_BROWSER=1`, run
+`pnpm exec vitest run test/browser-claims.browser.test.ts`. The default
+uses local Playwright Chromium. Set `BEACON_TEST_ENGINE=firefox` for a
+compatible Firefox installation. An existing matching browser executable
+can be selected with `BEACON_TEST_EXECUTABLE`. No device permissions or
+provider account are required.
+
+The check exercises separate signed-out phone-size and signed-in desktop
+contexts, a camera reload, QR fragment handling, matching values, local
+approval and cookie isolation. It uses synthetic registration, intercepts
+capture requests and limits page requests to the local viewer. It does
+not qualify physical capture, actual QR scanning or external sign-in.
