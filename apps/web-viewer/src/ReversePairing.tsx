@@ -1,0 +1,338 @@
+import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { ApiError, request } from './api';
+
+type Pending = {
+  id: string;
+  code: string;
+  proof: string;
+  expiresAt: string;
+  installationId: string;
+};
+type Status = {
+  state: 'pending' | 'requested' | 'claimed';
+  household: string | null;
+  name: string | null;
+  match: string | null;
+  expiresAt: string;
+};
+function send<T>(body: object) {
+  return request<T>('/api/browser-devices/claims', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+function verification({ id, proof, installationId }: Pending) {
+  return { id, proof, installationId };
+}
+function useClaim(local: Pending | null, id: string | undefined) {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    setStatus(null);
+    setNotice('');
+    if (!id) return;
+    let closed = false;
+    let timer: number;
+    async function poll() {
+      try {
+        const next = await send<Status>(
+          local
+            ? { action: 'status', ...verification(local) }
+            : { action: 'account-status', id },
+        );
+        if (closed) return;
+        setStatus(next);
+        setNotice('');
+        if (next.state === 'claimed') return;
+      } catch (e) {
+        if (closed) return;
+        if (e instanceof ApiError && e.status === 404) {
+          setStatus(null);
+          setNotice('Pairing ended. Start again with a new code.');
+          return;
+        }
+        setNotice('Connection interrupted. Retrying...');
+      }
+      timer = window.setTimeout(poll, 3000);
+    }
+    void poll();
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+    };
+  }, [local, id]);
+  return { status, notice };
+}
+const key = 'beacon.pending.browser.v1';
+function saved(): Pending | null {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    return item && Date.parse(item.expiresAt) > Date.now() ? item : null;
+  } catch {
+    return null;
+  }
+}
+export function CameraClaim({
+  installationId,
+  onPaired,
+}: {
+  installationId: () => string;
+  onPaired: (name: string) => void;
+}) {
+  const [local, setLocal] = useState<Pending | null>(saved);
+  const [minutes, setMinutes] = useState(5);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { status, notice } = useClaim(local, local?.id);
+  async function act(action: 'create' | 'approve' | 'reject' | 'cancel') {
+    setBusy(true);
+    setError('');
+    try {
+      if (action === 'create') {
+        const installation = installationId();
+        sessionStorage.setItem(key + '-check', '1');
+        sessionStorage.removeItem(key + '-check');
+        const result = await send<Omit<Pending, 'installationId'>>({
+          action,
+          installationId: installation,
+          minutes,
+          previous: local ? { id: local.id, proof: local.proof } : undefined,
+        });
+        const next = { ...result, installationId: installation };
+        setLocal(next);
+        sessionStorage.setItem(key, JSON.stringify(next));
+        return;
+      }
+      if (!local) return;
+      await send({
+        ...verification(local),
+        action,
+        match: action === 'approve' ? status?.match : undefined,
+      });
+      setLocal(null);
+      sessionStorage.removeItem(key);
+      if (action === 'approve') onPaired(status?.name ?? 'Browser camera');
+    } catch {
+      setError(
+        'Could not finish pairing. Check browser storage and your connection, then try again.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  const link = new URL('/camera-mode', window.location.origin);
+  if (local) link.hash = 'beacon-claim-v1=' + local.code;
+  return (
+    <div className="local-hint">
+      {!local ? (
+        <>
+          <label>
+            Code lifetime{' '}
+            <select
+              value={minutes}
+              onChange={(e) => setMinutes(Number(e.target.value))}
+            >
+              {[5, 10, 15].map((m) => (
+                <option key={m} value={m}>
+                  {m} minutes
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={busy}
+            onClick={() => void act('create')}
+          >
+            Show pairing code
+          </button>
+        </>
+      ) : (
+        <>
+          {status?.state === 'requested' ? (
+            <>
+              <p>
+                Pair <strong>{status.name}</strong> with{' '}
+                <strong>{status.household}</strong>?
+              </p>
+              <p>
+                Check that the other screen shows{' '}
+                <strong>{status.match}</strong>. Only approve a request you
+                recognize.
+              </p>
+              <button
+                type="button"
+                className="btn primary"
+                disabled={busy || !!notice}
+                onClick={() => void act('approve')}
+              >
+                Approve pairing
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => void act('reject')}
+              >
+                Reject
+              </button>
+            </>
+          ) : status?.state === 'claimed' ? (
+            <button
+              type="button"
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void act('approve')}
+            >
+              Finish pairing
+            </button>
+          ) : (
+            !notice && (
+              <>
+                <p>
+                  Scan with your signed-in phone or enter this code under Add a
+                  device.
+                </p>
+                <QRCodeSVG
+                  value={link.href}
+                  size={156}
+                  level="M"
+                  marginSize={4}
+                  aria-label="Pair this browser"
+                />
+                <strong className="add-device-code-value">{local.code}</strong>
+                <p>
+                  Expires at {new Date(local.expiresAt).toLocaleTimeString()}.
+                  Camera and microphone stay off.
+                </p>
+              </>
+            )
+          )}
+          {notice && <p role="status">{notice}</p>}
+          {status?.state !== 'claimed' && (
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={busy}
+              onClick={() => void act('create')}
+            >
+              New code
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={busy}
+            onClick={() => {
+              if (notice.startsWith('Pairing ended')) {
+                sessionStorage.removeItem(key);
+                setLocal(null);
+              } else void act('cancel');
+            }}
+          >
+            Cancel
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export function AccountClaim() {
+  const [code, setCode] = useState(
+    () =>
+      /^#beacon-claim-v1=([A-Z0-9]{10})$/.exec(window.location.hash)?.[1] ?? '',
+  );
+  const [name, setName] = useState('');
+  const [id, setId] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { status, notice } = useClaim(null, id);
+  useEffect(() => {
+    if (window.location.hash.startsWith('#beacon-claim-v1='))
+      window.history.replaceState(
+        window.history.state,
+        '',
+        window.location.pathname,
+      );
+  }, []);
+  if (id)
+    return (
+      <div role="status">
+        {notice ||
+          (status?.state === 'claimed' ? (
+            'Paired. Start Camera Mode on the other device.'
+          ) : status?.match ? (
+            <p>
+              Check <strong>{status.match}</strong> on {status.name} before
+              approving there for {status.household}.
+            </p>
+          ) : (
+            'Waiting for the camera browser...'
+          ))}
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => {
+            setId(undefined);
+            setCode('');
+          }}
+        >
+          Done
+        </button>
+      </div>
+    );
+  return (
+    <details open={code ? true : undefined}>
+      <summary>Enter a code shown on another browser</summary>
+      <div className="local-field">
+        <label>
+          Camera code
+          <input
+            autoComplete="off"
+            maxLength={10}
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+          />
+        </label>
+        <label>
+          Camera name
+          <input
+            maxLength={100}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn primary"
+          disabled={busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            try {
+              const result = await send<{ id: string }>({
+                action: 'request',
+                name,
+                code,
+              });
+              setId(result.id);
+            } catch {
+              setError(
+                'Check the code and your household pairing permissions.',
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Request pairing
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </details>
+  );
+}

@@ -114,7 +114,7 @@ export class PostgresReverseClaims {
       match: string | null;
     }>(
       `SELECT r.state,h.name AS household,r.name,r.expires_at AS "expiresAt",
-              CASE WHEN r.state='requested' THEN upper(substr(r.id::text,1,8)) END AS match
+              CASE WHEN r.state IN ('requested','claimed') THEN upper(substr(r.id::text,1,8)) END AS match
        FROM reverse_claims r LEFT JOIN households h ON h.id=r.household_id
        WHERE ${scope} AND r.expires_at>clock_timestamp()
        AND (r.state='pending' OR (r.state IN ('requested','claimed') AND EXISTS (

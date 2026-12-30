@@ -1,3 +1,4 @@
+import { AccountClaim } from './ReversePairing';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -76,6 +77,7 @@ export function AddDevicePage({
         <p>Which device will be the camera? We’ll walk you through the rest.</p>
       </div>
 
+      <AccountClaim />
       <div
         aria-label="Which device will be the camera?"
         className="add-device-kinds"

@@ -233,6 +233,30 @@ describe.skipIf(!app || !store)(
         ),
       ).toBe(true);
       expect((await post(approve)).json()).toEqual(paired.json());
+      const restored = await app!.inject({
+        method: 'POST',
+        url: '/api/browser-devices/restore',
+        headers: {
+          origin: config!.WEB_ORIGIN,
+          cookie: paired.cookies.map((c) => c.name + '=' + c.value).join('; '),
+        },
+        payload: {
+          installationId,
+          name: 'Test camera',
+          sources: [
+            {
+              sourceKey: 'browser:synthetic',
+              name: 'Synthetic',
+              facing: 'external',
+            },
+          ],
+        },
+      });
+      expect(restored.statusCode).toBe(200);
+      expect(restored.json().cameras).toMatchObject([
+        { id: paired.json().cameraId, sourceKey: 'browser:synthetic' },
+      ]);
+      expect((await post(approve)).json()).toEqual(paired.json());
     });
 
     it('rejects a foreign browser ID and allows a fresh registration without transferring ownership', async () => {

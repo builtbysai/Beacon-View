@@ -1,3 +1,4 @@
+import { CameraClaim } from './ReversePairing';
 import { useEffect, useRef, useState } from 'react';
 import {
   prepareCameraHandoff,
@@ -715,7 +716,10 @@ export function BrowserCameraMode({
             ...(standalone && pairingCode.trim()
               ? { pairingCode: pairingCode.trim() }
               : {}),
-            sources: inputs.map((input) => ({
+            sources: [
+              selected,
+              ...inputs.filter((input) => input.deviceId !== selected.deviceId),
+            ].map((input) => ({
               facing: 'external',
               name: sourceNames[input.deviceId] || input.label,
               sourceKey: `browser:${input.deviceId}`,
@@ -1090,6 +1094,16 @@ export function BrowserCameraMode({
                 </p>
               )}
               <div className="local-field">
+                <CameraClaim
+                  installationId={installationId}
+                  onPaired={(name) => {
+                    setPairingCode('');
+                    setPower('standby');
+                    setMicrophone(false);
+                    setDeviceName(name);
+                    setError('');
+                  }}
+                />
                 <label htmlFor="activeDeviceName">Device name</label>
                 <input
                   id="activeDeviceName"
