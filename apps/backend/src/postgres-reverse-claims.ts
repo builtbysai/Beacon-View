@@ -37,7 +37,11 @@ export class PostgresReverseClaims {
     }
   }
 
-  async create(installationId: string, minutes: 5 | 10 | 15 = 5) {
+  async create(
+    installationId: string,
+    minutes: 5 | 10 | 15 = 5,
+    previous?: Pick<BrowserProof, 'id' | 'proof'>,
+  ) {
     const seconds = pendingClaim(0, minutes).expiresAt / 1000;
     const code = generatePairingCode();
     const proof = generateToken();
@@ -46,11 +50,24 @@ export class PostgresReverseClaims {
         'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
         [installationId],
       );
-      await client.query(
-        `UPDATE reverse_claims SET state='cancelled', household_id=NULL, requester_id=NULL,name=NULL,source_key=NULL
-        WHERE installation_id=$1 AND state IN ('pending','requested')`,
+      const active = await client.query(
+        `SELECT id FROM reverse_claims WHERE installation_id=$1
+         AND state IN ('pending','requested') FOR UPDATE`,
         [installationId],
       );
+      if (active.rowCount) {
+        const retired = await client.query(
+          `UPDATE reverse_claims SET state=CASE WHEN expires_at<=clock_timestamp() THEN 'expired' ELSE 'cancelled' END,
+            household_id=NULL, requester_id=NULL,name=NULL,source_key=NULL
+           WHERE id=$1 AND (expires_at<=clock_timestamp() OR (id=$2 AND proof_hash=$3))`,
+          [
+            active.rows[0].id,
+            previous?.id ?? null,
+            previous ? proofHash(installationId, previous.proof) : null,
+          ],
+        );
+        if (!retired.rowCount) throw new Error('Pairing already pending');
+      }
       const result = await client.query<{ id: string; expiresAt: Date }>(
         `
         INSERT INTO reverse_claims(installation_id,code_hash,proof_hash,created_at,expires_at)

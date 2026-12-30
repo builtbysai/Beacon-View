@@ -89,7 +89,13 @@ describe.skipIf(!store)('pending browser claims', () => {
     const claims = new PostgresReverseClaims(store!.pool);
     const installationId = randomUUID();
     const first = await claims.create(installationId);
-    const second = await claims.create(installationId, 15);
+    await expect(claims.create(installationId)).rejects.toThrow(
+      'Pairing already pending',
+    );
+    await expect(
+      claims.create(installationId, 15, { id: first.id, proof: randomUUID() }),
+    ).rejects.toThrow('Pairing already pending');
+    const second = await claims.create(installationId, 15, first);
     expect(await claims.end({ ...first, installationId }, 'cancel')).toBe(
       false,
     );
