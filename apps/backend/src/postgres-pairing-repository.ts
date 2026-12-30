@@ -1,3 +1,4 @@
+import { lockInstallation } from './installation-lock.js';
 import type { Pool, PoolClient } from 'pg';
 import type { CameraSourceInput } from './store-contract.js';
 import { PostgresAuditRepository } from './postgres-audit-repository.js';
@@ -63,6 +64,7 @@ export class PostgresPairingRepository {
     let pairingHouseholdId: string | undefined;
     try {
       await client.query('BEGIN');
+      await lockInstallation(client, input.installationId);
       const code = await client.query<{
         id: string;
         householdId: string;

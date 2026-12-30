@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { generateToken, hashSecret } from '../src/security.js';
 import { PostgresStore } from '../src/store.js';
 import { PostgresReverseClaims } from '../src/postgres-reverse-claims.js';
 import { resetTestDatabase, testDatabaseUrl } from './test-database.js';
@@ -9,6 +10,110 @@ const store = url ? new PostgresStore(url) : null;
 describe.skipIf(!store)('pending browser claims', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
+  it('serializes forward and reverse approval for one installation across households', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const owner = await store!.createAccount(
+      'owner@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const other = await store!.createAccount(
+      'other@example.com',
+      'fixture',
+      '127.0.0.2',
+    );
+    const installationId = randomUUID();
+    const pending = await claims.create(installationId);
+    const principal = { householdId: owner.householdId, requesterId: owner.id };
+    await claims.request(pending.code, {
+      ...principal,
+      name: 'Desk',
+      sourceKey: 'browser:default',
+    });
+    const proof = { installationId, id: pending.id, proof: pending.proof };
+    const status = await claims.status(proof);
+    const codeHash = hashSecret(generateToken());
+    await store!.createPairingCode(
+      other.householdId,
+      codeHash,
+      new Date(Date.now() + 300000),
+      undefined,
+      other.id,
+    );
+    const [forward, reverse] = await Promise.all([
+      store!.redeemPairingCode({
+        codeHash,
+        installationId: installationId.toUpperCase(),
+        credentialHash: hashSecret(generateToken()),
+        name: 'Forward',
+        now: new Date(),
+        ipAddress: '127.0.0.1',
+        browserSources: [
+          {
+            sourceKey: 'browser:synthetic',
+            facing: 'external',
+            name: 'Forward',
+          },
+        ],
+      }),
+      claims.confirm({
+        ...proof,
+        match: status!.match!,
+        ipAddress: '127.0.0.1',
+      }),
+    ]);
+    const devices = await Promise.all([
+      store!.listDevices(other.householdId),
+      store!.listDevices(owner.householdId),
+    ]);
+    expect(devices.flat()).toHaveLength(1);
+    expect(devices[1]).toHaveLength(reverse ? 1 : 0);
+    expect(typeof forward === 'object' && forward !== null).toBe(!reverse);
+  });
+
+  it.each(['rotation', 'revocation'])(
+    'refuses lost-response recovery after %s',
+    async (change) => {
+      const claims = new PostgresReverseClaims(store!.pool);
+      const owner = await store!.createAccount(
+        'owner@example.com',
+        'fixture',
+        '127.0.0.1',
+      );
+      const installationId = randomUUID();
+      const pending = await claims.create(installationId);
+      const principal = {
+        householdId: owner.householdId,
+        requesterId: owner.id,
+      };
+      await claims.request(pending.code, {
+        ...principal,
+        name: 'Desk',
+        sourceKey: 'browser:default',
+      });
+      const proof = { installationId, id: pending.id, proof: pending.proof };
+      const status = await claims.status(proof);
+      const input = { ...proof, match: status!.match!, ipAddress: '127.0.0.1' };
+      const grant = await claims.confirm(input);
+      expect(grant).toBeTruthy();
+      if (change === 'rotation') {
+        const rotated = await store!.rotateDeviceCredential({
+          currentHash: hashSecret(grant!.credential),
+          newHash: hashSecret(generateToken()),
+          maxAgeMs: 60000,
+          now: new Date(Date.now() + 120000),
+        });
+        expect(rotated?.publicDeviceId).toBe(grant!.deviceId);
+      } else {
+        expect(
+          await store!.revokeDevice(owner.householdId, grant!.deviceId),
+        ).toBeTruthy();
+      }
+      expect(await claims.confirm(input)).toBeNull();
+      expect(await store!.listDevices(owner.householdId)).toHaveLength(1);
+    },
+  );
+
   it('returns the same grant on a lost reply and denies a copied code', async () => {
     const claims = new PostgresReverseClaims(store!.pool);
     const owner = await store!.createAccount(

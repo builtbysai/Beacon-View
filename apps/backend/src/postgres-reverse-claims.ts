@@ -1,3 +1,4 @@
+import { lockInstallation } from './installation-lock.js';
 import { PostgresPairingRepository } from './postgres-pairing-repository.js';
 import { PostgresAuditRepository } from './postgres-audit-repository.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -46,10 +47,7 @@ export class PostgresReverseClaims {
     const code = generatePairingCode();
     const proof = generateToken();
     return this.transaction(async (client) => {
-      await client.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-        [installationId],
-      );
+      await lockInstallation(client, installationId);
       // Never remove the paired device. Its grant survives claim retention.
       await client.query(
         `DELETE FROM reverse_claims WHERE id IN (
@@ -199,6 +197,7 @@ export class PostgresReverseClaims {
     },
   ) {
     return this.transaction(async (client) => {
+      await lockInstallation(client, input.installationId);
       const row = (
         await client.query<{
           state: string;
@@ -269,6 +268,11 @@ export class PostgresReverseClaims {
         [input.householdId],
       );
       if (limit.rowCount) return null;
+      const existingDevice = await client.query(
+        'SELECT 1 FROM cameras WHERE installation_id=$1',
+        [input.installationId],
+      );
+      if (existingDevice.rowCount) return null;
       const { created, defaultCamera } = await registrations.insertDevice(
         client,
         {

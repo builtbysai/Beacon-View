@@ -1,3 +1,4 @@
+import { lockInstallation } from './installation-lock.js';
 import type { Pool } from 'pg';
 import type {
   AccessibleCameraRecord,
@@ -244,6 +245,7 @@ export class PostgresDeviceRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await lockInstallation(client, input.installationId);
       const device = await client.query<DeviceRecord>(
         `INSERT INTO cameras
            (household_id, installation_id, name, platform, device_type,
