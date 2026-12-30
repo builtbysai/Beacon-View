@@ -50,6 +50,18 @@ export class PostgresReverseClaims {
         'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
         [installationId],
       );
+      // Never remove the paired device. Its grant survives claim retention.
+      await client.query(
+        `DELETE FROM reverse_claims WHERE id IN (
+           SELECT id FROM reverse_claims WHERE expires_at<=clock_timestamp()
+           ORDER BY expires_at LIMIT 32 FOR UPDATE SKIP LOCKED
+         )`,
+      );
+      const registered = await client.query(
+        'SELECT 1 FROM cameras WHERE installation_id=$1',
+        [installationId],
+      );
+      if (registered.rowCount) throw new Error('Pairing already pending');
       const active = await client.query(
         `SELECT id FROM reverse_claims WHERE installation_id=$1
          AND state IN ('pending','requested') FOR UPDATE`,
@@ -158,8 +170,25 @@ export class PostgresReverseClaims {
           binding.name,
         ],
       );
-      return updated.rowCount === 1;
+      return updated.rowCount === 1 ? row.id : false;
     });
+  }
+
+  async confirm(input: BrowserProof & { ipAddress: string; match: string }) {
+    const binding = (
+      await this.pool.query<{ requesterId: string; householdId: string }>(
+        `SELECT requester_id AS "requesterId",household_id AS "householdId" FROM reverse_claims
+       WHERE id=$1 AND installation_id=$2 AND proof_hash=$3 AND expires_at>clock_timestamp()
+       AND state IN ('requested','claimed') AND upper(substr(id::text,1,8))=$4`,
+        [
+          input.id,
+          input.installationId,
+          proofHash(input.installationId, input.proof),
+          input.match,
+        ],
+      )
+    ).rows[0];
+    return binding ? this.approve({ ...input, ...binding }) : null;
   }
 
   async approve(

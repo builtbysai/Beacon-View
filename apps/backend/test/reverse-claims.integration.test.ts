@@ -25,7 +25,7 @@ describe.skipIf(!store)('pending browser claims', () => {
         name: 'Desk',
         sourceKey: 'browser:fixture',
       }),
-    ).toBe(true);
+    ).toBe(pending.id);
     const input = {
       ...binding,
       installationId,
@@ -89,6 +89,18 @@ describe.skipIf(!store)('pending browser claims', () => {
     expect(await claims.approve(input)).toBeNull();
     expect(await store!.listDevices(owner.householdId)).toHaveLength(1);
     expect(await claims.end(input, 'cancel')).toBe(false);
+    await claims.create(randomUUID());
+    expect(
+      (
+        await store!.pool.query('SELECT 1 FROM reverse_claims WHERE id=$1', [
+          input.id,
+        ])
+      ).rowCount,
+    ).toBe(0);
+    expect(await store!.listDevices(owner.householdId)).toHaveLength(1);
+    await expect(claims.create(installationId)).rejects.toThrow(
+      'Pairing already pending',
+    );
   });
 
   it('serializes competing households and requires the original tab to reject', async () => {
@@ -107,10 +119,9 @@ describe.skipIf(!store)('pending browser claims', () => {
         sourceKey: 'browser:fixture',
         name: 'Synthetic',
       });
-    expect((await Promise.all([request(0), request(1)])).sort()).toEqual([
-      false,
-      true,
-    ]);
+    expect(
+      (await Promise.all([request(0), request(1)])).map(Boolean).sort(),
+    ).toEqual([false, true]);
     const bound = { ...pending, installationId };
     expect(await claims.end({ ...bound, proof: pending.code }, 'reject')).toBe(
       false,

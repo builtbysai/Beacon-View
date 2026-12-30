@@ -173,6 +173,68 @@ describe.skipIf(!app || !store)(
       await app?.close();
     });
 
+    it('requires separate local confirmation and issues only a browser cookie', async () => {
+      const owner = await registerAndSignIn('reverse@example.com', '127.0.0.2');
+      const post = (
+        payload: Record<string, unknown>,
+        headers: Record<string, string> = {},
+      ) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/claims',
+          headers: { origin: config!.WEB_ORIGIN, ...headers },
+          payload,
+        });
+      const installationId = randomUUID();
+      const start = { action: 'create', installationId };
+      expect(
+        (await post(start, { origin: 'https://invalid.example' })).statusCode,
+      ).toBe(403);
+      const created = await post(start);
+      expect(created.statusCode).toBe(201);
+      const { id, code, proof } = created.json();
+      const local = { id, installationId, proof };
+      const request = { action: 'request', code, name: 'Test camera' };
+      expect((await post(request, { cookie: owner.cookie })).statusCode).toBe(
+        403,
+      );
+      const headers = { cookie: owner.cookie, 'x-csrf-token': owner.csrf };
+      const requested = await post(request, headers);
+      expect(requested.json()).toEqual({ id });
+      expect(requested.headers['set-cookie']).toBeUndefined();
+      const status = await post({ ...local, action: 'status' });
+      const account = await post({ action: 'account-status', id }, headers);
+      expect(status.json()).toEqual(account.json());
+      const approve = {
+        ...local,
+        action: 'approve',
+        match: status.json().match,
+      };
+      expect(
+        (
+          await post({
+            ...approve,
+            proof: randomBytes(32).toString('base64url'),
+          })
+        ).statusCode,
+      ).toBe(404);
+      const paired = await post(approve);
+      expect(paired.statusCode).toBe(200);
+      expect(Object.keys(paired.json()).sort()).toEqual([
+        'cameraId',
+        'deviceId',
+      ]);
+      expect(
+        paired.cookies.some(
+          (c) =>
+            c.name === 'beacon_browser_camera' &&
+            c.httpOnly &&
+            c.sameSite === 'Strict',
+        ),
+      ).toBe(true);
+      expect((await post(approve)).json()).toEqual(paired.json());
+    });
+
     it('rejects a foreign browser ID and allows a fresh registration without transferring ownership', async () => {
       const owner = await registerAndSignIn(
         'camera-one@example.com',
