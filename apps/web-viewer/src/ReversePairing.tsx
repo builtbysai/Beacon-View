@@ -1,3 +1,4 @@
+import { forgetScan, pendingScan } from './claim-intent';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, request } from './api';
@@ -298,7 +299,8 @@ export function CameraClaim({
 export function AccountClaim() {
   const [code, setCode] = useState(
     () =>
-      /^#beacon-claim-v1=([A-Z0-9]{10})$/.exec(window.location.hash)?.[1] ?? '',
+      /^#beacon-claim-v1=([A-Z0-9]{10})$/.exec(window.location.hash)?.[1] ??
+      pendingScan(),
   );
   const [name, setName] = useState('');
   const [id, setId] = useState<string>();
@@ -306,6 +308,7 @@ export function AccountClaim() {
   const [error, setError] = useState('');
   const { status, notice } = useClaim(null, id);
   useEffect(() => {
+    forgetScan();
     if (window.location.hash.startsWith('#beacon-claim-v1='))
       window.history.replaceState(
         window.history.state,
