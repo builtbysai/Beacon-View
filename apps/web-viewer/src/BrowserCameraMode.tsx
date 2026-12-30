@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  prepareCameraHandoff,
+  cameraReload,
+  leaveCamera,
+  hasCaptureConsent,
+  type CameraIntent,
+} from './camera-reload';
 import { markBusy } from './busy';
 
 import { ApiError, request } from './api';
@@ -188,21 +195,34 @@ export function BrowserCameraMode({
     const carriesCode = new URLSearchParams(window.location.search).has('code');
     return request && carriesCode && !desktopBridge() ? null : request;
   });
+  const [reload] = useState(() =>
+    autoStart ||
+    new URLSearchParams(window.location.search).has('code') ||
+    desktopBridge()
+      ? null
+      : cameraReload(standalone),
+  );
+  const [resumeNeeded, setResumeNeeded] = useState(false);
+  const intent = useRef<CameraIntent | null>(null);
+  const reloadPending = useRef(false);
+  const unattended = useRef(false);
   const autoStartPending = useRef(autoStart !== null);
   const [power, setPower] = useState<CameraPower>(
-    () => autoStart?.power ?? loadCameraPower(),
+    () => autoStart?.power ?? reload?.power ?? loadCameraPower(),
   );
   const powerRef = useRef(power);
   powerRef.current = power;
   const [microphone, setMicrophone] = useState(
-    () => autoStart?.microphone ?? loadMicrophoneEnabled(),
+    () => autoStart?.microphone ?? reload?.mic ?? loadMicrophoneEnabled(),
   );
   const microphoneRef = useRef(microphone);
   microphoneRef.current = microphone;
   const [streamOpen, setStreamOpen] = useState(false);
   const [talking, setTalking] = useState(false);
   const [microphones, setMicrophones] = useState<VideoInput[]>([]);
-  const [microphoneId, setMicrophoneId] = useState(loadMicrophoneDevice);
+  const [microphoneId, setMicrophoneId] = useState(
+    () => reload?.micId ?? loadMicrophoneDevice(),
+  );
   const microphoneIdRef = useRef(microphoneId);
   microphoneIdRef.current = microphoneId;
   const pendingStream = useRef<Promise<MediaStream> | null>(null);
@@ -283,6 +303,128 @@ export function BrowserCameraMode({
     );
   }, [registered, standalone, power, microphone]);
 
+  useEffect(() => {
+    // The desktop shell owns its existing persisted resume path.
+    if (desktopBridge()) return;
+    function hide() {
+      const active = intent.current;
+      try {
+        stop();
+      } finally {
+        leaveCamera(active ?? undefined);
+      }
+    }
+    window.addEventListener('pagehide', hide);
+    return () => {
+      window.removeEventListener('pagehide', hide);
+      intent.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    // Defer consumption until after the strict-mode effect rehearsal.
+    const generation = startGeneration.current;
+    void Promise.resolve().then(async () => {
+      if (generation !== startGeneration.current) return;
+      leaveCamera();
+      if (!reload) return;
+      if (document.hidden) {
+        setResumeNeeded(true);
+        return;
+      }
+      await resumeTab(reload, false);
+    });
+  }, []);
+
+  async function resumeTab(saved: CameraIntent, explicit: boolean) {
+    const generation = ++startGeneration.current;
+    const current = () => generation === startGeneration.current;
+    setError('');
+    setResumeNeeded(false);
+    try {
+      if (!explicit && !(await hasCaptureConsent(saved.mic))) throw new Error();
+      if (!current()) return;
+      const result = await request<BrowserRegistration>(
+        standalone
+          ? '/api/browser-devices/restore'
+          : '/api/browser-devices/resume',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            cameraId: saved.cameraId,
+            ...(standalone ? { installationId: installationId() } : {}),
+          }),
+        },
+      );
+      if (!current()) return;
+      if (
+        result.device?.id !== saved.deviceId ||
+        !result.cameras.some(
+          (camera) =>
+            camera.id === saved.cameraId &&
+            camera.sourceKey === 'browser:' + saved.source,
+        )
+      )
+        throw new Error();
+      if (explicit && !(await hasCaptureConsent(saved.mic))) {
+        if (saved.power === 'standby') throw new Error();
+        if (!current()) return;
+        // Only this user gesture may request a fresh permission.
+        const probe = await navigator.mediaDevices.getUserMedia({
+          video: { deviceId: { exact: saved.source } },
+          audio: saved.mic ? microphoneConstraints(saved.micId) : false,
+        });
+        probe.getTracks().forEach((track) => track.stop());
+      }
+      if (!current()) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (!current()) return;
+      const available = devices.filter(
+        (device) =>
+          device.kind === 'videoinput' &&
+          result.cameras.some(
+            (camera) => camera.sourceKey === 'browser:' + device.deviceId,
+          ),
+      );
+      if (
+        !available.some((device) => device.deviceId === saved.source) ||
+        (saved.mic &&
+          saved.micId &&
+          !devices.some(
+            (device) =>
+              device.kind === 'audioinput' && device.deviceId === saved.micId,
+          ))
+      )
+        throw new Error();
+      if (!explicit && !(await hasCaptureConsent(saved.mic))) throw new Error();
+      if (!current()) return;
+      if (document.hidden) throw new Error();
+      setInputs(
+        available.map((device) => ({
+          deviceId: device.deviceId,
+          label: friendlyDeviceLabel(device.label) || 'Camera',
+        })),
+      );
+      setSelectedKey(saved.source);
+      unattended.current = !explicit || saved.power === 'standby';
+      reloadPending.current = true;
+      restored.current = result;
+    } catch {
+      if (current()) {
+        setResumeNeeded(true);
+        setError(
+          'Camera Mode paused. Check this camera’s registration, source and site permissions before resuming.',
+        );
+      }
+    }
+  }
+  const restored = useRef<BrowserRegistration | null>(null);
+  useEffect(() => {
+    if (!reloadPending.current || !reload || !restored.current) return;
+    reloadPending.current = false;
+    void registerAndStart(reload.source, restored.current);
+  }, [inputs]);
+
   // Auto-start: run both setup steps without clicks once cameras are found.
   useEffect(() => {
     if (!autoStartPending.current) return;
@@ -313,6 +455,7 @@ export function BrowserCameraMode({
 
   /** A camera another app is just letting go of reports "busy" for a moment; one short retry covers it. */
   async function openCameraWithRetry(deviceId: string): Promise<MediaStream> {
+    const generation = startGeneration.current;
     try {
       return await openCamera(deviceId);
     } catch (error) {
@@ -321,6 +464,7 @@ export function BrowserCameraMode({
         (error.name === 'NotReadableError' || error.name === 'AbortError');
       if (!transient) throw error;
       await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+      if (generation !== startGeneration.current) throw error;
       return openCamera(deviceId);
     }
   }
@@ -333,6 +477,14 @@ export function BrowserCameraMode({
       width: { ideal: 1280, max: 1920 },
     };
     const chosenMicrophone = microphoneIdRef.current;
+    const generation = startGeneration.current;
+    if (
+      unattended.current &&
+      (!(await hasCaptureConsent(microphoneRef.current)) ||
+        generation !== startGeneration.current ||
+        (document.hidden && !activeSourceKey.current))
+    )
+      throw new Error('Resume Camera Mode to allow access.');
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: microphoneRef.current
@@ -345,6 +497,7 @@ export function BrowserCameraMode({
       // rather than failing the whole camera.
       if (
         microphoneRef.current &&
+        !unattended.current &&
         chosenMicrophone &&
         error instanceof DOMException &&
         (error.name === 'OverconstrainedError' ||
@@ -484,6 +637,9 @@ export function BrowserCameraMode({
   }
 
   async function discover() {
+    startGeneration.current += 1;
+    reloadPending.current = false;
+    setResumeNeeded(false);
     setError('');
     if (!window.isSecureContext || !navigator.mediaDevices) {
       setError(
@@ -594,7 +750,10 @@ export function BrowserCameraMode({
       // a failed switch leaves the working camera running. Standby opens
       // nothing until a viewer arrives.
       const fresh = power === 'always' ? await openCamera(deviceId) : null;
-      if (generation !== startGeneration.current) {
+      if (
+        generation !== startGeneration.current ||
+        (unattended.current && document.hidden && !activeSourceKey.current)
+      ) {
         fresh?.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -610,6 +769,7 @@ export function BrowserCameraMode({
         camera.id,
         fresh ?? (() => acquireStream(deviceId)),
         (next, viewers, retries) => {
+          if (activeSourceKey.current !== deviceId) return;
           if (next === 'error') {
             stop();
             setError(
@@ -649,9 +809,22 @@ export function BrowserCameraMode({
         setTalking,
       );
       producerRef.current.start();
+      if (!desktopBridge() && result.device?.id && prepareCameraHandoff()) {
+        intent.current = {
+          deviceId: result.device.id,
+          cameraId: camera.id,
+          source: deviceId,
+          mic: microphone,
+          micId: microphoneId,
+          power,
+          standalone,
+        };
+      }
       if (wakeLockEnabled) await acquireWakeLock();
     } catch (caught) {
       if (generation !== startGeneration.current) return;
+      if (reload && unattended.current && !activeSourceKey.current)
+        setResumeNeeded(true);
       if (!streamRef.current) setState('offline');
       else if (activeSourceKey.current) setSelectedKey(activeSourceKey.current);
       if (
@@ -685,6 +858,10 @@ export function BrowserCameraMode({
   registerAndStartRef.current = registerAndStart;
 
   function stop() {
+    intent.current = null;
+    restored.current = null;
+    reloadPending.current = false;
+    leaveCamera();
     startGeneration.current += 1;
     pendingSource.current = null;
     producerRef.current?.stop();
@@ -1079,7 +1256,22 @@ export function BrowserCameraMode({
             <button className="btn secondary" onClick={onBack}>
               Cancel
             </button>
-            <button className="btn primary" onClick={() => void discover()}>
+            {resumeNeeded && reload && (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void resumeTab(reload, true)}
+              >
+                Resume camera
+              </button>
+            )}
+            <button
+              className="btn primary"
+              onClick={() => {
+                unattended.current = false;
+                void discover();
+              }}
+            >
               Allow camera access
             </button>
           </div>

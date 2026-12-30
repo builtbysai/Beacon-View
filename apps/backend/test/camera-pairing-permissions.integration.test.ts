@@ -198,6 +198,18 @@ describe.skipIf(!app || !store)(
       const id = randomUUID();
       const first = await register(owner, id);
       expect(first.statusCode).toBe(201);
+      const resume = (user: typeof owner) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/resume',
+          headers: { cookie: user.cookie, 'x-csrf-token': user.csrf },
+          payload: {
+            cameraId: first.json<{ cameras: { id: string }[] }>().cameras[0]!
+              .id,
+          },
+        });
+      expect((await resume(owner)).statusCode).toBe(200);
+      expect((await resume(other)).statusCode).toBe(401);
       const denied = await register(other, id);
       expect(denied.statusCode).toBe(409);
       expect(denied.json()).toEqual({
@@ -360,6 +372,24 @@ describe.skipIf(!app || !store)(
       expect(cookie).toContain('HttpOnly');
       expect(cookie).toContain('SameSite=Strict');
       const cookiePair = cookie!.split(';')[0]!;
+      const resume = (id = installationId) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/restore',
+          headers: { origin: config!.WEB_ORIGIN, cookie: cookiePair },
+          payload: { installationId: id, cameraId: body.cameras[0]!.id },
+        });
+      expect((await resume()).statusCode).toBe(200);
+      expect((await resume(randomUUID())).statusCode).toBe(401);
+      for (const enabled of [true, false]) {
+        // The remote privacy UI only toggles Android devices. Exercise the
+        // stored privacy gate directly on this disposable browser fixture.
+        await store!.pool.query(
+          'UPDATE cameras SET privacy_mode=$1 WHERE public_device_id=$2',
+          [enabled, body.device.id],
+        );
+        expect((await resume()).statusCode).toBe(enabled ? 401 : 200);
+      }
       const restored = await app!.inject({
         method: 'POST',
         url: '/api/browser-devices/restore',
@@ -419,6 +449,7 @@ describe.skipIf(!app || !store)(
         headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
       });
       expect(deleted.statusCode).toBe(204);
+      expect((await resume()).statusCode).toBe(401);
       const revoked = await app!.inject({
         method: 'POST',
         url: '/api/browser-devices/restore',
