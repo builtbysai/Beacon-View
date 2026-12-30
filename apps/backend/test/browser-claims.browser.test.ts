@@ -84,7 +84,7 @@ it.skipIf(process.env.BEACON_CLAIM_BROWSER !== '1')(
               : r.abort(),
           );
           await page.addInitScript(`Object.defineProperty(navigator.mediaDevices,'getUserMedia',{
-            value:()=>{sessionStorage.setItem('attempted-capture','yes'); throw Error('Unexpected capture')}
+            configurable:true,value:()=>{sessionStorage.setItem('attempted-capture','yes'); throw Error('Unexpected capture')}
           })`);
         }
         const registered = await owner.request.post(
@@ -111,6 +111,50 @@ it.skipIf(process.env.BEACON_CLAIM_BROWSER !== '1')(
             'document.documentElement.scrollWidth <= window.innerWidth',
           ),
         ).toBe(true);
+        // Feed the rendered QR through the actual scanner, with no hardware.
+        const png = (
+          await camera.getByLabel('Pair this browser').screenshot()
+        ).toString('base64');
+        await owner.goto('about:blank');
+        await owner.goto(origin + '/camera-mode');
+        await owner
+          .getByText('Scan or enter a camera code', { exact: true })
+          .click();
+        await owner.evaluate(
+          `(async png=>{
+          const canvas=document.createElement('canvas');
+          canvas.width=canvas.height=486;
+          const image=new Image();
+          image.src='data:image/png;base64,'+png;
+          await image.decode();
+          const context=canvas.getContext('2d');
+          context.imageSmoothingEnabled=false;
+          context.fillStyle='white';context.fillRect(0,0,486,486);context.drawImage(image,9,9,468,468);
+          Object.defineProperty(navigator.mediaDevices,'getUserMedia',{
+            value:async()=>{
+              const stream=canvas.captureStream(5);
+              window.fixtureTrack=stream.getVideoTracks()[0];
+              window.fixtureTimer=setInterval(()=>context.drawImage(image,9,9,468,468),120);
+              return stream;
+            }
+          });
+        })(${JSON.stringify(png)})`,
+        );
+        await owner.getByText('Scan QR code', { exact: true }).click();
+        await owner.waitForFunction(
+          "window.fixtureTrack?.readyState==='ended'",
+          undefined,
+          { timeout: 6000 },
+        );
+        await owner.evaluate('clearInterval(window.fixtureTimer)');
+        expect(
+          (await owner
+            .getByLabel('Camera code', { exact: true })
+            .inputValue()) === code,
+        ).toBe(true);
+        expect(
+          await camera.getByText('Approve pairing', { exact: true }).count(),
+        ).toBe(0);
         await owner
           .getByLabel('Camera name', { exact: true })
           .fill('Synthetic desk');
