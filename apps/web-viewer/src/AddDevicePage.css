@@ -302,3 +302,28 @@
 .computer-setup-embedded .computer-setup-eyebrow {
   display: none;
 }
+
+.add-device-enter-code {
+  margin-bottom: 16px;
+  color: var(--text-primary);
+}
+.add-device-enter-code summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 600;
+}
+.add-device-enter-code .local-field {
+  display: grid;
+  gap: 16px;
+  max-width: 420px;
+}
+.add-device-enter-code label {
+  display: grid;
+  gap: 6px;
+}
+.add-device-enter-code input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 16px;
+}

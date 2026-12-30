@@ -296,12 +296,15 @@ export function CameraClaim({
   );
 }
 
-export function AccountClaim() {
+export function AccountClaim({
+  onOpenChange,
+}: { onOpenChange?: (open: boolean) => void } = {}) {
   const [code, setCode] = useState(
     () =>
       /^#beacon-claim-v1=([A-Z0-9]{10})$/.exec(window.location.hash)?.[1] ??
       pendingScan(),
   );
+  const [open, setOpen] = useState(!!code);
   const [name, setName] = useState('');
   const [id, setId] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -334,6 +337,8 @@ export function AccountClaim() {
           type="button"
           className="btn secondary"
           onClick={() => {
+            setOpen(false);
+            onOpenChange?.(false);
             setId(undefined);
             setCode('');
           }}
@@ -343,8 +348,15 @@ export function AccountClaim() {
       </div>
     );
   return (
-    <details open={code ? true : undefined}>
-      <summary>Enter a code shown on another browser</summary>
+    <details
+      className="add-device-enter-code"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open);
+        onOpenChange?.(event.currentTarget.open);
+      }}
+      open={open}
+    >
+      <summary>Enter a camera code</summary>
       <div className="local-field">
         <label>
           Camera code

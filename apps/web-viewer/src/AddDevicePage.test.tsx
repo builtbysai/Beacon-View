@@ -53,6 +53,20 @@ describe('AddDevicePage', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it('opens a scanned request on its own and restores device choices on close', async () => {
+    history.replaceState({}, '', '/camera-mode#beacon-claim-v1=ABCDEF1234');
+    try {
+      render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
+      expect(screen.getByLabelText('Camera code')).toHaveValue('ABCDEF1234');
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Enter a camera code'));
+      expect(await screen.findByRole('radiogroup')).toBeVisible();
+    } finally {
+      history.replaceState({}, '', '/');
+    }
+  });
+
   it('walks through an Android phone: install the app, then show a single code on explicit request', async () => {
     vi.mocked(request).mockResolvedValue({
       code: 'ABCD234567',

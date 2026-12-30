@@ -1,3 +1,4 @@
+import { pendingScan } from './claim-intent';
 import { AccountClaim } from './ReversePairing';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
@@ -60,6 +61,11 @@ export function AddDevicePage({
   onBack: () => void;
   onUseBrowser: () => void;
 }) {
+  const [enteringCode, setEnteringCode] = useState(
+    () =>
+      !!pendingScan() ||
+      /^#beacon-claim-v1=[A-Z0-9]{10}$/.test(window.location.hash),
+  );
   const [kind, setKind] = useState<Kind | null>(null);
   const [manifest, setManifest] = useState<DownloadsManifest | null>(null);
   useEffect(() => {
@@ -74,47 +80,62 @@ export function AddDevicePage({
 
       <div className="add-device-intro">
         <h1>Add a device</h1>
-        <p>Which device will be the camera? We’ll walk you through the rest.</p>
+        <p>
+          {enteringCode
+            ? 'Enter the camera code and choose a name.'
+            : 'Which device will be the camera?'}
+        </p>
       </div>
 
-      <AccountClaim />
-      <div
-        aria-label="Which device will be the camera?"
-        className="add-device-kinds"
-        role="radiogroup"
-      >
-        {KINDS.map((option) => (
-          <button
-            aria-checked={kind === option.id}
-            className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}
-            key={option.id}
-            onClick={() => setKind(option.id)}
-            role="radio"
-            type="button"
+      <AccountClaim
+        onOpenChange={(open) => {
+          if (open) setKind(null);
+          setEnteringCode(open);
+        }}
+      />
+      {!enteringCode && (
+        <>
+          <div
+            aria-label="Which device will be the camera?"
+            className="add-device-kinds"
+            role="radiogroup"
           >
-            <span className="add-device-ico">
-              <Icon name={option.icon} />
-            </span>
-            <span className="add-device-kind-copy">
-              <b>{option.title}</b>
-              <span>{option.description}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+            {KINDS.map((option) => (
+              <button
+                aria-checked={kind === option.id}
+                className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}
+                key={option.id}
+                onClick={() => setKind(option.id)}
+                role="radio"
+                type="button"
+              >
+                <span className="add-device-ico">
+                  <Icon name={option.icon} />
+                </span>
+                <span className="add-device-kind-copy">
+                  <b>{option.title}</b>
+                  <span>{option.description}</span>
+                </span>
+              </button>
+            ))}
+          </div>
 
-      <div aria-live="polite" className="add-device-panel-region">
-        {kind === 'this' && (
-          <ThisDevicePanel manifest={manifest} onUseBrowser={onUseBrowser} />
-        )}
-        {kind === 'mobile' && <MobilePanel manifest={manifest} />}
-        {kind === 'computer' && (
-          <section className="add-device-panel" aria-label="Computer">
-            <ComputerSetupPanel embedded onClose={() => setKind(null)} />
-          </section>
-        )}
-      </div>
-
+          <div aria-live="polite" className="add-device-panel-region">
+            {kind === 'this' && (
+              <ThisDevicePanel
+                manifest={manifest}
+                onUseBrowser={onUseBrowser}
+              />
+            )}
+            {kind === 'mobile' && <MobilePanel manifest={manifest} />}
+            {kind === 'computer' && (
+              <section className="add-device-panel" aria-label="Computer">
+                <ComputerSetupPanel embedded onClose={() => setKind(null)} />
+              </section>
+            )}
+          </div>
+        </>
+      )}
       <p className="add-device-note">
         <Icon name="alert" /> Only connect or use devices you own or are
         authorized to access.
