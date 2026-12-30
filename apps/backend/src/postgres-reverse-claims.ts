@@ -62,7 +62,7 @@ export class PostgresReverseClaims {
         [installationId],
       );
       if (registered.rowCount) throw new Error('Pairing already pending');
-      const active = await client.query(
+      const active = await client.query<{ id: string }>(
         `SELECT id FROM reverse_claims WHERE installation_id=$1
          AND state IN ('pending','requested') FOR UPDATE`,
         [installationId],

@@ -17,6 +17,16 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
+- **Pair a signed-out browser.** Local candidate on `design/reverse-claim`
+  ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Two isolated Chromium
+  sessions paired through setup and Add a device against synthetic PostgreSQL.
+  The owner submitted the code, both sessions displayed the same match and
+  only the camera received the cookie. Pairing precedes media permission.
+  Require independent proof and retry review, concurrency and expiry checks,
+  forward pairing and reload regression checks, migration rehearsal, green CI
+  and verified rollback before release. Native and printed hardware enrollment
+  remain separate gates. Use existing infrastructure only.
+
 - **Switch and recover.** Draft #156 at 4817c9f passed applicable checks in run 52555669203. Synthetic Chromium completed six local switches in 99–217 ms.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and

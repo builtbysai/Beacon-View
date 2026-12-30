@@ -192,7 +192,11 @@ describe.skipIf(!app || !store)(
       ).toBe(403);
       const created = await post(start);
       expect(created.statusCode).toBe(201);
-      const { id, code, proof } = created.json();
+      const { id, code, proof } = created.json<{
+        id: string;
+        code: string;
+        proof: string;
+      }>();
       const local = { id, installationId, proof };
       const request = { action: 'request', code, name: 'Test camera' };
       expect((await post(request, { cookie: owner.cookie })).statusCode).toBe(
@@ -208,7 +212,7 @@ describe.skipIf(!app || !store)(
       const approve = {
         ...local,
         action: 'approve',
-        match: status.json().match,
+        match: status.json<{ match: string }>().match,
       };
       expect(
         (
@@ -253,8 +257,11 @@ describe.skipIf(!app || !store)(
         },
       });
       expect(restored.statusCode).toBe(200);
-      expect(restored.json().cameras).toMatchObject([
-        { id: paired.json().cameraId, sourceKey: 'browser:synthetic' },
+      expect(restored.json<{ cameras: unknown[] }>().cameras).toMatchObject([
+        {
+          id: paired.json<{ cameraId: string }>().cameraId,
+          sourceKey: 'browser:synthetic',
+        },
       ]);
       expect((await post(approve)).json()).toEqual(paired.json());
     });

@@ -77,7 +77,7 @@ describe.skipIf(!store)('pending browser claims', () => {
     expect(winners[0]?.deviceId === winners[1]?.deviceId).toBe(true);
     expect(winners[0]?.credential === winners[1]?.credential).toBe(true);
     expect(await claims.approve({ ...input, proof: pending.code })).toBeNull();
-    const audit = await store!.pool.query(
+    const audit = await store!.pool.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM audit_events WHERE event_type='device_paired' AND household_id=$1",
       [owner.householdId],
     );

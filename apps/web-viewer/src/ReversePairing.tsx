@@ -54,7 +54,7 @@ function useClaim(local: Pending | null, id: string | undefined) {
         }
         setNotice('Connection interrupted. Retrying...');
       }
-      timer = window.setTimeout(poll, 3000);
+      timer = window.setTimeout(() => void poll(), 3000);
     }
     void poll();
     return () => {
@@ -67,8 +67,32 @@ function useClaim(local: Pending | null, id: string | undefined) {
 const key = 'beacon.pending.browser.v1';
 function saved(): Pending | null {
   try {
-    const item = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-    return item && Date.parse(item.expiresAt) > Date.now() ? item : null;
+    const item: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      !('expiresAt' in item) ||
+      typeof item.expiresAt !== 'string' ||
+      !('id' in item) ||
+      typeof item.id !== 'string' ||
+      !('installationId' in item) ||
+      typeof item.installationId !== 'string' ||
+      !('proof' in item) ||
+      typeof item.proof !== 'string' ||
+      !('code' in item) ||
+      typeof item.code !== 'string' ||
+      !/^[A-Z0-9]{10}$/.test(item.code)
+    )
+      return null;
+    return Date.parse(item.expiresAt) > Date.now()
+      ? {
+          expiresAt: item.expiresAt,
+          id: item.id,
+          installationId: item.installationId,
+          code: item.code,
+          proof: item.proof,
+        }
+      : null;
   } catch {
     return null;
   }
@@ -310,24 +334,26 @@ export function AccountClaim() {
           type="button"
           className="btn primary"
           disabled={busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)}
-          onClick={async () => {
-            setBusy(true);
-            setError('');
-            try {
-              const result = await send<{ id: string }>({
-                action: 'request',
-                name,
-                code,
-              });
-              setId(result.id);
-            } catch {
-              setError(
-                'Check the code and your household pairing permissions.',
-              );
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onClick={() =>
+            void (async () => {
+              setBusy(true);
+              setError('');
+              try {
+                const result = await send<{ id: string }>({
+                  action: 'request',
+                  name,
+                  code,
+                });
+                setId(result.id);
+              } catch {
+                setError(
+                  'Check the code and your household pairing permissions.',
+                );
+              } finally {
+                setBusy(false);
+              }
+            })()
+          }
         >
           Request pairing
         </button>
