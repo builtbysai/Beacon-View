@@ -242,6 +242,92 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
     device.close();
   });
 
+  it('admits a code-paired browser without a login and gives each side independent TURN credentials', async () => {
+    const owner = await store!.createAccount(
+      'paired@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const code = 'ABCDEFGH23';
+    await store!.createPairingCode(
+      owner.householdId,
+      hashSecret(code),
+      new Date(Date.now() + 60_000),
+    );
+    const pair = await app!.inject({
+      method: 'POST',
+      url: '/api/browser-devices/pair',
+      headers: { origin: config!.WEB_ORIGIN },
+      payload: {
+        installationId: randomUUID(),
+        name: 'Synthetic camera',
+        pairingCode: code,
+        sources: [
+          {
+            sourceKey: 'browser:webcam',
+            name: 'Synthetic',
+            facing: 'external',
+          },
+        ],
+      },
+    });
+    expect(pair.statusCode).toBe(201);
+    const cameraId = pair.json<{ cameras: { id: string }[] }>().cameras[0]!.id;
+    const cookie = pair.cookies.find(
+      (c) => c.name === 'beacon_browser_camera',
+    )!;
+    const device = connect(`role=producer&cameraId=${cameraId}`, {
+      Cookie: cookie.name + '=' + cookie.value,
+      Origin: config!.WEB_ORIGIN,
+    });
+    try {
+      expect((await nextMessage(device, 'paired producer')).type).toBe(
+        'device-ready',
+      );
+      const token = randomUUID();
+      await store!.createSession({
+        absoluteExpiresAt: new Date(Date.now() + 60000),
+        csrfHash: hashSecret('csrf'),
+        idleExpiresAt: new Date(Date.now() + 60000),
+        tokenHash: hashSecret(token),
+        userId: owner.id,
+      });
+      const viewer = connect(`role=viewer&cameraId=${cameraId}`, {
+        Cookie: 'beacon_session=' + token,
+        Origin: config!.WEB_ORIGIN,
+      });
+      try {
+        const [ready, admitted] = await Promise.all([
+          nextMessage(viewer, 'owner'),
+          nextMessage(device, 'admission'),
+        ]);
+        expect(ready.type).toBe('ready');
+        expect(admitted.type).toBe('viewer-ready');
+        const users = [ready, admitted].map((message) => {
+          const server = (
+            message.iceServers as Array<{
+              username?: string;
+              credential?: string;
+              urls: string[];
+            }>
+          ).find((server) => server.username);
+          expect(Boolean(server?.credential)).toBe(true);
+          expect(server?.urls).toHaveLength(2);
+          return server!.username!;
+        });
+        expect(users[0] !== users[1]).toBe(true);
+        for (const user of users)
+          expect(
+            Number(user.split(':')[0]) * 1000 - Date.now(),
+          ).toBeGreaterThan(30000);
+      } finally {
+        viewer.close();
+      }
+    } finally {
+      device.close();
+    }
+  });
+
   it('accepts a native bearer viewer without a browser origin', async () => {
     const owner = await store!.createAccount(
       'native-viewer@example.com',
