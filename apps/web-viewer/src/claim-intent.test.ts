@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { captureClaimLink, pendingScan, forgetScan } from './claim-intent';
+import {
+  browserCodeFromScan,
+  captureClaimLink,
+  pendingScan,
+  forgetScan,
+} from './claim-intent';
 
 afterEach(() => {
   window.history.replaceState({}, '', '/');
@@ -38,4 +43,19 @@ it('drops malformed links and expired sign-in attempts', () => {
   captureClaimLink();
   expect(location.hash).toBe('');
   expect(pendingScan()).toBe('');
+});
+
+it('only accepts an exact browser QR on this origin and never follows it', () => {
+  const path = '/camera-mode#beacon-claim-v1=ABCDEF1234';
+  const original = location.href;
+  expect(browserCodeFromScan(location.origin + path)).toBe('ABCDEF1234');
+  for (const other of [
+    'https://example.invalid' + path,
+    location.origin + '/pair?code=ABCDEF1234',
+    location.origin + path + '&extra=1',
+    location.origin + '/camera-mode?code=123' + path.slice(12),
+    'ABCDEF1234',
+  ])
+    expect(browserCodeFromScan(other)).toBeNull();
+  expect(location.href).toBe(original);
 });

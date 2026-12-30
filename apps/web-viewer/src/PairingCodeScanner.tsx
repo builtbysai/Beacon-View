@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { pairingCodeFromScan } from './app-navigation';
 
 export function PairingCodeScanner({
+  parse = pairingCodeFromScan,
   onCode,
   onClose,
 }: {
+  parse?: (text: string) => string | null;
   onCode: (code: string) => void;
   onClose: () => void;
 }) {
@@ -27,7 +29,7 @@ export function PairingCodeScanner({
           videoRef.current,
           (result, _error, scanner) => {
             if (!result || disposed) return;
-            const code = pairingCodeFromScan(result.getText());
+            const code = parse(result.getText());
             if (!code) {
               setMessage(
                 'This is not a Beacon pairing code. Try another QR code.',
@@ -51,7 +53,7 @@ export function PairingCodeScanner({
       disposed = true;
       stop?.();
     };
-  }, [onCode]);
+  }, [onCode, parse]);
 
   return (
     <div className="pairing-scanner">

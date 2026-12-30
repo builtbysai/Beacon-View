@@ -1,4 +1,5 @@
-import { forgetScan, pendingScan } from './claim-intent';
+import { PairingCodeScanner } from './PairingCodeScanner';
+import { browserCodeFromScan, forgetScan, pendingScan } from './claim-intent';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, request } from './api';
@@ -305,6 +306,7 @@ export function AccountClaim({
       pendingScan(),
   );
   const [open, setOpen] = useState(!!code);
+  const [scanning, setScanning] = useState(false);
   const [name, setName] = useState('');
   const [id, setId] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -351,12 +353,33 @@ export function AccountClaim({
     <details
       className="add-device-enter-code"
       onToggle={(event) => {
+        if (!event.currentTarget.open) setScanning(false);
         setOpen(event.currentTarget.open);
         onOpenChange?.(event.currentTarget.open);
       }}
       open={open}
     >
-      <summary>Enter a camera code</summary>
+      <summary>Scan or enter a camera code</summary>
+      {scanning ? (
+        <PairingCodeScanner
+          parse={browserCodeFromScan}
+          onClose={() => setScanning(false)}
+          onCode={(value) => {
+            setCode(value);
+            setScanning(false);
+            setError('');
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          className="btn secondary"
+          disabled={busy}
+          onClick={() => setScanning(true)}
+        >
+          Scan QR code
+        </button>
+      )}
       <div className="local-field">
         <label>
           Camera code
@@ -378,7 +401,9 @@ export function AccountClaim({
         <button
           type="button"
           className="btn primary"
-          disabled={busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)}
+          disabled={
+            scanning || busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)
+          }
           onClick={() =>
             void (async () => {
               setBusy(true);

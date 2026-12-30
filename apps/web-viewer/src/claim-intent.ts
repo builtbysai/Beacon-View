@@ -3,6 +3,25 @@
 const key = 'beacon.scan.browser.v1';
 const prefix = '#beacon-claim-v1=';
 const pattern = /^[A-Z0-9]{10}$/;
+export function browserCodeFromScan(text: string): string | null {
+  try {
+    const url = new URL(text.trim());
+    if (
+      url.origin !== location.origin ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/camera-mode' ||
+      url.search ||
+      !url.hash.startsWith(prefix)
+    )
+      return null;
+    const code = url.hash.slice(prefix.length);
+    return pattern.test(code) ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 export function captureClaimLink() {
   const { pathname, hash, search } = window.location;
   if (pathname !== '/camera-mode' || !hash.startsWith(prefix)) return;
