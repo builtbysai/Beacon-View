@@ -1473,6 +1473,12 @@ describe('BrowserCameraMode standby (wake on view)', () => {
         expect(setCameraActivity).toHaveBeenLastCalledWith('standby');
       });
       expect(screen.getByText(/Runs in the background/)).toBeVisible();
+      // Desktop persists its own resume path across page unload. Only an
+      // explicit stop (below) should clear that persisted intent.
+      await act(() => window.dispatchEvent(new Event('pagehide')));
+      expect(setCameraResume).toHaveBeenLastCalledWith(
+        '/camera-mode?autostart=1&mic=1&power=standby',
+      );
 
       fireEvent.click(screen.getByRole('button', { name: 'Stop Camera Mode' }));
       await waitFor(() =>

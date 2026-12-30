@@ -304,6 +304,8 @@ export function BrowserCameraMode({
   }, [registered, standalone, power, microphone]);
 
   useEffect(() => {
+    // The desktop shell owns its existing persisted resume path.
+    if (desktopBridge()) return;
     function hide() {
       const active = intent.current;
       try {
