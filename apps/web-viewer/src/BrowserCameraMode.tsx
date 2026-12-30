@@ -1,4 +1,4 @@
-import { CameraClaim } from './ReversePairing';
+import { CameraClaim, savedBrowserClaim } from './ReversePairing';
 import { useEffect, useRef, useState } from 'react';
 import {
   prepareCameraHandoff,
@@ -188,7 +188,14 @@ export function BrowserCameraMode({
   wakeLockEnabledRef.current = wakeLockEnabled;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Read once: the URL is cleaned up after the first render.
+  const [pairingPending, setPairingPending] = useState(
+    () =>
+      standalone &&
+      !new URLSearchParams(window.location.search).get('code') &&
+      !!savedBrowserClaim(),
+  );
   const [autoStart] = useState(() => {
+    if (pairingPending) return null;
     const request = readAutoStartRequest(window.location.search);
     // A link carrying a pairing code would join someone else's household with
     // no one agreeing (V19). The desktop app asks first, before it opens this
@@ -197,6 +204,7 @@ export function BrowserCameraMode({
     return request && carriesCode && !desktopBridge() ? null : request;
   });
   const [reload] = useState(() =>
+    pairingPending ||
     autoStart ||
     new URLSearchParams(window.location.search).has('code') ||
     desktopBridge()
@@ -1245,6 +1253,7 @@ export function BrowserCameraMode({
       {standalone && !pairingCode && !pairedHere && (
         <CameraClaim
           installationId={installationId}
+          onPending={setPairingPending}
           onPaired={(name) => {
             setPairedHere(true);
             setPower('standby');
@@ -1257,7 +1266,7 @@ export function BrowserCameraMode({
       {pairedHere && (
         <p role="status">Paired. Choose a camera and start when ready.</p>
       )}
-      {inputs.length === 0 ? (
+      {pairingPending ? null : inputs.length === 0 ? (
         <div id="permission">
           <div className="local-permission">
             <div className="local-permission-icon">

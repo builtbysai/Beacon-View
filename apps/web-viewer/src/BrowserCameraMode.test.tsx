@@ -88,6 +88,16 @@ describe('BrowserCameraMode', () => {
       expect(
         screen.getByRole('button', { name: 'Show pairing code' }),
       ).toBeVisible();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise(() => {})),
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Show pairing code' }),
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Allow camera access' }),
+      ).toBeNull();
       expect(getUserMedia).not.toHaveBeenCalled();
     } finally {
       if (original) Object.defineProperty(navigator, 'mediaDevices', original);

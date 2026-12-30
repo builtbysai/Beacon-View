@@ -65,7 +65,7 @@ function useClaim(local: Pending | null, id: string | undefined) {
   return { status, notice };
 }
 const key = 'beacon.pending.browser.v1';
-function saved(): Pending | null {
+export function savedBrowserClaim(): Pending | null {
   try {
     const item: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
     if (
@@ -99,17 +99,20 @@ function saved(): Pending | null {
 }
 export function CameraClaim({
   installationId,
+  onPending,
   onPaired,
 }: {
   installationId: () => string;
+  onPending?: (pending: boolean) => void;
   onPaired: (name: string) => void;
 }) {
-  const [local, setLocal] = useState<Pending | null>(saved);
+  const [local, setLocal] = useState<Pending | null>(savedBrowserClaim);
   const [minutes, setMinutes] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { status, notice } = useClaim(local, local?.id);
   async function act(action: 'create' | 'approve' | 'reject' | 'cancel') {
+    if (action === 'create') onPending?.(true);
     setBusy(true);
     setError('');
     try {
@@ -135,9 +138,11 @@ export function CameraClaim({
         match: action === 'approve' ? status?.match : undefined,
       });
       setLocal(null);
+      onPending?.(false);
       sessionStorage.removeItem(key);
       if (action === 'approve') onPaired(status?.name ?? 'Browser camera');
     } catch {
+      if (!local) onPending?.(false);
       setError(
         'Could not finish pairing. Check browser storage and your connection, then try again.',
       );
@@ -253,6 +258,7 @@ export function CameraClaim({
               if (notice.startsWith('Pairing ended')) {
                 sessionStorage.removeItem(key);
                 setLocal(null);
+                onPending?.(false);
               } else void act('cancel');
             }}
           >
