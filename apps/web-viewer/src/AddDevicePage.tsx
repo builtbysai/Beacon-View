@@ -1,3 +1,5 @@
+import { pendingScan } from './claim-intent';
+import { AccountClaim } from './ReversePairing';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -59,6 +61,11 @@ export function AddDevicePage({
   onBack: () => void;
   onUseBrowser: () => void;
 }) {
+  const [enteringCode, setEnteringCode] = useState(
+    () =>
+      !!pendingScan() ||
+      /^#beacon-claim-v1=[A-Z0-9]{10}$/.test(window.location.hash),
+  );
   const [kind, setKind] = useState<Kind | null>(null);
   const [manifest, setManifest] = useState<DownloadsManifest | null>(null);
   useEffect(() => {
@@ -73,46 +80,62 @@ export function AddDevicePage({
 
       <div className="add-device-intro">
         <h1>Add a device</h1>
-        <p>Which device will be the camera? We’ll walk you through the rest.</p>
+        <p>
+          {enteringCode
+            ? 'Enter the camera code and choose a name.'
+            : 'Which device will be the camera?'}
+        </p>
       </div>
 
-      <div
-        aria-label="Which device will be the camera?"
-        className="add-device-kinds"
-        role="radiogroup"
-      >
-        {KINDS.map((option) => (
-          <button
-            aria-checked={kind === option.id}
-            className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}
-            key={option.id}
-            onClick={() => setKind(option.id)}
-            role="radio"
-            type="button"
+      <AccountClaim
+        onOpenChange={(open) => {
+          if (open) setKind(null);
+          setEnteringCode(open);
+        }}
+      />
+      {!enteringCode && (
+        <>
+          <div
+            aria-label="Which device will be the camera?"
+            className="add-device-kinds"
+            role="radiogroup"
           >
-            <span className="add-device-ico">
-              <Icon name={option.icon} />
-            </span>
-            <span className="add-device-kind-copy">
-              <b>{option.title}</b>
-              <span>{option.description}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+            {KINDS.map((option) => (
+              <button
+                aria-checked={kind === option.id}
+                className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}
+                key={option.id}
+                onClick={() => setKind(option.id)}
+                role="radio"
+                type="button"
+              >
+                <span className="add-device-ico">
+                  <Icon name={option.icon} />
+                </span>
+                <span className="add-device-kind-copy">
+                  <b>{option.title}</b>
+                  <span>{option.description}</span>
+                </span>
+              </button>
+            ))}
+          </div>
 
-      <div aria-live="polite" className="add-device-panel-region">
-        {kind === 'this' && (
-          <ThisDevicePanel manifest={manifest} onUseBrowser={onUseBrowser} />
-        )}
-        {kind === 'mobile' && <MobilePanel manifest={manifest} />}
-        {kind === 'computer' && (
-          <section className="add-device-panel" aria-label="Computer">
-            <ComputerSetupPanel embedded onClose={() => setKind(null)} />
-          </section>
-        )}
-      </div>
-
+          <div aria-live="polite" className="add-device-panel-region">
+            {kind === 'this' && (
+              <ThisDevicePanel
+                manifest={manifest}
+                onUseBrowser={onUseBrowser}
+              />
+            )}
+            {kind === 'mobile' && <MobilePanel manifest={manifest} />}
+            {kind === 'computer' && (
+              <section className="add-device-panel" aria-label="Computer">
+                <ComputerSetupPanel embedded onClose={() => setKind(null)} />
+              </section>
+            )}
+          </div>
+        </>
+      )}
       <p className="add-device-note">
         <Icon name="alert" /> Only connect or use devices you own or are
         authorized to access.
@@ -229,7 +252,7 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
   const [mobile, setMobile] = useState<MobileKind>(() =>
     detectPlatform() === 'ios' ? 'ios' : 'android',
   );
-  const pairing = usePairingCode(true);
+  const pairing = usePairingCode();
   const android = manifest?.files.find((file) => file.platform === 'android');
   const [copied, setCopied] = useState(false);
   const link =
@@ -237,55 +260,93 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
       ? pairing.code && pairingLink(pairing.code)
       : pairing.code && browserCameraSetupLink(pairing.code);
 
-  const code = pairing.error ? (
-    <p className="add-device-error" role="alert">
-      {pairing.error}{' '}
-      <button className="btn secondary" onClick={pairing.create} type="button">
-        Try again
-      </button>
-    </p>
-  ) : pairing.expired ? (
-    <p className="add-device-expired" role="status">
-      This code expired. Codes last 10 minutes for your security.{' '}
-      <button className="btn primary" onClick={pairing.create} type="button">
-        Get a new code
-      </button>
-    </p>
-  ) : pairing.code ? (
-    <div className="add-device-code">
-      <QRCodeSVG
-        aria-label="Beacon pairing QR code"
-        bgColor="#ffffff"
-        fgColor="#101820"
-        level="M"
-        marginSize={0}
-        size={148}
-        title="Scan with the camera device"
-        value={link}
-      />
-      <div>
-        <span className="add-device-code-label">One-time code</span>
-        <b className="add-device-code-value">{pairing.code}</b>
-        <span className="add-device-code-expiry">
-          Expires in {pairing.remaining}
-        </span>
+  const code =
+    pairing.code && !pairing.expired && pairing.error ? (
+      <div role="alert">
+        {pairing.error}
         <button
-          className="btn secondary"
-          onClick={() => {
-            void navigator.clipboard
-              ?.writeText(link)
-              .then(() => setCopied(true))
-              .catch(() => setCopied(false));
-          }}
           type="button"
+          className="btn secondary"
+          disabled={pairing.busy}
+          onClick={() => void pairing.cancel()}
         >
-          {copied ? 'Link copied' : 'Copy link'}
+          Retry cancellation
         </button>
       </div>
-    </div>
-  ) : (
-    <p className="add-device-wait">Preparing your code…</p>
-  );
+    ) : pairing.error && !pairing.expired ? (
+      <p className="add-device-error" role="alert">
+        {pairing.error}{' '}
+        <button
+          className="btn secondary"
+          onClick={pairing.create}
+          type="button"
+        >
+          Try again
+        </button>
+      </p>
+    ) : pairing.expired ? (
+      <p className="add-device-expired" role="status">
+        This code expired. Codes last 10 minutes for your security.{' '}
+        <button className="btn primary" onClick={pairing.create} type="button">
+          Get a new code
+        </button>
+      </p>
+    ) : pairing.code ? (
+      <div className="add-device-code">
+        <QRCodeSVG
+          aria-label="Beacon pairing QR code"
+          bgColor="#ffffff"
+          fgColor="#101820"
+          level="M"
+          marginSize={0}
+          size={148}
+          title="Scan with the camera device"
+          value={link}
+        />
+        <div>
+          <span className="add-device-code-label">One-time code</span>
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={pairing.busy}
+            onClick={() => {
+              setCopied(false);
+              void pairing.cancel();
+            }}
+          >
+            Cancel code
+          </button>
+          <b className="add-device-code-value">{pairing.code}</b>
+          <span className="add-device-code-expiry">
+            Expires in {pairing.remaining}
+          </span>
+          <button
+            className="btn secondary"
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(link)
+                .then(() => setCopied(true))
+                .catch(() => setCopied(false));
+            }}
+            type="button"
+          >
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <button
+        type="button"
+        className="btn primary"
+        disabled={pairing.busy}
+        onClick={() => {
+          setCopied(false);
+          pairing.create();
+        }}
+      >
+        {pairing.busy ? 'Preparing code…' : 'Show pairing code'}
+      </button>
+    );
 
   return (
     <section className="add-device-panel" aria-label="Phone or tablet">
@@ -301,6 +362,10 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
           ] as const
         ).map(([id, label]) => (
           <button
+            disabled={
+              pairing.busy ||
+              (!!pairing.code && !pairing.expired && mobile !== id)
+            }
             aria-checked={mobile === id}
             className={mobile === id ? 'is-selected' : ''}
             key={id}
@@ -319,8 +384,10 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
       {mobile === 'android' ? (
         <Steps>
           <li>
-            <h3>Install Beacon on the phone</h3>
-            {android ? (
+            {(!pairing.code || pairing.expired) && (
+              <h3>Install Beacon on the phone</h3>
+            )}
+            {pairing.code && !pairing.expired ? null : android ? (
               <div className="add-device-install">
                 <QRCodeSVG
                   aria-label="Android download QR code"

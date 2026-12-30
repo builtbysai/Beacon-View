@@ -519,6 +519,9 @@ describe('App', () => {
         { timeout: 8_000 },
       ),
     );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Show pairing code' }),
+    );
     expect(await screen.findByText('ABCD2345')).toBeVisible();
     vi.useFakeTimers();
     await act(async () => {

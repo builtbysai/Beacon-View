@@ -75,6 +75,36 @@ afterEach(() => {
 });
 
 describe('BrowserCameraMode', () => {
+  it('offers browser pairing before permission without requesting media', () => {
+    const getUserMedia = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    try {
+      window.history.replaceState(null, '', '/camera-mode/setup');
+      render(<BrowserCameraMode standalone onBack={() => undefined} />);
+      expect(
+        screen.getByRole('button', { name: 'Show pairing code' }),
+      ).toBeVisible();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise(() => {})),
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Show pairing code' }),
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Allow camera access' }),
+      ).toBeNull();
+      expect(getUserMedia).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
   it('pairs a signed-out browser with a one-time code and then restores it without a code', async () => {
     Object.defineProperty(window, 'isSecureContext', {
       configurable: true,

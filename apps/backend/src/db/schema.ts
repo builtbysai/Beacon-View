@@ -590,6 +590,52 @@ export const deviceCredentials = pgTable(
   ],
 );
 
+// ADR 0128: the household is selected after the browser displays the code.
+export const reverseClaims = pgTable(
+  'reverse_claims',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    installationId: uuid('installation_id').notNull(),
+    codeHash: text('code_hash').notNull().unique(),
+    proofHash: text('proof_hash').notNull().unique(),
+    state: text('state').notNull().default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    householdId: uuid('household_id').references(() => households.id, {
+      onDelete: 'cascade',
+    }),
+    requesterId: uuid('requester_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    sourceKey: text('source_key'),
+    name: text('name'),
+    deviceId: uuid('device_id').references(() => cameras.id, {
+      onDelete: 'cascade',
+    }),
+  },
+  (t) => [
+    uniqueIndex('reverse_claims_active_installation')
+      .on(t.installationId)
+      .where(sql`${t.state} IN ('pending','requested')`),
+    index('reverse_claims_expiry').on(t.expiresAt),
+    check(
+      'reverse_claims_window',
+      sql`${t.expiresAt}-${t.createdAt} IN (interval '5 minutes',interval '10 minutes',interval '15 minutes')`,
+    ),
+    check(
+      'reverse_claims_state',
+      sql`
+  (${t.state} IN ('pending','rejected','cancelled','expired') AND num_nonnulls(${t.householdId},${t.requesterId},${t.sourceKey},${t.name},${t.deviceId})=0)
+  OR (${t.state} IN ('requested','claimed') AND ${t.householdId} IS NOT NULL AND ${t.requesterId} IS NOT NULL
+    AND ${t.sourceKey} IS NOT NULL AND length(trim(${t.sourceKey})) BETWEEN 1 AND 200
+    AND ${t.name} IS NOT NULL AND length(trim(${t.name})) BETWEEN 1 AND 100
+    AND (${t.state}='claimed')=(${t.deviceId} IS NOT NULL))`,
+    ),
+  ],
+);
+
 export const pairingCodes = pgTable(
   'pairing_codes',
   {

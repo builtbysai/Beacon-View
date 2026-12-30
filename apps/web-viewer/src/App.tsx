@@ -1,3 +1,4 @@
+import { pendingScan } from './claim-intent';
 import './App.css';
 import { AddDevicePage } from './AddDevicePage';
 import { cameraReload } from './camera-reload';
@@ -171,7 +172,11 @@ function AppShell() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
-  const [page, setPage] = useState<Page>(pageFromPath);
+  const [page, setPage] = useState<Page>(() =>
+    ['/', '/camera-mode'].includes(window.location.pathname) && pendingScan()
+      ? 'camera mode'
+      : pageFromPath(),
+  );
   // Which Settings tab is showing, mirrored in the URL (?section=...) so
   // browser back/forward steps through them and a link into a specific
   // section (e.g. "Connect Drive" from the live view) always lands there.

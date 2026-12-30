@@ -1,3 +1,4 @@
+import { CameraClaim, savedBrowserClaim } from './ReversePairing';
 import { useEffect, useRef, useState } from 'react';
 import {
   prepareCameraHandoff,
@@ -187,7 +188,14 @@ export function BrowserCameraMode({
   wakeLockEnabledRef.current = wakeLockEnabled;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Read once: the URL is cleaned up after the first render.
+  const [pairingPending, setPairingPending] = useState(
+    () =>
+      standalone &&
+      !new URLSearchParams(window.location.search).get('code') &&
+      !!savedBrowserClaim(),
+  );
   const [autoStart] = useState(() => {
+    if (pairingPending) return null;
     const request = readAutoStartRequest(window.location.search);
     // A link carrying a pairing code would join someone else's household with
     // no one agreeing (V19). The desktop app asks first, before it opens this
@@ -196,6 +204,7 @@ export function BrowserCameraMode({
     return request && carriesCode && !desktopBridge() ? null : request;
   });
   const [reload] = useState(() =>
+    pairingPending ||
     autoStart ||
     new URLSearchParams(window.location.search).has('code') ||
     desktopBridge()
@@ -227,6 +236,7 @@ export function BrowserCameraMode({
   microphoneIdRef.current = microphoneId;
   const pendingStream = useRef<Promise<MediaStream> | null>(null);
   const releaseTimer = useRef<number | null>(null);
+  const [pairedHere, setPairedHere] = useState(false);
   const [pairingCode, setPairingCode] = useState(
     () =>
       new URLSearchParams(window.location.search).get('code')?.toUpperCase() ??
@@ -715,7 +725,10 @@ export function BrowserCameraMode({
             ...(standalone && pairingCode.trim()
               ? { pairingCode: pairingCode.trim() }
               : {}),
-            sources: inputs.map((input) => ({
+            sources: [
+              selected,
+              ...inputs.filter((input) => input.deviceId !== selected.deviceId),
+            ].map((input) => ({
               facing: 'external',
               name: sourceNames[input.deviceId] || input.label,
               sourceKey: `browser:${input.deviceId}`,
@@ -1237,7 +1250,23 @@ export function BrowserCameraMode({
           Register as a new camera
         </button>
       )}
-      {inputs.length === 0 ? (
+      {standalone && !pairingCode && !pairedHere && (
+        <CameraClaim
+          installationId={installationId}
+          onPending={setPairingPending}
+          onPaired={(name) => {
+            setPairedHere(true);
+            setPower('standby');
+            setMicrophone(false);
+            setDeviceName(name);
+            setError('');
+          }}
+        />
+      )}
+      {pairedHere && (
+        <p role="status">Paired. Choose a camera and start when ready.</p>
+      )}
+      {pairingPending ? null : inputs.length === 0 ? (
         <div id="permission">
           <div className="local-permission">
             <div className="local-permission-icon">

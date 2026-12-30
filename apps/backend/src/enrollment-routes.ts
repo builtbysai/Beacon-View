@@ -42,8 +42,7 @@ export function registerEnrollmentRoutes(
 ): void {
   const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
-  const { authenticateHouseholdAdminStateChange, authenticateStateChange } =
-    auth;
+  const { authenticateStateChange } = auth;
 
   // Pairing a camera is open to any active household member, not just an
   // admin -- a viewer who adds their own device should not need to ask an
@@ -93,7 +92,10 @@ export function registerEnrollmentRoutes(
   });
 
   app.delete('/api/pairing-codes/:pairingCodeId', async (request, reply) => {
-    const session = await authenticateHouseholdAdminStateChange(request, reply);
+    const session = await authenticateHouseholdMemberStateChange(
+      request,
+      reply,
+    );
     if (!session) return;
     const parsed = pairingCodeParameterSchema.safeParse(request.params);
     if (!parsed.success) {
@@ -102,6 +104,9 @@ export function registerEnrollmentRoutes(
     const revoked = await store.revokePairingCode(
       session.householdId,
       parsed.data.pairingCodeId,
+      session.role === 'owner' || session.role === 'admin'
+        ? undefined
+        : session.userId,
     );
     return revoked
       ? reply.code(204).send()
