@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -25,6 +26,7 @@ const claim = {
   expiresAt: new Date(Date.now() + 300000).toISOString(),
 };
 const requested = {
+  expiresAt: claim.expiresAt,
   state: 'requested',
   match: '1234ABCD',
   name: 'Desk',
@@ -66,4 +68,49 @@ it('scrubs the scanned code and waits for an explicit account request', async ()
   fireEvent.click(screen.getByText('Request pairing'));
   await screen.findByText(requested.match);
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('expires locally during a stalled poll and ignores the late request after reload', async () => {
+  vi.useFakeTimers();
+  try {
+    sessionStorage.setItem(
+      'beacon.pending.browser.v1',
+      JSON.stringify({
+        ...claim,
+        installationId: 'saved',
+        expiresAt: new Date(Date.now() + 1000).toISOString(),
+      }),
+    );
+    let resolvePoll!: (value: typeof requested) => void;
+    vi.mocked(request).mockReturnValueOnce(
+      new Promise<typeof requested>((resolve) => {
+        resolvePoll = resolve;
+      }),
+    );
+    const onPending = vi.fn();
+    render(
+      <CameraClaim
+        installationId={() => 'saved'}
+        onPending={onPending}
+        onPaired={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(claim.code)).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1001);
+    });
+    expect(screen.queryByText(claim.code)).toBeNull();
+    expect(screen.getByText(/Pairing ended/)).toBeVisible();
+    await act(async () => {
+      resolvePoll(requested);
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(screen.queryByText('Approve pairing')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(onPending).toHaveBeenCalledWith(false);
+    expect(sessionStorage.length).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -28,13 +28,35 @@ function verification({ id, proof, installationId }: Pending) {
 function useClaim(local: Pending | null, id: string | undefined) {
   const [status, setStatus] = useState<Status | null>(null);
   const [notice, setNotice] = useState('');
+  const [ended, setEnded] = useState(false);
   useEffect(() => {
+    setEnded(false);
     setStatus(null);
     setNotice('');
     if (!id) return;
     let closed = false;
     let timer: number;
+    let deadline: number;
+    function expire() {
+      closed = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(deadline);
+      setStatus(null);
+      setEnded(true);
+      setNotice('Pairing ended. Start again with a new code.');
+    }
+    function scheduleExpiry(value: string) {
+      window.clearTimeout(deadline);
+      const remaining = Date.parse(value) - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0) {
+        expire();
+        return;
+      }
+      deadline = window.setTimeout(expire, remaining);
+    }
+    if (local) scheduleExpiry(local.expiresAt);
     async function poll() {
+      if (closed) return;
       try {
         const next = await send<Status>(
           local
@@ -42,14 +64,15 @@ function useClaim(local: Pending | null, id: string | undefined) {
             : { action: 'account-status', id },
         );
         if (closed) return;
+        scheduleExpiry(next.expiresAt);
+        if (closed) return;
         setStatus(next);
         setNotice('');
         if (next.state === 'claimed') return;
       } catch (e) {
         if (closed) return;
         if (e instanceof ApiError && e.status === 404) {
-          setStatus(null);
-          setNotice('Pairing ended. Start again with a new code.');
+          expire();
           return;
         }
         setNotice('Connection interrupted. Retrying...');
@@ -60,9 +83,10 @@ function useClaim(local: Pending | null, id: string | undefined) {
     return () => {
       closed = true;
       window.clearTimeout(timer);
+      window.clearTimeout(deadline);
     };
   }, [local, id]);
-  return { status, notice };
+  return { status, notice, ended };
 }
 const key = 'beacon.pending.browser.v1';
 export function savedBrowserClaim(): Pending | null {
@@ -110,7 +134,7 @@ export function CameraClaim({
   const [minutes, setMinutes] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { status, notice } = useClaim(local, local?.id);
+  const { status, notice, ended } = useClaim(local, local?.id);
   async function act(action: 'create' | 'approve' | 'reject' | 'cancel') {
     if (action === 'create') onPending?.(true);
     setBusy(true);
@@ -255,14 +279,14 @@ export function CameraClaim({
             className="btn secondary"
             disabled={busy}
             onClick={() => {
-              if (notice.startsWith('Pairing ended')) {
+              if (ended || status?.state === 'claimed') {
                 sessionStorage.removeItem(key);
                 setLocal(null);
                 onPending?.(false);
               } else void act('cancel');
             }}
           >
-            Cancel
+            {status?.state === 'claimed' ? 'Dismiss' : 'Cancel'}
           </button>
         </>
       )}
