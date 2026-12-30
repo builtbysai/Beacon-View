@@ -2,7 +2,6 @@ import { pendingScan } from './claim-intent';
 import { AccountClaim } from './ReversePairing';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 
 import { androidApp } from './android-shell';
 import { request } from './api';
@@ -21,6 +20,39 @@ import { useAndroidApp } from './use-android-app';
 import { usePairingCode } from './use-pairing-code';
 import './AddDevicePage.css';
 
+function chooseRadio(event: React.KeyboardEvent<HTMLDivElement>) {
+  const radios = Array.from(
+    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+      'button[role="radio"]:not(:disabled)',
+    ),
+  );
+  const index = radios.indexOf(event.target as HTMLButtonElement);
+  if (index < 0 || !radios.length) return;
+  let next: number;
+  switch (event.key) {
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = radios.length - 1;
+      break;
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      next = (index + radios.length - 1) % radios.length;
+      break;
+    case 'ArrowDown':
+    case 'ArrowRight':
+      next = (index + 1) % radios.length;
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  const button = radios[next];
+  button?.focus();
+  button?.click();
+}
+
 type Kind = 'this' | 'mobile' | 'computer';
 
 const KINDS: Array<{
@@ -30,20 +62,20 @@ const KINDS: Array<{
   title: string;
 }> = [
   {
-    description: 'The one in your hands right now.',
+    description: 'Choose a camera on this device.',
     icon: 'browser',
     id: 'this',
-    title: 'This device',
+    title: 'Use this device',
   },
   {
-    description: 'A spare Android or iPhone, or an iPad.',
+    description: 'Show a code for another mobile device.',
     icon: 'phone',
     id: 'mobile',
     title: 'Phone or tablet',
   },
   {
-    description: 'A spare Windows, Mac or Linux computer.',
-    icon: 'download',
+    description: 'Set up a Windows, Mac or Linux camera.',
+    icon: 'browser',
     id: 'computer',
     title: 'Computer',
   },
@@ -99,10 +131,12 @@ export function AddDevicePage({
             aria-label="Which device will be the camera?"
             className="add-device-kinds"
             role="radiogroup"
+            onKeyDown={chooseRadio}
           >
             {KINDS.map((option) => (
               <button
                 aria-checked={kind === option.id}
+                tabIndex={(kind ?? KINDS[0]!.id) === option.id ? 0 : -1}
                 className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}
                 key={option.id}
                 onClick={() => setKind(option.id)}
@@ -142,10 +176,6 @@ export function AddDevicePage({
       </p>
     </div>
   );
-}
-
-function Steps({ children }: { children: ReactNode }) {
-  return <ol className="add-device-steps">{children}</ol>;
 }
 
 function ThisDevicePanel({
@@ -193,7 +223,7 @@ function ThisDevicePanel({
       <p>
         {inAndroidApp
           ? 'Beacon uses this phone’s camera, keeps it ready with the screen off, and shows a clear indicator whenever it is on.'
-          : 'Beacon uses the camera on this device while this page stays open, and shows a clear indicator whenever it is on.'}
+          : 'Keep this tab open. A visible indicator shows when the camera is on.'}
       </p>
       <div className="add-device-actions">
         <button
@@ -233,10 +263,7 @@ function ThisDevicePanel({
       {platform === 'android' && !inAndroidApp && android && (
         <div className="add-device-aside">
           <h3>Want it to keep running?</h3>
-          <p>
-            The Beacon app keeps the camera ready with the screen off and
-            reconnects by itself.
-          </p>
+          <p>Use the app for standby with the screen off.</p>
           <a className="btn secondary" download href={downloadUrl(android)}>
             <Icon name="download" /> Get Beacon for Android
           </a>
@@ -255,6 +282,7 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
   const pairing = usePairingCode();
   const android = manifest?.files.find((file) => file.platform === 'android');
   const [copied, setCopied] = useState(false);
+  const [installing, setInstalling] = useState(false);
   const link =
     mobile === 'android'
       ? pairing.code && pairingLink(pairing.code)
@@ -354,6 +382,7 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
         aria-label="Phone or tablet type"
         className="add-device-segments"
         role="radiogroup"
+        onKeyDown={chooseRadio}
       >
         {(
           [
@@ -367,9 +396,11 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
               (!!pairing.code && !pairing.expired && mobile !== id)
             }
             aria-checked={mobile === id}
+            tabIndex={mobile === id ? 0 : -1}
             className={mobile === id ? 'is-selected' : ''}
             key={id}
             onClick={() => {
+              setInstalling(false);
               setMobile(id);
               setCopied(false);
             }}
@@ -381,88 +412,74 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
         ))}
       </div>
 
-      {mobile === 'android' ? (
-        <Steps>
-          <li>
-            {(!pairing.code || pairing.expired) && (
-              <h3>Install Beacon on the phone</h3>
-            )}
-            {pairing.code && !pairing.expired ? null : android ? (
-              <div className="add-device-install">
-                <QRCodeSVG
-                  aria-label="Android download QR code"
-                  bgColor="#ffffff"
-                  fgColor="#101820"
-                  level="M"
-                  marginSize={0}
-                  size={96}
-                  value={new URL(
-                    downloadUrl(android),
-                    window.location.origin,
-                  ).toString()}
-                />
-                <div>
-                  <a
-                    className="btn secondary"
-                    download
-                    href={downloadUrl(android)}
-                  >
-                    <Icon name="download" /> Download for Android
-                  </a>
-                  <p>
-                    Scan this with the phone, or open this page on it. When
-                    Android asks, allow installs from your browser for this one
-                    file.
-                  </p>
-                </div>
+      {mobile === 'android' &&
+      installing &&
+      (!pairing.code || pairing.expired) ? (
+        <>
+          {android ? (
+            <div className="add-device-install">
+              <QRCodeSVG
+                aria-label="Android download QR code"
+                bgColor="#ffffff"
+                fgColor="#101820"
+                level="M"
+                marginSize={0}
+                size={96}
+                value={new URL(
+                  downloadUrl(android),
+                  window.location.origin,
+                ).toString()}
+              />
+              <div>
+                <a
+                  className="btn secondary"
+                  download
+                  href={downloadUrl(android)}
+                >
+                  <Icon name="download" /> Download for Android
+                </a>
+                <p>
+                  Scan with your phone. Allow installation only for this file.
+                </p>
               </div>
-            ) : (
-              <p>The Android app isn’t published on this server yet.</p>
-            )}
-          </li>
-          <li>
-            <h3>Pair it</h3>
-            <p>
-              Open Beacon, choose <b>Set up this device as a camera</b>, then
-              scan this code or type it.
-            </p>
-            {code}
-          </li>
-          <li>
-            <h3>Done</h3>
-            <p>
-              When the phone connects, this page takes you to Cameras. You can
-              name it there.
-            </p>
-          </li>
-        </Steps>
+            </div>
+          ) : (
+            <p>The Android app isn’t published on this server yet.</p>
+          )}
+          <button
+            className="btn secondary"
+            type="button"
+            onClick={() => setInstalling(false)}
+          >
+            Back to pairing
+          </button>
+        </>
       ) : (
-        <Steps>
-          <li>
-            <h3>Open Beacon on the iPhone or iPad</h3>
+        <>
+          {mobile === 'android' ? (
             <p>
-              Scan this code with its camera, or send yourself the link. It
-              opens Camera Mode in Safari and pairs the device to your
-              household.
+              In Beacon, choose <b>Set up this device as a camera</b>, then scan
+              or enter the code.
             </p>
-            {code}
-          </li>
-          <li>
-            <h3>Allow the camera</h3>
+          ) : (
             <p>
-              Tap Allow when Safari asks. To start it again later with one tap,
-              use Share, then Add to Home Screen.
+              Scan with the iPhone or iPad to open Camera Mode in Safari. For
+              live viewing, keep the device plugged in with Safari visible and
+              the screen on.
             </p>
-          </li>
-          <li>
-            <h3>Keep it awake</h3>
-            <p>
-              Apple pauses web apps in the background, so keep the device
-              plugged in with the screen on. For an always-on camera, an Android
-              phone or a computer works better.
-            </p>
-          </li>
-        </Steps>
+          )}
+          {code}
+          {mobile === 'android' && (!pairing.code || pairing.expired) && (
+            <button
+              className="btn secondary"
+              type="button"
+              disabled={pairing.busy}
+              onClick={() => setInstalling(true)}
+            >
+              Get the Android app
+            </button>
+          )}
+        </>
       )}
     </section>
   );

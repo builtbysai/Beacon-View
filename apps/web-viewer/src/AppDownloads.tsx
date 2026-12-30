@@ -51,13 +51,19 @@ function Details({ option }: { option: AppOption }) {
       <p className="app-downloads-meta">
         {option.version && `Version ${option.version} · `}
         {KIND_LABEL[file.kind] ?? file.kind} · {formatSize(file.bytes)}
-        {option.alternate && (
-          <>
-            {' '}
-            · <a href={downloadUrl(option.alternate)}>.deb package</a>
-          </>
-        )}
       </p>
+      {option.alternate && (
+        <details className="app-downloads-verify">
+          <summary>Other Linux packages</summary>
+          <a download href={downloadUrl(option.alternate)}>
+            Download .deb package
+          </a>
+          <p>
+            SHA-256 of <code>{option.alternate.file}</code>
+          </p>
+          <code className="app-downloads-hash">{option.alternate.sha256}</code>
+        </details>
+      )}
       <details className="app-downloads-verify">
         <summary>Verify this download</summary>
         <p>
@@ -138,13 +144,13 @@ export function AppDownloads({
         )}
         {variant === 'app' && pwa.available && (
           <button className="btn secondary" onClick={pwa.install} type="button">
-            Install Beacon as an app from this browser
+            Install from this browser
           </button>
         )}
       </article>
 
       <div className="app-downloads-others">
-        <h3>Other ways to get Beacon</h3>
+        <h3>Other devices</h3>
         <ul>
           {others.map((option) => (
             <li className="app-downloads-row" key={option.id}>
@@ -162,6 +168,13 @@ export function AppDownloads({
                           ? 'Checking…'
                           : (option.note ?? '')}
                 </span>
+                {option.file && (
+                  <details>
+                    <summary>Details for {option.title}</summary>
+                    {option.note && <p>{option.note}</p>}
+                    <Details option={option} />
+                  </details>
+                )}
                 {option.steps && (
                   <details>
                     <summary>How</summary>
