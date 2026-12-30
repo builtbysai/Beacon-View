@@ -1,5 +1,6 @@
 import './App.css';
 import { AddDevicePage } from './AddDevicePage';
+import { cameraReload } from './camera-reload';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, request, SESSION_ENDED_EVENT } from './api';
@@ -181,7 +182,9 @@ function AppShell() {
   const [pairingCode, setPairingCode] = useState('');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingState, setPairingState] = useState<PairingLifecycle>('pending');
-  const [browserCameraActive, setBrowserCameraActive] = useState(false);
+  const [browserCameraActive, setBrowserCameraActive] = useState(
+    () => cameraReload(false) !== null,
+  );
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(
     deviceSettingsIdFromPath,

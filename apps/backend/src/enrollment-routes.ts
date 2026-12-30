@@ -5,6 +5,7 @@ import type { HouseholdEventHub } from './household-events.js';
 import type { AppConfig } from './config.js';
 import {
   browserDeviceSchema,
+  cameraParameterSchema,
   deviceParameterSchema,
   pairingCodeParameterSchema,
   registerDeviceSchema,
@@ -334,11 +335,92 @@ export function registerEnrollmentRoutes(
     });
   });
 
+  // A reload must not re-register, change ownership, or sync a partial device list.
+  app.post('/api/browser-devices/resume', async (request, reply) => {
+    const session = await authenticateHouseholdMemberStateChange(
+      request,
+      reply,
+    );
+    if (!session) return;
+    if (session.role !== 'owner' && session.role !== 'admin')
+      return reply.code(403).send({ error: 'Camera management required' });
+    const parsed = cameraParameterSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'Invalid camera' });
+    return resumeSource(session.householdId, parsed.data.cameraId, reply);
+  });
+
+  async function resumeSource(
+    householdId: string,
+    cameraId: string,
+    reply: FastifyReply,
+    deviceId?: string,
+  ) {
+    const camera = await store.findOwnedCamera(householdId, cameraId);
+    if (!camera || (deviceId && camera.publicDeviceId !== deviceId))
+      return unauthorized(reply);
+    const device = (await store.listDevices(householdId)).find(
+      (item) => item.publicDeviceId === camera.publicDeviceId,
+    );
+    if (
+      !device ||
+      device.platform !== 'browser' ||
+      !device.enabled ||
+      device.revokedAt ||
+      device.privacyMode
+    )
+      return unauthorized(reply);
+    const cameras = (await store.listCameras(householdId)).filter(
+      (item) =>
+        item.publicDeviceId === device.publicDeviceId &&
+        item.enabled &&
+        !item.privacyMode &&
+        !item.credentialRevokedAt,
+    );
+    if (!cameras.some((item) => item.publicCameraId === cameraId))
+      return unauthorized(reply);
+    return {
+      device: { id: device.publicDeviceId, name: device.name },
+      cameras: cameras.map((item) => ({
+        id: item.publicCameraId,
+        name: item.name,
+        sourceKey: item.sourceKey,
+      })),
+    };
+  }
+
   app.post('/api/browser-devices/restore', async (request, reply) => {
     if (request.headers.origin !== config.WEB_ORIGIN)
       return reply.code(403).send({ error: 'Request origin required' });
     const credential = request.cookies[BROWSER_CAMERA_COOKIE];
     if (!credential) return unauthorized(reply);
+    if (
+      request.body &&
+      typeof request.body === 'object' &&
+      'cameraId' in request.body
+    ) {
+      const resume = cameraParameterSchema
+        .extend({ installationId: browserDeviceSchema.shape.installationId })
+        .strict()
+        .safeParse(request.body);
+      if (!resume.success)
+        return reply.code(400).send({ error: 'Invalid camera' });
+      const identity = await store.findDeviceByCredential(
+        hashSecret(credential),
+      );
+      if (
+        !identity ||
+        identity.platform !== 'browser' ||
+        identity.installationId !== resume.data.installationId
+      )
+        return unauthorized(reply);
+      return resumeSource(
+        identity.householdId,
+        resume.data.cameraId,
+        reply,
+        identity.publicDeviceId,
+      );
+    }
     const parsed = browserDeviceSchema.safeParse(request.body);
     if (!parsed.success)
       return reply.code(400).send({ error: 'Invalid browser camera details' });
