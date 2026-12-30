@@ -1,12 +1,16 @@
 # Beacon View active roadmap
 
 The owner alpha API and web viewer shipped from
-`b3714078e339d54c3db777017b7f3bf13f017b47` (#162, main CI 52643334175 passed
-on retry after a Drive test teardown error). The release marker, current symlink
-and running images matched. Readiness recovered from a startup 502 to HTTP 200.
-The public version and app shell referenced `assets/index-CzG6Ddjg.js`.
-Anonymous Activity returned 401. The previous #160 synthetic Chromium run
-verified A to B to A, privacy disconnect and resume.
+`f4ab5f23cfc5eb0072ac6a19538ad09cac87f965` (#166, main CI 52843728486).
+The marker, symlink, running API and web image IDs matched the qualified build.
+Readiness returned HTTP 200, the shell and uncached version referenced
+`assets/index-BZM4KKiZ.js`, signed-out account access returned 401 and a
+missing-origin claim returned 403. Migration verification passed after 0042.
+The prior backend ran on the upgraded disposable schema between candidate
+runs. Production rollback images remain pinned. No physical media was accessed.
+The previous #160 synthetic Chromium run verified A to B to A, privacy
+disconnect and resume.
+
 Physical device qualification (#21) still needs direct and forced relay video,
 Listen/Talk teardown, older phone latency and actual push delivery. Keep #152
 model-enabled Android builds gated by ADR 0127. Historical alpha19 Pixel/emulator
@@ -17,15 +21,13 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
-- **Pair a signed-out browser.** Local candidate on `design/reverse-claim`
-  ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Two isolated Chromium
-  sessions paired through setup and Add a device against synthetic PostgreSQL.
-  The owner submitted the code, both sessions displayed the same match and
-  only the camera received the cookie. Pairing precedes media permission.
-  Require independent proof and retry review, concurrency and expiry checks,
-  forward pairing and reload regression checks, migration rehearsal, green CI
-  and verified rollback before release. Native and printed hardware enrollment
-  remain separate gates. Use existing infrastructure only.
+- **Pair a signed-out browser.** Released in #166
+  ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Separate Chromium
+  sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.
+  A generated canvas exercised QR decoding and track teardown. Firefox tested
+  the link handoff. Real scanning, native acceptance and permanent hardware
+  proof remain open. Finish separating Add a device from Downloads and verify
+  mobile and desktop layouts before shipping the next setup changes.
 
 - **Switch and recover.** Draft #156 at 4817c9f passed applicable checks in run 52555669203. Synthetic Chromium completed six local switches in 99–217 ms.
   Require current-stream frame presentation on A → B → A, late callbacks,
