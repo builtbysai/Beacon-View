@@ -91,9 +91,33 @@ describe('AddDevicePage', () => {
     expect(await screen.findByText('Show pairing code')).toBeVisible();
     expect(request).toHaveBeenLastCalledWith(
       '/api/pairing-codes/synthetic-id',
-      { method: 'DELETE' },
+      { method: 'DELETE', keepalive: true },
     );
     expect(screen.queryByText('TESTCODE12')).toBeNull();
+  });
+
+  it('retires a late code even when the user has already switched to a different device', async () => {
+    let finish!: (value: { id: string; code: string }) => void;
+    vi.mocked(request)
+      .mockReturnValueOnce(
+        new Promise<{ id: string; code: string }>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(undefined);
+    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
+    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
+    fireEvent.click(screen.getByText('Show pairing code'));
+    fireEvent.click(screen.getByRole('radio', { name: /This device/ }));
+    await act(async () => {
+      finish({ id: 'late-id', code: 'SYNTHETIC1' });
+      await Promise.resolve();
+    });
+    expect(request).toHaveBeenLastCalledWith('/api/pairing-codes/late-id', {
+      method: 'DELETE',
+      keepalive: true,
+    });
+    expect(screen.queryByText('SYNTHETIC1')).toBeNull();
   });
 
   it('says so when the Android app is not published on this server', async () => {

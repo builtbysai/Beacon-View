@@ -231,7 +231,7 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
   const [mobile, setMobile] = useState<MobileKind>(() =>
     detectPlatform() === 'ios' ? 'ios' : 'android',
   );
-  const pairing = usePairingCode(false);
+  const pairing = usePairingCode();
   const android = manifest?.files.find((file) => file.platform === 'android');
   const [copied, setCopied] = useState(false);
   const link =
@@ -341,6 +341,10 @@ function MobilePanel({ manifest }: { manifest: DownloadsManifest | null }) {
           ] as const
         ).map(([id, label]) => (
           <button
+            disabled={
+              pairing.busy ||
+              (!!pairing.code && !pairing.expired && mobile !== id)
+            }
             aria-checked={mobile === id}
             className={mobile === id ? 'is-selected' : ''}
             key={id}
