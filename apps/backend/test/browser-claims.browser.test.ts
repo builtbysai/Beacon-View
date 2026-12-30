@@ -98,6 +98,57 @@ it.skipIf(process.env.BEACON_CLAIM_BROWSER !== '1')(
           },
         );
         expect(registered.status()).toBe(201);
+        for (const width of [320, 390, 1280]) {
+          const page = owner;
+          await page.setViewportSize({ width, height: 820 });
+          await page.route(origin + '/downloads/manifest.json', (r) =>
+            r.fulfill({
+              json: {
+                files: [
+                  {
+                    file: 'Beacon-android-0.1.0-alpha10.apk',
+                    platform: 'android',
+                    kind: 'apk',
+                    bytes: 5000000,
+                    sha256: 'a'.repeat(64),
+                    arch: 'universal',
+                  },
+                ],
+                version: '0.4.1',
+                publishedAt: '2026-10-12',
+              },
+            }),
+          );
+          await page.goto(origin + '/camera-mode');
+          await page.getByRole('radio', { name: /Phone or tablet/ }).click();
+          const fit = async (label: string) => {
+            const result = await page.evaluate<number[]>(
+              '[document.documentElement.scrollWidth,window.innerWidth]',
+            );
+            expect(result[0]!).toBeLessThanOrEqual(result[1]!);
+            expect(
+              await page
+                .locator('.add-device-page svg[aria-label*="QR"]')
+                .count(),
+            ).toBe(label === 'mobile' ? 0 : 1);
+            expect(
+              await page.evaluate(
+                "Array.from(document.querySelectorAll('.add-device-page button, .add-device-page a, .add-device-page svg')).filter(el=>el.getBoundingClientRect().width>0).every(el=>el.getBoundingClientRect().right <= innerWidth+1 && el.getBoundingClientRect().left>=-1)",
+              ),
+            ).toBe(true);
+          };
+          await fit('mobile');
+          await page.getByText('Get the Android app', { exact: true }).click();
+          await page.getByText('Back to pairing', { exact: true }).waitFor();
+          await fit('install');
+          await page.getByText('Back to pairing', { exact: true }).click();
+          await page.getByText('Show pairing code', { exact: true }).click();
+          await page.getByText('Cancel code', { exact: true }).waitFor();
+          await fit('code');
+          await page.getByText('Cancel code', { exact: true }).click();
+          await page.getByText('Show pairing code', { exact: true }).waitFor();
+        }
+        await owner.goto('about:blank');
         await camera.goto(origin + '/camera-mode/setup');
         await camera.getByText('Show pairing code', { exact: true }).click();
         const code = await camera.locator('.add-device-code-value').innerText();
