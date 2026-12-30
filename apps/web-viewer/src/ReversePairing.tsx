@@ -123,6 +123,13 @@ export function savedBrowserClaim(): Pending | null {
     return null;
   }
 }
+function clearPending() {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    /* Enrollment state is already settled on the server. */
+  }
+}
 export function CameraClaim({
   installationId,
   onPending,
@@ -154,7 +161,13 @@ export function CameraClaim({
         });
         const next = { ...result, installationId: installation };
         setLocal(next);
-        sessionStorage.setItem(key, JSON.stringify(next));
+        try {
+          sessionStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          setError(
+            'Keep this tab open. This browser cannot save pairing progress for a reload.',
+          );
+        }
         return;
       }
       if (!local) return;
@@ -165,7 +178,7 @@ export function CameraClaim({
       });
       setLocal(null);
       onPending?.(false);
-      sessionStorage.removeItem(key);
+      clearPending();
       if (action === 'approve') onPaired(status?.name ?? 'Browser camera');
     } catch {
       if (!local) onPending?.(false);
@@ -282,7 +295,7 @@ export function CameraClaim({
             disabled={busy}
             onClick={() => {
               if (ended || status?.state === 'claimed') {
-                sessionStorage.removeItem(key);
+                clearPending();
                 setLocal(null);
                 onPending?.(false);
               } else void act('cancel');
@@ -311,7 +324,7 @@ export function AccountClaim({
   const [id, setId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { status, notice } = useClaim(null, id);
+  const { status, notice, ended } = useClaim(null, id);
   useEffect(() => {
     forgetScan();
     if (window.location.hash.startsWith('#beacon-claim-v1='))
@@ -335,17 +348,36 @@ export function AccountClaim({
           ) : (
             'Waiting for the camera browser...'
           ))}
+        {error && <p role="alert">{error}</p>}
         <button
           type="button"
           className="btn secondary"
-          onClick={() => {
-            setOpen(false);
-            onOpenChange?.(false);
-            setId(undefined);
-            setCode('');
-          }}
+          disabled={busy}
+          onClick={() =>
+            void (async () => {
+              if (!ended && status?.state !== 'claimed') {
+                setBusy(true);
+                try {
+                  await send({ action: 'withdraw', id });
+                } catch {
+                  setError(
+                    'Could not confirm cancellation. Check the camera before leaving.',
+                  );
+                  return;
+                } finally {
+                  setBusy(false);
+                }
+              }
+              setError('');
+              setOpen(false);
+              onOpenChange?.(false);
+              setId(undefined);
+              setCode('');
+              setName('');
+            })()
+          }
         >
-          Done
+          {ended || status?.state === 'claimed' ? 'Done' : 'Cancel request'}
         </button>
       </div>
     );

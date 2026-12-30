@@ -314,6 +314,24 @@ export class PostgresReverseClaims {
     });
   }
 
+  // The requesting administrator can withdraw only their own outstanding request.
+  // The conditional update serializes against the camera's approval row lock.
+  async withdraw(
+    input: Pick<RequestBinding, 'requesterId' | 'householdId'> & { id: string },
+  ) {
+    const result = await this.pool.query(
+      `UPDATE reverse_claims SET state='cancelled', household_id=NULL, requester_id=NULL,
+        name=NULL, source_key=NULL
+       WHERE id=$1 AND household_id=$2 AND requester_id=$3 AND state='requested'
+       AND expires_at>clock_timestamp() AND EXISTS (
+         SELECT 1 FROM household_members WHERE household_id=$2 AND user_id=$3
+         AND status='active' AND role IN ('owner','admin')
+         AND (expires_at IS NULL OR expires_at>clock_timestamp()))`,
+      [input.id, input.householdId, input.requesterId],
+    );
+    return result.rowCount === 1;
+  }
+
   async end(input: BrowserProof, action: 'cancel' | 'reject') {
     return this.transaction(async (client) => {
       const row = (

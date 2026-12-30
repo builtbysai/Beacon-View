@@ -30,6 +30,7 @@ const command = z.discriminatedUnion('action', [
     })
     .strict(),
   z.object({ action: z.literal('account-status'), id }).strict(),
+  z.object({ action: z.literal('withdraw'), id }).strict(),
   verification
     .extend({ action: z.enum(['status', 'reject', 'cancel']), installationId })
     .strict(),
@@ -89,7 +90,11 @@ export function registerReverseRoutes(
         throw error;
       }
     }
-    if (data.action === 'request' || data.action === 'account-status') {
+    if (
+      data.action === 'request' ||
+      data.action === 'account-status' ||
+      data.action === 'withdraw'
+    ) {
       const session = await auth.authenticateHouseholdAdminStateChange(
         request,
         reply,
@@ -99,6 +104,11 @@ export function registerReverseRoutes(
         requesterId: session.userId,
         householdId: session.householdId,
       };
+      if (data.action === 'withdraw') {
+        if (!(await claims.withdraw({ ...principal, id: data.id })))
+          return deny();
+        return reply.code(204).send();
+      }
       if (data.action === 'account-status')
         return (await claims.status({ ...principal, id: data.id })) ?? deny();
       if (!limiter.take('claim-request:' + session.userId, 10, 900000))

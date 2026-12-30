@@ -1,6 +1,6 @@
 # ADR 0128: Browser-initiated pairing handoff
 
-Status: Proposed. Implementation and release pending.
+Status: Implemented on the pairing branch. Independent review and release pending.
 
 ## Decision
 
@@ -9,7 +9,8 @@ redemption, a signed-out camera has no household at creation. Use a separate
 pending record. Bind it to the installation and a hash of a random tab proof.
 Store a unique hash of the ten-character display code. Keep the private proof
 out of links, telemetry and logs. The versioned QR carries only the public code
-on the approved origin. Scrub the query before loading other resources.
+on the approved origin. Use a URL fragment and remove it before app startup.
+Only the short display code may cross a same-tab login redirect.
 
 ## Transaction boundaries
 
@@ -25,7 +26,11 @@ on the approved origin. Scrub the query before loading other resources.
   Commit approval, stable device and source registration, credential hash and
   claimed state together. Reuse existing enrollment transaction logic. Reject
   an installation owned elsewhere. A retry must return the same device and
-  recover a lost response only through proof-bound credential rotation.
+  recover a lost response only by reconstructing the same proof-bound grant.
+  Require an unexpired attempt and a live matching credential and source.
+  Rotation or revocation prevents recovery. The account can withdraw its own
+  outstanding request. Closing the tab alone leaves the local decision pending
+  until rejection or expiry.
 - Rejected, cancelled and expired attempts cannot be claimed. Pairing expiry
   never revokes a paired device. Restrict status by principal, bound polling
   and creation, and purge stale attempts. Start in standby with audio off.
@@ -59,3 +64,10 @@ contexts, a camera reload, QR fragment handling, matching values, local
 approval and cookie isolation. It uses synthetic registration, intercepts
 capture requests and limits page requests to the local viewer. It does
 not qualify physical capture, actual QR scanning or external sign-in.
+
+## Synthetic evidence
+
+Chromium decoded the generated QR from a canvas stream and stopped the track
+before confirmation. The earlier Firefox handoff exercised fragment delivery
+without the scanner. Neither run qualifies physical autofocus, printed labels
+or actual camera permissions. Physical scanning remains unverified.

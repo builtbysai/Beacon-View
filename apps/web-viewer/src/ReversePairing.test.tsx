@@ -114,3 +114,52 @@ it('expires locally during a stalled poll and ignores the late request after rel
     vi.useRealTimers();
   }
 });
+
+it('keeps capture blocked until a claim can be safely created with browser storage', async () => {
+  const pending = vi.fn();
+  const storage = vi
+    .spyOn(Storage.prototype, 'setItem')
+    .mockImplementation(() => {
+      throw new Error('storage disabled');
+    });
+  try {
+    render(
+      <CameraClaim
+        installationId={() => 'installation'}
+        onPending={pending}
+        onPaired={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('Show pairing code'));
+    await screen.findByRole('alert');
+    expect(request).not.toHaveBeenCalled();
+    expect(pending).toHaveBeenLastCalledWith(false);
+  } finally {
+    storage.mockRestore();
+  }
+});
+it('withdraws the account request before closing pending confirmation', async () => {
+  window.history.replaceState(
+    {},
+    '',
+    '/camera-mode#beacon-claim-v1=' + claim.code,
+  );
+  vi.mocked(request)
+    .mockResolvedValueOnce({ id: claim.id })
+    .mockResolvedValueOnce(requested)
+    .mockResolvedValueOnce(undefined);
+  render(<AccountClaim />);
+  fireEvent.change(screen.getByLabelText('Camera name'), {
+    target: { value: 'Desk' },
+  });
+  fireEvent.click(screen.getByText('Request pairing'));
+  await screen.findByText(requested.match);
+  fireEvent.click(screen.getByText('Cancel request'));
+  await screen.findByText('Scan or enter a camera code');
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/browser-devices/claims',
+    expect.objectContaining({
+      body: JSON.stringify({ action: 'withdraw', id: claim.id }),
+    }),
+  );
+});

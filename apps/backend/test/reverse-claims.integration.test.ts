@@ -10,6 +10,103 @@ const store = url ? new PostgresStore(url) : null;
 describe.skipIf(!store)('pending browser claims', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
+  it('only lets the requesting principal withdraw a request and invalidates its match', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const owner = await store!.createAccount(
+      'withdraw@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const installationId = randomUUID();
+    const local = await claims.create(installationId);
+    const principal = {
+      householdId: owner.householdId,
+      requesterId: owner.id,
+      id: local.id,
+    };
+    await claims.request(local.code, {
+      ...principal,
+      name: 'Synthetic',
+      sourceKey: 'browser:default',
+    });
+    const input = { id: local.id, installationId, proof: local.proof };
+    const status = await claims.status(input);
+    expect(
+      await claims.withdraw({ ...principal, requesterId: randomUUID() }),
+    ).toBe(false);
+    expect(
+      await claims.withdraw({ ...principal, householdId: randomUUID() }),
+    ).toBe(false);
+    expect(await claims.withdraw(principal)).toBe(true);
+    expect(await claims.withdraw(principal)).toBe(false);
+    expect(
+      await claims.confirm({
+        ...input,
+        match: status!.match!,
+        ipAddress: '127.0.0.1',
+      }),
+    ).toBeNull();
+    expect(await store!.listDevices(owner.householdId)).toHaveLength(0);
+  });
+
+  it('requires a new forward grant after removal and never restores a deleted enrollment', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const owner = await store!.createAccount(
+      'delete@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const installationId = randomUUID();
+    const pending = await claims.create(installationId);
+    await claims.request(pending.code, {
+      householdId: owner.householdId,
+      requesterId: owner.id,
+      name: 'Fixture',
+      sourceKey: 'browser:default',
+    });
+    const local = { installationId, id: pending.id, proof: pending.proof };
+    const status = await claims.status(local);
+    const approval = {
+      ...local,
+      match: status!.match!,
+      ipAddress: '127.0.0.1',
+    };
+    const grant = await claims.confirm(approval);
+    expect(grant).toBeTruthy();
+    expect(
+      await store!.deleteDevice(owner.householdId, grant!.deviceId),
+    ).toBeTruthy();
+    expect(await claims.confirm(approval)).toBeNull();
+    const codeHash = hashSecret(generateToken());
+    await store!.createPairingCode(
+      owner.householdId,
+      codeHash,
+      new Date(Date.now() + 300000),
+      undefined,
+      owner.id,
+    );
+    const forward = await store!.redeemPairingCode({
+      codeHash,
+      installationId,
+      credentialHash: hashSecret(generateToken()),
+      name: 'New device',
+      now: new Date(),
+      ipAddress: '127.0.0.1',
+      browserSources: [
+        {
+          sourceKey: 'browser:synthetic',
+          facing: 'external',
+          name: 'New device',
+        },
+      ],
+    });
+    expect(forward).toBeTruthy();
+    const devices = await store!.listDevices(owner.householdId);
+    expect(devices).toHaveLength(1);
+    expect(devices[0]?.publicDeviceId).not.toBe(grant!.deviceId);
+    expect(await claims.confirm(approval)).toBeNull();
+  });
+
   it.each(['cancel', 'replace', 'credential failure'] as const)(
     'keeps enrollment atomic during %s',
     async (action) => {
