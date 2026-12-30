@@ -1,6 +1,6 @@
 import { PostgresPairingRepository } from './postgres-pairing-repository.js';
 import { PostgresAuditRepository } from './postgres-audit-repository.js';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { generatePairingCode, generateToken, hashSecret } from './security.js';
 import { pendingClaim, transitionClaim } from './reverse-claim.js';
@@ -119,14 +119,15 @@ export class PostgresReverseClaims {
     return this.transaction(async (client) => {
       const row = (
         await client.query<{
+          state: string;
           proof: string;
           name: string;
           source: string;
           expiresAt: Date;
         }>(
           `
-        SELECT proof_hash AS proof,name,source_key AS source,expires_at AS "expiresAt" FROM reverse_claims
-        WHERE id=$1 AND installation_id=$2 AND state='requested' AND requester_id=$3 AND household_id=$4 FOR UPDATE`,
+        SELECT state,proof_hash AS proof,name,source_key AS source,expires_at AS "expiresAt" FROM reverse_claims
+        WHERE id=$1 AND installation_id=$2 AND state IN ('requested','claimed') AND requester_id=$3 AND household_id=$4 FOR UPDATE`,
           [
             input.id,
             input.installationId,
@@ -154,14 +155,38 @@ export class PostgresReverseClaims {
       await client.query('SELECT id FROM households WHERE id=$1 FOR UPDATE', [
         input.householdId,
       ]);
+      const audit = new PostgresAuditRepository(this.pool);
+      const registrations = new PostgresPairingRepository(this.pool, audit);
+      // Reconstruct only the same credential after a lost HTTP response.
+      // A high-entropy browser proof never enters the database in plaintext.
+      const credential = createHmac('sha256', input.proof)
+        .update(
+          'browser-enrollment:v1:' + input.id + ':' + input.installationId,
+        )
+        .digest('base64url');
+      if (row.state === 'claimed') {
+        const existing = await client.query<{
+          deviceId: string;
+          cameraId: string;
+        }>(
+          `SELECT d.public_device_id AS "deviceId", cs.public_camera_id AS "cameraId"
+           FROM reverse_claims r JOIN cameras d ON d.id=r.device_id
+           JOIN device_credentials dc ON dc.camera_id=d.id
+           JOIN camera_sources cs ON cs.device_id=d.id AND cs.source_key=r.source_key
+           WHERE r.id=$1 AND r.expires_at>clock_timestamp() AND d.household_id=r.household_id
+             AND d.installation_id=r.installation_id AND d.revoked_at IS NULL
+             AND dc.revoked_at IS NULL AND dc.credential_hash=$2 AND cs.removed_at IS NULL
+             AND cs.enabled AND d.enabled AND NOT d.privacy_mode FOR SHARE OF d,dc,cs`,
+          [input.id, hashSecret(credential)],
+        );
+        const device = existing.rows[0];
+        return device ? { ...device, credential } : null;
+      }
       const limit = await client.query(
         `SELECT 1 FROM cameras WHERE household_id=$1 AND created_at>clock_timestamp()-interval '1 hour' OFFSET 9 LIMIT 1`,
         [input.householdId],
       );
       if (limit.rowCount) return null;
-      const audit = new PostgresAuditRepository(this.pool);
-      const registrations = new PostgresPairingRepository(this.pool, audit);
-      const credential = generateToken();
       const { created, defaultCamera } = await registrations.insertDevice(
         client,
         {
@@ -186,6 +211,7 @@ export class PostgresReverseClaims {
         eventType: 'device_paired',
         householdId: input.householdId,
         userId: input.requesterId,
+        cameraId: created.id,
         ipAddress: input.ipAddress,
         success: true,
         metadata: {

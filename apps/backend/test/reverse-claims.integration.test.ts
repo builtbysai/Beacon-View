@@ -9,7 +9,7 @@ const store = url ? new PostgresStore(url) : null;
 describe.skipIf(!store)('pending browser claims', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
-  it('issues one scoped credential across racing approvals and denies a copied code', async () => {
+  it('returns the same grant on a lost reply and denies a copied code', async () => {
     const claims = new PostgresReverseClaims(store!.pool);
     const owner = await store!.createAccount(
       'owner@example.com',
@@ -37,7 +37,20 @@ describe.skipIf(!store)('pending browser claims', () => {
     const winners = (
       await Promise.all([claims.approve(input), claims.approve(input)])
     ).filter(Boolean);
-    expect(winners).toHaveLength(1);
+    expect(winners).toHaveLength(2);
+    expect(winners[0]?.deviceId === winners[1]?.deviceId).toBe(true);
+    expect(winners[0]?.credential === winners[1]?.credential).toBe(true);
+    expect(await claims.approve({ ...input, proof: pending.code })).toBeNull();
+    const audit = await store!.pool.query(
+      "SELECT count(*)::int AS n FROM audit_events WHERE event_type='device_paired' AND household_id=$1",
+      [owner.householdId],
+    );
+    expect(audit.rows[0].n).toBe(1);
+    await store!.pool.query(
+      "UPDATE reverse_claims SET created_at=created_at-interval '20 minutes',expires_at=expires_at-interval '20 minutes' WHERE id=$1",
+      [input.id],
+    );
+    expect(await claims.approve(input)).toBeNull();
     expect(await store!.listDevices(owner.householdId)).toHaveLength(1);
     expect(await claims.end(input, 'cancel')).toBe(false);
   });
