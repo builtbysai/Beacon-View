@@ -102,6 +102,33 @@ it('passes validated source and time filters to the activity store', async () =>
   });
 });
 
+it('validates Activity boundaries and preserves owner filters', async () => {
+  const before = {
+    time: '2026-09-22T10:00:00.000123Z',
+    id: '11111111-1111-4111-8111-111111111111',
+  };
+  const cursor = Buffer.from(JSON.stringify(before)).toString('base64url');
+  for (const query of [
+    'cursor=bad',
+    'cursor=' + cursor + '&offset=1',
+    'cursor=' + cursor + '&cursor=' + cursor,
+  ]) {
+    expect(
+      (await app.inject({ method: 'GET', url: '/api/activity?' + query }))
+        .statusCode,
+    ).toBe(400);
+  }
+  const result = await app.inject({
+    method: 'GET',
+    url: '/api/activity?eventType=device_updated&cursor=' + cursor,
+  });
+  expect(result.statusCode).toBe(200);
+  expect(listHouseholdActivity).toHaveBeenLastCalledWith('household-1', {
+    before,
+    eventTypes: ['device_updated'],
+  });
+});
+
 it('rejects malformed source and time filters', async () => {
   for (const query of ['cameraId=invalid', 'since=invalid']) {
     const response = await app.inject({

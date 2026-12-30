@@ -1,3 +1,4 @@
+import { motionHistoryCursor } from './motion-history.js';
 import type { Pool, PoolClient } from 'pg';
 import { HOUSEHOLD_ACTIVITY_EVENT_TYPES } from './store-contract.js';
 import type {
@@ -147,8 +148,11 @@ export class PostgresAuditRepository {
       ? options.eventTypes
       : HOUSEHOLD_ACTIVITY_EVENT_TYPES;
     const [rows, count] = await Promise.all([
-      this.pool.query<HouseholdActivityPage['events'][number]>(
+      this.pool.query<
+        HouseholdActivityPage['events'][number] & { cursorTimestamp: string }
+      >(
         `SELECT ae.id, u.email AS "actorEmail",
+                to_char(ae.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorTimestamp",
                 ae.household_id AS "householdId",
                 COALESCE(ae.metadata ->> 'deviceId', d.public_device_id::text) AS "publicDeviceId",
                 COALESCE(ae.metadata ->> 'cameraId', cs.public_camera_id::text) AS "cameraSourceId",
@@ -169,6 +173,7 @@ export class PostgresAuditRepository {
            AND ae.event_type = ANY($2::text[])
            AND ($3::text IS NULL OR ae.metadata ->> 'cameraId' = $3)
            AND ($4::timestamptz IS NULL OR ae.occurred_at >= $4)
+           AND ($7::timestamptz IS NULL OR (ae.occurred_at,ae.id) < ($7::timestamptz,$8::uuid))
          ORDER BY ae.occurred_at DESC, ae.id DESC
          LIMIT $5 OFFSET $6`,
         [
@@ -176,8 +181,10 @@ export class PostgresAuditRepository {
           requestedTypes,
           options.cameraSourceId ?? null,
           options.since ?? null,
-          limit,
+          limit + 1,
           offset,
+          options.before?.time ?? null,
+          options.before?.id ?? null,
         ],
       ),
       this.pool.query<{ count: string }>(
@@ -195,7 +202,13 @@ export class PostgresAuditRepository {
         ],
       ),
     ]);
-    return { events: rows.rows, total: Number(count.rows[0]!.count) };
+    const last = rows.rows[limit - 1];
+    return {
+      events: rows.rows.slice(0, limit),
+      total: Number(count.rows[0]!.count),
+      nextCursor:
+        rows.rows.length > limit && last ? motionHistoryCursor(last) : null,
+    };
   }
 
   async listAccessHistory(
