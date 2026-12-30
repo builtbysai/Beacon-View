@@ -84,6 +84,42 @@ export class PostgresReverseClaims {
     });
   }
 
+  // Scope the account side to the authenticated requester, even within a household.
+  async status(
+    identity:
+      | BrowserProof
+      | ({ id: string } & Pick<RequestBinding, 'householdId' | 'requesterId'>),
+  ) {
+    const local = 'proof' in identity;
+    const scope = local
+      ? 'r.id=$1 AND r.installation_id=$2 AND r.proof_hash=$3'
+      : 'r.id=$1 AND r.household_id=$2 AND r.requester_id=$3';
+    const result = await this.pool.query<{
+      state: 'pending' | 'requested' | 'claimed';
+      household: string | null;
+      name: string | null;
+      expiresAt: Date;
+      match: string | null;
+    }>(
+      `SELECT r.state,h.name AS household,r.name,r.expires_at AS "expiresAt",
+              CASE WHEN r.state='requested' THEN upper(substr(r.id::text,1,8)) END AS match
+       FROM reverse_claims r LEFT JOIN households h ON h.id=r.household_id
+       WHERE ${scope} AND r.expires_at>clock_timestamp()
+       AND (r.state='pending' OR (r.state IN ('requested','claimed') AND EXISTS (
+         SELECT 1 FROM household_members m WHERE m.household_id=r.household_id
+         AND m.user_id=r.requester_id AND m.status='active' AND m.role IN ('owner','admin')
+         AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp()))))`,
+      local
+        ? [
+            identity.id,
+            identity.installationId,
+            proofHash(identity.installationId, identity.proof),
+          ]
+        : [identity.id, identity.householdId, identity.requesterId],
+    );
+    return result.rows[0] ?? null;
+  }
+
   // The caller supplies the authenticated principal and validated registration fields.
   async request(code: string, binding: RequestBinding) {
     return this.transaction(async (client) => {

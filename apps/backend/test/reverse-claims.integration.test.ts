@@ -34,6 +34,42 @@ describe.skipIf(!store)('pending browser claims', () => {
       ipAddress: '127.0.0.1',
     };
     expect(await claims.approve({ ...input, proof: pending.code })).toBeNull();
+    const local = await claims.status(input);
+    expect(local?.match).toMatch(/^[A-F0-9]{8}$/);
+    expect(local).toEqual(await claims.status({ id: pending.id, ...binding }));
+    expect(Object.keys(local!).sort()).toEqual([
+      'expiresAt',
+      'household',
+      'match',
+      'name',
+      'state',
+    ]);
+    expect(await claims.status({ ...input, proof: pending.code })).toBeNull();
+    expect(
+      await claims.status({
+        ...binding,
+        id: pending.id,
+        requesterId: randomUUID(),
+      }),
+    ).toBeNull();
+    expect(
+      await claims.status({
+        ...binding,
+        id: pending.id,
+        householdId: randomUUID(),
+      }),
+    ).toBeNull();
+    await store!.pool.query(
+      "UPDATE household_members SET expires_at=clock_timestamp()-interval '1 second' WHERE household_id=$1 AND user_id=$2",
+      [owner.householdId, owner.id],
+    );
+    expect(await claims.status(input)).toBeNull();
+    expect(await claims.status({ id: pending.id, ...binding })).toBeNull();
+    expect(await claims.approve(input)).toBeNull();
+    await store!.pool.query(
+      'UPDATE household_members SET expires_at=NULL WHERE household_id=$1 AND user_id=$2',
+      [owner.householdId, owner.id],
+    );
     const winners = (
       await Promise.all([claims.approve(input), claims.approve(input)])
     ).filter(Boolean);
