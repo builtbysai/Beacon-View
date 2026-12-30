@@ -58,6 +58,7 @@ export class BrowserProducer {
   #retry = 0;
   #timer: number | null = null;
   #generation = 0;
+  readonly #pending = new Map<string, symbol>();
 
   constructor(
     private readonly cameraId: string,
@@ -91,6 +92,8 @@ export class BrowserProducer {
       peer.close();
       this.#dropTalk(connectionId);
     }
+    this.#clearTalk();
+    this.#pending.clear();
     this.#peers.clear();
     this.#socket?.close(1000, 'Camera mode stopped');
     this.#socket = null;
@@ -107,25 +110,31 @@ export class BrowserProducer {
     );
     const socket = new WebSocket(producerUrl(this.cameraId));
     this.#socket = socket;
+    const current = () =>
+      this.#socket === socket && generation === this.#generation;
     socket.onopen = () => {
-      if (generation !== this.#generation) return;
+      if (!current()) return;
       this.#retry = 0;
       this.onState('waiting', this.#peers.size, 0);
     };
     socket.onmessage = (event) => {
-      if (generation !== this.#generation || typeof event.data !== 'string')
-        return;
+      if (!current() || typeof event.data !== 'string') return;
       void this.#handle(JSON.parse(event.data) as ProducerMessage).catch(() => {
-        this.#reconnect('error');
+        if (current()) this.#reconnect('error');
       });
     };
-    socket.onerror = () => this.#reconnect('reconnecting');
+    socket.onerror = () => {
+      if (current()) this.#reconnect('reconnecting');
+    };
     socket.onclose = (event) => {
+      if (!current()) return;
       if (event.code === 4003) {
         this.#stopped = true;
         this.#generation += 1;
         this.#socket = null;
         for (const peer of this.#peers.values()) peer.close();
+        this.#clearTalk();
+        this.#pending.clear();
         this.#peers.clear();
         this.onState('error', 0, this.#retry);
         return;
@@ -137,27 +146,44 @@ export class BrowserProducer {
   async #handle(message: ProducerMessage): Promise<void> {
     if (message.type === 'viewer-ready') {
       const generation = this.#generation;
+      const id = message.connectionId;
+      if (this.#pending.has(id) || this.#peers.has(id)) return;
+      const ticket = Symbol();
+      this.#pending.set(id, ticket);
+      const pending = () =>
+        generation === this.#generation && this.#pending.get(id) === ticket;
       let stream: MediaStream;
       try {
         stream =
           typeof this.source === 'function' ? await this.source() : this.source;
       } catch (error) {
+        if (!pending()) return;
+        this.#pending.delete(id);
         // The camera could not turn on (busy, unplugged, or permission
         // revoked). End just this viewer's attempt; the camera stays
         // connected and on standby for the next one.
         this.#send({ connectionId: message.connectionId, type: 'disconnect' });
         this.onWakeError(error);
+        this.#notifyIdle();
         return;
       }
       // Turning the camera on takes a moment; the socket may have closed or
       // reconnected meanwhile, which makes this connection ID stale.
-      if (this.#stopped || generation !== this.#generation) return;
+      if (!pending()) {
+        // The owner installs the stream before its wake promise resolves.
+        // Recheck standby even when peer-left arrived before installation.
+        this.#notifyIdle();
+        return;
+      }
+      this.#pending.delete(id);
       const peer = new RTCPeerConnection({
         iceServers: message.iceServers,
         iceTransportPolicy: message.iceTransportPolicy,
       });
       this.#peers.set(message.connectionId, peer);
       this.#waitingForAnswer.set(peer, []);
+      const live = () =>
+        generation === this.#generation && this.#peers.get(id) === peer;
       for (const track of stream.getVideoTracks()) {
         peer.addTrack(track, stream);
       }
@@ -174,10 +200,12 @@ export class BrowserProducer {
         });
       else peer.addTransceiver('audio', { direction: 'recvonly' });
       peer.ontrack = (event) => {
+        if (!live()) return;
         if (event.track.kind === 'audio')
           this.#playTalk(message.connectionId, event.track);
       };
       peer.onicecandidate = (event) => {
+        if (!live()) return;
         if (!event.candidate) return;
         this.#send({
           candidate: event.candidate.toJSON(),
@@ -186,6 +214,7 @@ export class BrowserProducer {
         });
       };
       peer.onconnectionstatechange = () => {
+        if (!live()) return;
         if (peer.connectionState === 'connected') {
           this.#send({
             connectionId: message.connectionId,
@@ -200,7 +229,9 @@ export class BrowserProducer {
         }
       };
       const offer = await peer.createOffer();
+      if (!live()) return;
       await peer.setLocalDescription(offer);
+      if (!live()) return;
       this.#send({
         connectionId: message.connectionId,
         sdp: offer.sdp,
@@ -214,12 +245,15 @@ export class BrowserProducer {
       const peer = this.#peers.get(message.connectionId);
       if (!peer) return;
       this.#waitingForAnswer.set(peer, []);
+      const live = () => this.#peers.get(message.connectionId) === peer;
       peer.setConfiguration({
         ...peer.getConfiguration(),
         iceServers: message.iceServers,
       });
       const offer = await peer.createOffer({ iceRestart: true });
+      if (!live()) return;
       await peer.setLocalDescription(offer);
+      if (!live()) return;
       this.#send({
         connectionId: message.connectionId,
         sdp: offer.sdp,
@@ -302,6 +336,17 @@ export class BrowserProducer {
       this.onTalking(this.#talking.size > 0);
   }
 
+  #clearTalk(): void {
+    for (const id of new Set([...this.#talking, ...this.#talkAudio.keys()])) {
+      this.#dropTalk(id);
+    }
+  }
+
+  #notifyIdle(): void {
+    if (!this.#stopped && !this.#pending.size && !this.#peers.size)
+      this.onState('waiting', 0, this.#retry);
+  }
+
   #dropTalk(connectionId: string): void {
     this.#setTalking(connectionId, false);
     const audio = this.#talkAudio.get(connectionId);
@@ -313,9 +358,12 @@ export class BrowserProducer {
   }
 
   #closePeer(connectionId: string): void {
-    this.#peers.get(connectionId)?.close();
+    this.#pending.delete(connectionId);
+    const peer = this.#peers.get(connectionId);
     this.#peers.delete(connectionId);
+    peer?.close();
     this.#dropTalk(connectionId);
+    if (!this.#peers.size && this.#pending.size) return;
     this.onState(
       this.#peers.size > 0 ? 'streaming' : 'waiting',
       this.#peers.size,
@@ -337,6 +385,8 @@ export class BrowserProducer {
       peer.close();
       this.#dropTalk(connectionId);
     }
+    this.#clearTalk();
+    this.#pending.clear();
     this.#peers.clear();
     const attempt = this.#retry++;
     const delay = Math.min(1_000 * 2 ** Math.min(attempt, 4), 16_000);
