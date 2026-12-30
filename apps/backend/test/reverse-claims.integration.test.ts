@@ -10,6 +10,74 @@ const store = url ? new PostgresStore(url) : null;
 describe.skipIf(!store)('pending browser claims', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
+  it.each(['cancel', 'replace', 'credential failure'] as const)(
+    'keeps enrollment atomic during %s',
+    async (action) => {
+      const claims = new PostgresReverseClaims(store!.pool);
+      const owner = await store!.createAccount(
+        'race@example.com',
+        'fixture',
+        '127.0.0.1',
+      );
+      const installationId = randomUUID();
+      const pending = await claims.create(installationId);
+      await claims.request(pending.code, {
+        householdId: owner.householdId,
+        requesterId: owner.id,
+        name: 'Fixture',
+        sourceKey: 'browser:default',
+      });
+      const local = { installationId, id: pending.id, proof: pending.proof };
+      const status = await claims.status(local);
+      const confirm = () =>
+        claims.confirm({
+          ...local,
+          match: status!.match!,
+          ipAddress: '127.0.0.1',
+        });
+      if (action === 'credential failure') {
+        // This constraint exists only in the dedicated synthetic database.
+        await store!.pool.query(
+          'ALTER TABLE device_credentials ADD CONSTRAINT fixture_decline_insert CHECK (false) NOT VALID',
+        );
+        try {
+          await expect(confirm()).rejects.toMatchObject({
+            code: '23514',
+            constraint: 'fixture_decline_insert',
+          });
+          expect(await store!.listDevices(owner.householdId)).toHaveLength(0);
+          expect((await claims.status(local))?.state).toBe('requested');
+        } finally {
+          await store!.pool.query(
+            'ALTER TABLE device_credentials DROP CONSTRAINT fixture_decline_insert',
+          );
+        }
+        expect(await confirm()).toBeTruthy();
+        return;
+      }
+      const competing =
+        action === 'cancel'
+          ? claims.end(local, 'cancel')
+          : claims
+              .create(installationId, 5, pending)
+              .catch((reason: unknown) => {
+                if (
+                  reason instanceof Error &&
+                  reason.message === 'Pairing already pending'
+                )
+                  return false;
+                throw reason;
+              });
+      const [winner, granted] = await Promise.all([competing, confirm()]);
+      expect(Boolean(winner)).toBe(!granted);
+      expect(await store!.listDevices(owner.householdId)).toHaveLength(
+        granted ? 1 : 0,
+      );
+      if (winner) expect(await confirm()).toBeNull();
+      if (granted) expect((await confirm())?.deviceId).toBe(granted.deviceId);
+    },
+  );
+
   it('serializes forward and reverse approval for one installation across households', async () => {
     const claims = new PostgresReverseClaims(store!.pool);
     const owner = await store!.createAccount(
