@@ -1,11 +1,12 @@
 # Beacon View active roadmap
 
 The owner alpha API and web viewer shipped from
-`ea619864d803b794a6bf67d4cfffc9a1030c0169` (#160, main CI 52614734595).
-The release marker and current symlink matched. Readiness returned HTTP 200 and
-`/version.json` identified the served entry `assets/index-DTaevavt.js`.
-Isolated PostgreSQL checks covered registration, motion access and clip recovery.
-Synthetic Chromium verified A to B to A, privacy disconnect and resume.
+`b3714078e339d54c3db777017b7f3bf13f017b47` (#162, main CI 52643334175 passed
+on retry after a Drive test teardown error). The release marker, current symlink
+and running images matched. Readiness recovered from a startup 502 to HTTP 200.
+The public version and app shell referenced `assets/index-CzG6Ddjg.js`.
+Anonymous Activity returned 401. The previous #160 synthetic Chromium run
+verified A to B to A, privacy disconnect and resume.
 Physical device qualification (#21) still needs direct and forced relay video,
 Listen/Talk teardown, older phone latency and actual push delivery. Keep #152
 model-enabled Android builds gated by ADR 0127. Historical alpha19 Pixel/emulator
@@ -63,10 +64,12 @@ Each row ends with its release gate.
 
 ## P3 — Act on events
 
-- **Activity (#20).** Existing filters need combined camera and clip links.
-  Timeout recovery now writes the failure and Activity event atomically (#158).
-  The viewer explains the timeout (#159). Verify retention, pagination and household denial
-  without exposing private account audit records.
+- **Activity (#20).** Camera and clip links already exist. Timeout recovery and
+  its explanation shipped in #158 and #159. #162 added independent Activity paging
+  by timestamp and ID. Isolated tests covered concurrent inserts, tied timestamps,
+  revoked camera grants and expired clip links. Keep household Activity restricted
+  to owners and admins. Verify retention and combined navigation after access
+  changes before closing the issue.
 - **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
   obstruction and unstable charging. Require unknown state and confirmed recovery.
 - **Temporary shares.** Reuse grants. Require expiry during viewing and reconnect
