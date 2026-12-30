@@ -228,6 +228,7 @@ export function BrowserCameraMode({
   microphoneIdRef.current = microphoneId;
   const pendingStream = useRef<Promise<MediaStream> | null>(null);
   const releaseTimer = useRef<number | null>(null);
+  const [pairedHere, setPairedHere] = useState(false);
   const [pairingCode, setPairingCode] = useState(
     () =>
       new URLSearchParams(window.location.search).get('code')?.toUpperCase() ??
@@ -1094,16 +1095,6 @@ export function BrowserCameraMode({
                 </p>
               )}
               <div className="local-field">
-                <CameraClaim
-                  installationId={installationId}
-                  onPaired={(name) => {
-                    setPairingCode('');
-                    setPower('standby');
-                    setMicrophone(false);
-                    setDeviceName(name);
-                    setError('');
-                  }}
-                />
                 <label htmlFor="activeDeviceName">Device name</label>
                 <input
                   id="activeDeviceName"
@@ -1250,6 +1241,21 @@ export function BrowserCameraMode({
         >
           Register as a new camera
         </button>
+      )}
+      {standalone && !pairingCode && !pairedHere && (
+        <CameraClaim
+          installationId={installationId}
+          onPaired={(name) => {
+            setPairedHere(true);
+            setPower('standby');
+            setMicrophone(false);
+            setDeviceName(name);
+            setError('');
+          }}
+        />
+      )}
+      {pairedHere && (
+        <p role="status">Paired. Choose a camera and start when ready.</p>
       )}
       {inputs.length === 0 ? (
         <div id="permission">
