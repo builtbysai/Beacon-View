@@ -1,0 +1,56 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { PostgresStore } from '../src/store.js';
+import { PostgresReverseClaims } from '../src/postgres-reverse-claims.js';
+import { resetTestDatabase, testDatabaseUrl } from './test-database.js';
+
+const url = testDatabaseUrl();
+const store = url ? new PostgresStore(url) : null;
+describe.skipIf(!store)('pending browser claims', () => {
+  beforeEach(async () => resetTestDatabase(store!.pool));
+  afterAll(async () => store?.close());
+  it('serializes competing households and requires the original tab to reject', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const installationId = randomUUID();
+    const pending = await claims.create(installationId);
+    const owners = await Promise.all(
+      ['a', 'b'].map((name) =>
+        store!.createAccount(name + '@example.com', 'fixture', '127.0.0.1'),
+      ),
+    );
+    const request = (index: number) =>
+      claims.request(pending.code, {
+        householdId: owners[index]!.householdId,
+        requesterId: owners[index]!.id,
+        sourceKey: 'browser:fixture',
+        name: 'Synthetic',
+      });
+    expect((await Promise.all([request(0), request(1)])).sort()).toEqual([
+      false,
+      true,
+    ]);
+    const bound = { ...pending, installationId };
+    expect(await claims.end({ ...bound, proof: pending.code }, 'reject')).toBe(
+      false,
+    );
+    expect(
+      await claims.end({ ...bound, installationId: randomUUID() }, 'cancel'),
+    ).toBe(false);
+    expect(await claims.end(bound, 'reject')).toBe(true);
+    expect(await request(0)).toBe(false);
+  });
+  it('invalidates replaced codes and only accepts one cancellation', async () => {
+    const claims = new PostgresReverseClaims(store!.pool);
+    const installationId = randomUUID();
+    const first = await claims.create(installationId);
+    const second = await claims.create(installationId, 15);
+    expect(await claims.end({ ...first, installationId }, 'cancel')).toBe(
+      false,
+    );
+    const cancel = () => claims.end({ ...second, installationId }, 'cancel');
+    expect((await Promise.all([cancel(), cancel()])).sort()).toEqual([
+      false,
+      true,
+    ]);
+  });
+});
