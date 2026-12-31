@@ -188,6 +188,21 @@ const axeFindings = new Map();
     console.log('PASS', name, `${layout.scrollWidth}×${layout.scrollHeight}`);
   }
   async function assertCompactMobileHeaderAction(name) {
+    const trigger = await page
+      .locator('.sidebar-trigger')
+      .evaluate((button) => {
+        const target = button.getBoundingClientRect();
+        const icon = button.querySelector('svg')?.getBoundingClientRect();
+        return {
+          width: target.width,
+          height: target.height,
+          iconWidth: icon?.width ?? 0,
+        };
+      });
+    assert(
+      trigger.width >= 44 && trigger.height >= 44 && trigger.iconWidth >= 18,
+      `${name}: navigation target or icon collapsed ${JSON.stringify(trigger)}`,
+    );
     // The mobile top bar keeps a labelled "Add a device" action (it was once
     // an icon-only button); it must stay a usable touch target and fit the
     // bar, which capture() separately checks for clipping.
@@ -487,6 +502,11 @@ const axeFindings = new Map();
   await visit('/', 'main.auth .card');
   await page.addStyleTag({ content: 'html { font-size: 200%; }' });
   await capture('auth-large-type-short');
+  signedIn = true;
+  await visit('/', '.home-dashboard');
+  await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await capture('home-large-type-short');
+  await assertCompactMobileHeaderAction('home-large-type-header');
 
   // One-time splash: verify it appears for a first-time visitor and hands
   // off to the sign-in form after "Get started", on both a phone and a

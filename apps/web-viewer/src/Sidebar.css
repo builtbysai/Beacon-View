@@ -357,7 +357,11 @@ nav {
 /* Mobile Sidebar logic */
 .sidebar-trigger {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
   background: none;
   border: none;
   color: var(--text-secondary);
@@ -365,6 +369,10 @@ nav {
   padding: var(--space-2);
   margin-right: var(--space-2);
   border-radius: var(--radius-sm);
+}
+
+.sidebar-trigger svg {
+  flex: 0 0 auto;
 }
 
 .sidebar-trigger:hover {
