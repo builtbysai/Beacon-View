@@ -168,6 +168,10 @@ export function Sidebar({
     }
   }
 
+  // The delay bridges pointer travel into the tooltip. The sidebar owns it
+  // across renders, but a route change must retire it before the view goes away.
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   function hideTip() {
     clearTimeout(timer.current);
     setTip(null);
