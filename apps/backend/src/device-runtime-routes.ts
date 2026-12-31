@@ -114,12 +114,16 @@ export function registerDeviceRuntimeRoutes(
     if (!identity) return unauthorized(reply);
     const now = new Date();
     const presenceChanged = !isCameraOnline(identity.lastSeenAt, now);
+    // A non-empty health report is a snapshot. Missing sensors must become
+    // unknown rather than inheriting another sensor's fresh timestamp.
+    const healthReported =
+      health.data.batteryPercent !== undefined ||
+      health.data.thermalStatus !== undefined;
     const healthChanged =
-      (health.data.batteryPercent !== undefined &&
-        (health.data.batteryPercent !== identity.batteryPercent ||
-          health.data.batteryCharging !== identity.batteryCharging)) ||
-      (health.data.thermalStatus !== undefined &&
-        health.data.thermalStatus !== identity.thermalStatus);
+      healthReported &&
+      ((health.data.batteryPercent ?? null) !== identity.batteryPercent ||
+        (health.data.batteryCharging ?? null) !== identity.batteryCharging ||
+        (health.data.thermalStatus ?? null) !== identity.thermalStatus);
     const cameraId = await store.heartbeat(
       credentialHash,
       now,
