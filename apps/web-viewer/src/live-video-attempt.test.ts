@@ -49,3 +49,50 @@ describe('local media milestones', () => {
     expect(describeAttempt(run.finish(true))).toMatch(/without a frame/);
   });
 });
+
+it('shows only a selected path before RTP arrives, without candidate details', () => {
+  const run = startMediaAttempt(100);
+  const report = new Map<string, Record<string, unknown>>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+    [
+      'selected',
+      {
+        type: 'candidate-pair',
+        state: 'succeeded',
+        localCandidateId: 'local',
+        remoteCandidateId: 'remote',
+      },
+    ],
+    [
+      'local',
+      {
+        type: 'local-candidate',
+        candidateType: 'host',
+        address: 'hidden.invalid',
+      },
+    ],
+    [
+      'remote',
+      {
+        type: 'remote-candidate',
+        candidateType: 'relay',
+        url: 'not-for-display',
+      },
+    ],
+  ]);
+  const sample = () => run.sample(report);
+  expect(sample()).toEqual({ result: 'pending', timing: {}, path: 'Relay' });
+  report.get('remote')!.candidateType = 'srflx';
+  expect(sample().path).toBe('Direct');
+  report.delete('transport');
+  expect(sample().path).toBeUndefined();
+});
+it('does not report a previous picture when replacement gets no frames', () => {
+  const run = startMediaAttempt(0);
+  run.mark('transport', 10);
+  run.mark('presented', 20);
+  expect(describeAttempt(run.replaceStream(30))).toContain(
+    'Waiting for picture',
+  );
+  expect(describeAttempt(run.finish(true))).toContain('without a frame');
+});

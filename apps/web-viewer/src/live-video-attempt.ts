@@ -4,6 +4,7 @@ export type MediaMilestone =
   'signaling' | 'offer' | 'answer' | 'transport' | 'presented' | 'playback';
 export interface MediaAttempt {
   timing: Partial<Record<MediaMilestone, number>>;
+  path?: 'Relay' | 'Direct' | undefined;
   decoded?: number | undefined;
   received?: number | undefined;
   result: 'pending' | 'retrying' | 'ended' | 'rendered' | 'fallback';
@@ -28,7 +29,19 @@ export function startMediaAttempt(now = performance.now()) {
       };
       return current;
     },
+    replaceStream(at = performance.now()) {
+      const connected = current.timing.transport !== undefined;
+      now = at;
+      current = {
+        timing: connected ? { transport: 0 } : {},
+        result: 'pending',
+        path: current.path,
+      };
+      return current;
+    },
     sample(report: RTCStatsReport) {
+      current = { ...current, path: mediaPath(report) };
+
       report.forEach((entry) => {
         const row = entry as {
           type?: string;
@@ -55,6 +68,46 @@ export function startMediaAttempt(now = performance.now()) {
       return current;
     },
   };
+}
+// Only the chosen route class crosses this boundary. A nominated pair alone
+// does not identify the selected route after an ICE restart.
+function mediaPath(report: RTCStatsReport) {
+  type TransportRow = {
+    type?: string;
+    selectedCandidatePairId?: string;
+    state?: string;
+    localCandidateId?: string;
+    remoteCandidateId?: string;
+    candidateType?: string;
+  };
+  const rows: ReadonlyMap<string, TransportRow> = report;
+  const lookup = (id?: string): TransportRow | undefined =>
+    id ? rows.get(id) : undefined;
+  let selected: string | undefined;
+  report.forEach((raw) => {
+    const row = raw as unknown as TransportRow;
+    if (
+      row.type === 'transport' &&
+      typeof row.selectedCandidatePairId === 'string'
+    )
+      selected = row.selectedCandidatePairId;
+  });
+  if (!selected) return;
+  const pair = lookup(selected);
+  if (pair?.type !== 'candidate-pair' || pair.state !== 'succeeded') return;
+  const local = lookup(pair.localCandidateId);
+  const remote = lookup(pair.remoteCandidateId);
+  if (local?.type !== 'local-candidate' || remote?.type !== 'remote-candidate')
+    return;
+  if (local.candidateType === 'relay' || remote.candidateType === 'relay')
+    return 'Relay';
+  const direct = ['host', 'srflx', 'prflx'];
+  if (
+    direct.includes(local.candidateType ?? '') &&
+    direct.includes(remote.candidateType ?? '')
+  )
+    return 'Direct';
+  return undefined;
 }
 function counter(value: number | undefined) {
   return value !== undefined && Number.isSafeInteger(value) && value >= 0

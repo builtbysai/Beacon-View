@@ -749,6 +749,11 @@ export function LiveVideo({
             if (!stream || trackEvent.track?.kind === 'audio') return;
             if (video.srcObject === stream && !trackEvent.track) return;
             cancelFrame?.();
+            if (streamRevision > 0) {
+              setAttemptTrace(trace.replaceStream());
+              setQuality(null);
+              previousBytes.current = null;
+            }
             const revision = ++streamRevision;
             displayed = false;
             window.clearTimeout(frameTimer);
@@ -832,20 +837,9 @@ export function LiveVideo({
               window.clearTimeout(disconnectGraceTimer);
             disconnectGraceTimer = null;
 
+            if (!compact) sampleQuality(peer);
             setAttemptTrace(trace.mark('transport'));
             setStatus('connected');
-            if (!compact) {
-              if (qualityTimer.current !== null)
-                window.clearInterval(qualityTimer.current);
-              qualityTimer.current = window.setInterval(() => {
-                void updateStreamQuality(peer).catch(() => {
-                  if (active) setQuality(null);
-                });
-              }, 2_000);
-              void updateStreamQuality(peer).catch(() => {
-                if (active) setQuality(null);
-              });
-            }
             socket.send(
               JSON.stringify({
                 connectionId: connectionIdRef.current,
@@ -948,6 +942,13 @@ export function LiveVideo({
           }),
         );
         setAttemptTrace(trace.mark('answer'));
+        if (!compact && qualityTimer.current === null) {
+          qualityTimer.current = window.setInterval(
+            () => sampleQuality(peer),
+            2000,
+          );
+          sampleQuality(peer);
+        }
       } else if (message.type === 'ice') {
         if (peer.remoteDescription) {
           await peer.addIceCandidate(message.candidate);
@@ -957,11 +958,27 @@ export function LiveVideo({
       }
     }
 
-    async function updateStreamQuality(peer: RTCPeerConnection) {
+    function sampleQuality(peer: RTCPeerConnection) {
+      const revision = streamRevision;
+      void updateStreamQuality(peer, revision).catch(() => {
+        if (
+          active &&
+          !completed &&
+          peerRef.current === peer &&
+          generation.current.isCurrent(currentGeneration) &&
+          streamRevision === revision
+        )
+          setQuality(null);
+      });
+    }
+    async function updateStreamQuality(
+      peer: RTCPeerConnection,
+      revision: number,
+    ) {
       const report = await peer.getStats();
       if (peerRef.current !== peer) return;
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
-      if (completed) return;
+      if (completed || revision !== streamRevision) return;
       setAttemptTrace(trace.sample(report));
       const sample = readStreamQuality(report, previousBytes.current);
       if (!sample) return;
@@ -1450,6 +1467,9 @@ export function LiveVideo({
             </div>
             {attemptTrace && (
               <p role="status">{describeAttempt(attemptTrace)}</p>
+            )}
+            {attemptTrace?.path && !quality && (
+              <p>Network path: {attemptTrace.path}</p>
             )}
             {attemptTrace?.received !== undefined && (
               <p>
