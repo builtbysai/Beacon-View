@@ -31,6 +31,18 @@ export function RecordClipControl({
   const idle =
     (status === 'idle' || status === 'failed') && !clip.hasPendingUpload;
   if (idle && (drive.state === 'unavailable' || !clip.supported)) return null;
+  if (status === 'starting')
+    return (
+      <button
+        type="button"
+        className={className}
+        title="Cancel recording request"
+        onClick={() => clip.abort('Recording canceled.')}
+      >
+        <Icon name="record" />
+        <span className="visually-hidden">Cancel recording request</span>
+      </button>
+    );
   if (idle && drive.state !== 'ready') {
     const checking = drive.state === 'checking';
     const unknown = drive.state === 'unknown';
@@ -78,7 +90,6 @@ export function RecordClipControl({
       }
       disabled={
         (disabled && status !== 'recording') ||
-        status === 'starting' ||
         status === 'uploading' ||
         status === 'available'
       }
@@ -96,17 +107,15 @@ export function RecordClipControl({
     >
       <Icon name="record" />
       <span className="visually-hidden">
-        {status === 'starting'
-          ? 'Starting recording…'
-          : status === 'recording'
-            ? `Recording, ${formatClipTimer(clip.state.elapsedMs)} elapsed. Tap to stop.`
-            : status === 'uploading'
-              ? 'Uploading recording'
-              : status === 'available'
-                ? 'Recording saved'
-                : status === 'failed' && clip.hasPendingUpload
-                  ? 'Retry encrypted recording upload'
-                  : 'Record a short clip'}
+        {status === 'recording'
+          ? `Recording, ${formatClipTimer(clip.state.elapsedMs)} elapsed. Tap to stop.`
+          : status === 'uploading'
+            ? 'Uploading recording'
+            : status === 'available'
+              ? 'Recording saved'
+              : status === 'failed' && clip.hasPendingUpload
+                ? 'Retry encrypted recording upload'
+                : 'Record a short clip'}
       </span>
     </button>
   );

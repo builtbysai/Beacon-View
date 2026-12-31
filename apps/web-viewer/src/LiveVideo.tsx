@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { markBusy } from './busy';
 import { useCastToTv } from './cast-sender';
 import { Icon, type IconName } from './Icon';
@@ -465,14 +471,19 @@ export function LiveVideo({
   // WebRTC. If that connection drops mid-recording, finishing it would
   // just upload a broken clip -- abort it as a real, explained failure
   // instead of silently continuing against a dead stream.
-  useEffect(() => {
-    if (clip.state.status !== 'recording' || status === 'connected') return;
+  useLayoutEffect(() => {
+    if (clip.state.status !== 'recording' && clip.state.status !== 'starting')
+      return;
+    if (status === 'connected' && !sleep.expired && !privacyMode && canRecord)
+      return;
     clip.abort(
-      sleep.expired
-        ? 'Recording stopped because the sleep timer finished.'
-        : 'Recording stopped because the connection to the camera was lost.',
+      !canRecord || privacyMode
+        ? 'Recording canceled because camera access changed.'
+        : sleep.expired
+          ? 'Recording stopped because the sleep timer finished.'
+          : 'Recording stopped because the connection to the camera was lost.',
     );
-  }, [clip, status, sleep.expired]);
+  }, [clip, status, sleep.expired, privacyMode, canRecord]);
 
   const castRef = useRef(cast);
   castRef.current = cast;
