@@ -7,3 +7,8 @@ After=docker.service
 Type=oneshot
 WorkingDirectory=/opt/beacon/current/infrastructure/cloud
 ExecStart=/usr/bin/docker compose --env-file /etc/beacon/production.env --env-file /etc/beacon/backup.env run --rm backup run
+
+# systemd runs this only after the oneshot (including retention or check) succeeded.
+StateDirectory=beacon-backup-health
+StateDirectoryMode=0700
+ExecStartPost=/opt/beacon/current/infrastructure/cloud/mark-backup-success.sh %n

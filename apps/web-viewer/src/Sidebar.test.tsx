@@ -214,6 +214,27 @@ describe('mobile sidebar', () => {
 });
 
 describe('account menu', () => {
+  it('opens Downloads from the account menu and dismisses the menu', () => {
+    const openDownloads = vi.fn();
+    render(
+      <SidebarProvider>
+        <Sidebar
+          email="owner@example.test"
+          items={items}
+          onLogout={vi.fn()}
+          onDownloads={openDownloads}
+        />
+      </SidebarProvider>,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: /owner@example\.test/ }),
+    );
+    const action = screen.getByRole('menuitem', { name: 'Downloads' });
+    fireEvent.click(action);
+    expect(openDownloads).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('renders a Google avatar photo and falls back to an initial if it fails to load', () => {
     const { container } = render(
       <SidebarProvider>

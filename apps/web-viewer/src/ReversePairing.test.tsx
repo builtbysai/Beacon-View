@@ -155,7 +155,7 @@ it('withdraws the account request before closing pending confirmation', async ()
   fireEvent.click(screen.getByText('Request pairing'));
   await screen.findByText(requested.match);
   fireEvent.click(screen.getByText('Cancel request'));
-  await screen.findByText('Scan or enter a camera code');
+  await screen.findByText('Enter camera code');
   expect(request).toHaveBeenLastCalledWith(
     '/api/browser-devices/claims',
     expect.objectContaining({
