@@ -45,6 +45,14 @@ import /etc/caddy/products/*.caddy
 	@guestpage path /g/*
 	header @guestpage >X-Frame-Options "SAMEORIGIN"
 
+	# Shared recording URLs contain a capability. Do not send the token as a
+	# referrer, even to same-origin assets, or permit the document/claim to be cached.
+	@sharedclip path /shared/* /api/shared-recordings/*
+	header @sharedclip {
+		>Referrer-Policy "no-referrer"
+		>Cache-Control "no-store, private"
+	}
+
 	import beacon_api
 
 	# Desktop app downloads (ADR 0083), published to /opt/beacon/downloads on
