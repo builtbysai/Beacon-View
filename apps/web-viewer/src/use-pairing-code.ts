@@ -13,7 +13,7 @@ interface PairingCodeState {
   remaining: string;
   /** Creates a fresh one-time code (the old one stops mattering when it expires). */
   create: () => void;
-  cancel: () => Promise<void>;
+  cancel: () => Promise<boolean>;
 }
 
 function revoke(id: string) {
@@ -83,7 +83,7 @@ export function usePairingCode(): PairingCodeState {
   }, [code]);
 
   async function cancel() {
-    if (!active.current || busy) return;
+    if (!active.current || busy) return false;
     setBusy(true);
     setError('');
     try {
@@ -91,8 +91,10 @@ export function usePairingCode(): PairingCodeState {
       active.current = '';
       setCode('');
       setExpiresAt(0);
+      return true;
     } catch {
       setError('Could not cancel. The code may still work until it expires.');
+      return false;
     } finally {
       setBusy(false);
     }

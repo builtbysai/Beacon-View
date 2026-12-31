@@ -249,3 +249,16 @@
   background-color: var(--bg-surface-hover);
   color: var(--text-primary);
 }
+
+@media (max-width: 680px) {
+  .favorite-card-headline,
+  .favorite-card-footer {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .favorite-card-headline strong,
+  .favorite-card-sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

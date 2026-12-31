@@ -66,6 +66,7 @@ export function buildApp(
           'req.headers.cookie',
           'req.body.password',
           'req.body.pairingCode',
+          'req.body.nextCredential',
           'req.body.token',
           'req.body.fid',
           'req.body.subscription',
@@ -96,7 +97,13 @@ export function buildApp(
     store,
     suppliedHouseholdEvents,
   );
-  const signaling = registerSignaling(app, config, store, householdEvents);
+  const signaling = registerSignaling(
+    app,
+    config,
+    store,
+    limiter,
+    householdEvents,
+  );
   app.addHook('onClose', async () => store.close());
   app.addHook('onClose', () => limiter.close());
   registerServiceRoutes(app, config, store, limiter);
@@ -157,6 +164,7 @@ export function buildApp(
   registerDeviceRuntimeRoutes(app, {
     auth: sessionAuth,
     householdEvents,
+    limiter,
     signaling,
     store,
   });

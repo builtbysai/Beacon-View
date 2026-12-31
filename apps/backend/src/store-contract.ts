@@ -232,6 +232,7 @@ export interface DeviceRecord {
   privacyMode: boolean;
   batteryPercent: number | null;
   batteryCharging: boolean | null;
+  thermalStatus: ThermalStatus | null;
   healthReportedAt: Date | null;
   capabilities: Record<string, boolean | number | string>;
   pairedByUserId: string | null;
@@ -1031,6 +1032,17 @@ export interface MilestoneStore {
     newHash: string;
     now: Date;
   }): Promise<{ publicDeviceId: string; householdId: string } | null>;
+  prepareDeviceCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'>;
+  commitDeviceCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean>;
   findCameraForDeviceCredential(
     credentialHash: string,
     publicCameraId: string,

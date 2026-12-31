@@ -117,6 +117,66 @@ describe('SignalingHub', () => {
     hub.close();
   });
 
+  it('does not mint credentials for denied admissions or renewals, and keeps the existing session', () => {
+    let issued = 0;
+    let permitted = true;
+    const hub = new SignalingHub(
+      () => [{ urls: ['turn:viewer'], username: String(++issued) }],
+      () => [{ urls: ['turn:device'], username: String(++issued) }],
+    );
+    const admission = { reserveIce: () => permitted };
+    const device = socket();
+    const viewer = socket();
+    hub.connectDevice('camera', 'public-camera', device.ws);
+    expect(
+      hub.connectViewer(
+        'camera',
+        'public-camera',
+        viewer.ws,
+        true,
+        'session',
+        true,
+        admission,
+      ),
+    ).toBe(true);
+    const ready = viewer.mock.sent.at(-1) as { connectionId: string };
+    expect(issued).toBe(2);
+    permitted = false;
+    const rejected = socket();
+    expect(
+      hub.connectViewer(
+        'camera',
+        'public-camera',
+        rejected.ws,
+        true,
+        'other-session',
+        true,
+        admission,
+      ),
+    ).toBe(false);
+    expect(rejected.mock.sent).toEqual([
+      { type: 'error', code: 'turn_capacity' },
+    ]);
+    expect(rejected.mock.closeCodes).toEqual([4008]);
+    const messages = viewer.mock.sent.length;
+    viewer.mock.message({
+      connectionId: ready.connectionId,
+      type: 'ice-restart',
+    });
+    expect(viewer.mock.sent).toHaveLength(messages);
+    expect(issued).toBe(2);
+    expect(hub.activeSessionCount).toBe(1);
+    permitted = true;
+    viewer.mock.message({
+      connectionId: ready.connectionId,
+      type: 'ice-restart',
+    });
+    expect(issued).toBe(4);
+    expect(viewer.mock.sent.at(-1)).toMatchObject({ type: 'ice-config' });
+    expect(device.mock.sent.at(-1)).toMatchObject({ type: 'ice-restart' });
+    hub.close();
+  });
+
   it('cleans up an unanswered negotiation after its deterministic timeout', async () => {
     const hub = new SignalingHub(
       () => [{ urls: ['stun:localhost:3478'] }],

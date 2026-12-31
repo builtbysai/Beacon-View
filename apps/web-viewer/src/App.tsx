@@ -56,7 +56,13 @@ import {
   PublicTrustPage,
 } from './PublicPages';
 import { groupCamerasByDevice, reconcileLiveCamera } from './camera-selection';
-import type { Camera, Device, HouseholdSession, User } from './domain';
+import {
+  validatedHouseholdSession,
+  type Camera,
+  type Device,
+  type HouseholdSession,
+  type User,
+} from './domain';
 import {
   goBack,
   pushRoute,
@@ -215,6 +221,10 @@ function AppShell() {
   const [invitation, setInvitation] = useState<string | null>(null);
   const [invitationDetails, setInvitationDetails] =
     useState<InvitationDetails | null>(null);
+  const [invitationPreview, setInvitationPreview] = useState<
+    'checking' | 'ready' | 'unavailable' | 'retry' | 'wrong-account'
+  >('checking');
+  const [invitationAttempt, setInvitationAttempt] = useState(0);
   // "This wasn't me" in an email: shown once signed in.
   const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
@@ -488,7 +498,7 @@ function AppShell() {
         );
         setStartupError('');
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch((caught: unknown) => {
         setUser(null);
@@ -549,7 +559,7 @@ function AppShell() {
         .then((result) => {
           if (cancelled) return;
           setUser(result.user);
-          setHousehold(result.household ?? { id: '', role: 'owner' });
+          setHousehold(validatedHouseholdSession(result.household));
         })
         .catch(() => {
           /* Transient failure; the next focus or poll resyncs. */
@@ -593,18 +603,75 @@ function AppShell() {
     } catch {
       /* Not essential; a stale entry just gets overwritten by the next join link. */
     }
-    setInvitation(token);
+    setInvitationPreview('checking');
     setInvitationDetails(null);
-    void request<InvitationDetails>('/api/household/invitations/preview', {
-      body: JSON.stringify({ token }),
-      method: 'POST',
-    })
-      .then(setInvitationDetails)
-      // Joining explains what is wrong with an invitation that cannot be used.
-      .catch(() => undefined);
+    setInvitation(token);
   }, [user]);
 
+  useEffect(() => {
+    if (!invitation || !user?.email) return;
+    let cancelled = false;
+    setInvitationPreview('checking');
+    setInvitationDetails(null);
+    void request<InvitationDetails>('/api/household/invitations/preview', {
+      body: JSON.stringify({ token: invitation }),
+      method: 'POST',
+    })
+      .then((details) => {
+        if (cancelled) return;
+        if (
+          !details ||
+          typeof details.invitedEmail !== 'string' ||
+          typeof details.invitedBy !== 'string' ||
+          typeof details.access !== 'string' ||
+          typeof details.expiresAt !== 'string' ||
+          !(Date.parse(details.expiresAt) > Date.now())
+        ) {
+          setInvitationPreview('unavailable');
+          return;
+        }
+        if (
+          details.invitedEmail.trim().toLowerCase() !==
+          user.email.trim().toLowerCase()
+        ) {
+          setInvitationPreview('wrong-account');
+          return;
+        }
+        setInvitationDetails(details);
+        setInvitationPreview('ready');
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setInvitationPreview(
+          error instanceof ApiError &&
+            [400, 403, 404, 410].includes(error.status)
+            ? 'unavailable'
+            : 'retry',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [invitation, user?.email, invitationAttempt]);
+
   function joinHousehold(token: string) {
+    if (
+      invitationPreview !== 'ready' ||
+      !invitationDetails ||
+      invitation !== token
+    )
+      return;
+    if (
+      invitationDetails.invitedEmail.trim().toLowerCase() !==
+      user?.email.trim().toLowerCase()
+    ) {
+      setInvitationPreview('wrong-account');
+      return;
+    }
+    if (!(Date.parse(invitationDetails.expiresAt) > Date.now())) {
+      setInvitationPreview('unavailable');
+      return;
+    }
     setInvitation(null);
     void request<{ householdId: string }>('/api/household/invitations/accept', {
       body: JSON.stringify({ token }),
@@ -622,7 +689,7 @@ function AppShell() {
       .then(async (result) => {
         await loadCameras();
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
         setActivityNotice('You joined the household.');
         window.setTimeout(() => setActivityNotice(''), 6_000);
       })
@@ -729,7 +796,7 @@ function AppShell() {
     void request<{ household: HouseholdSession; user: User }>('/api/auth/me')
       .then((result) => {
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch(() => undefined);
   }, [loadCameras]);
@@ -785,7 +852,7 @@ function AppShell() {
       }>('/api/auth/me');
       await loadCameras();
       setUser(result.user);
-      setHousehold(result.household ?? { id: '', role: 'owner' });
+      setHousehold(validatedHouseholdSession(result.household));
       if (login.googleLinked) {
         setActivityNotice(
           'Signed in and linked your Google account -- sign in with either method from now on.',
@@ -1262,6 +1329,24 @@ function AppShell() {
       />
     );
 
+  if (!household)
+    return (
+      <main className="shell loading-shell startup-error">
+        <Brand />
+        <p role="alert">Your household could not be loaded.</p>
+        <button className="primary" onClick={retryStartup} type="button">
+          Try again
+        </button>
+        <button
+          className="btn secondary"
+          onClick={() => void logout()}
+          type="button"
+        >
+          Sign out
+        </button>
+      </main>
+    );
+
   const cameraSettingsOverlay = selectedDeviceId && (
     <ModalDialog
       className="camera-settings-dialog"
@@ -1506,11 +1591,13 @@ function AppShell() {
                       View pending devices
                     </button>
                   ) : (
-                    <SetupGuide
-                      key={user.id}
-                      accountId={user.id}
-                      onAdd={() => navigate('camera mode')}
-                    />
+                    <button
+                      className="btn primary"
+                      onClick={() => navigate('camera mode')}
+                    >
+                      <Icon name="plus" />
+                      Add device
+                    </button>
                   )}
                 </section>
               ) : (
@@ -1935,17 +2022,32 @@ function AppShell() {
                 </div>
               </>
             )}
-            {page === 'diagnostics' && (
-              <Diagnostics
-                key={`diagnostics_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}`}
-              />
-            )}
+            {page === 'diagnostics' &&
+              (household.role === 'owner' || household.role === 'admin' ? (
+                <Diagnostics
+                  key={`diagnostics_${user.id}_${household.id}_${household.role}`}
+                />
+              ) : (
+                <div className="view-body">
+                  <p role="status">
+                    Connection details are available to household owners and
+                    admins.
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => navigate('settings', '?section=viewing')}
+                    type="button"
+                  >
+                    Back to settings
+                  </button>
+                </div>
+              ))}
             {page === 'downloads' && <AppDownloads variant="app" />}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}
                 user={user}
-                household={household!}
+                household={household}
                 membershipRevision={membershipRevision}
                 googleAvailable={capabilities?.auth.google !== false}
                 webPushAvailable={capabilities?.notifications.webPush !== false}
@@ -1955,7 +2057,8 @@ function AppShell() {
                   setSettingsSection(section);
                 }}
                 onDeleteAccount={requestDeleteAccount}
-                onSetUpThisDevice={() => navigate('camera mode')}
+                onAddDevice={() => navigate('camera mode')}
+                onOpenDiagnostics={() => navigate('diagnostics')}
                 onCurrentSessionRevoked={clearLocalSession}
                 onUserChanged={() => {
                   void request<{ household: HouseholdSession; user: User }>(
@@ -1963,9 +2066,7 @@ function AppShell() {
                   )
                     .then((result) => {
                       setUser(result.user);
-                      setHousehold(
-                        result.household ?? { id: '', role: 'owner' },
-                      );
+                      setHousehold(validatedHouseholdSession(result.household));
                     })
                     .catch(() => undefined);
                 }}
@@ -2030,24 +2131,61 @@ function AppShell() {
         )}
         {invitation && (
           <ConfirmDialog
-            title="Join this household?"
+            title={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Invitation unavailable'
+                : 'Join this household?'
+            }
             description={
               <>
-                {invitationDetails ? (
-                  <InvitationFacts invitation={invitationDetails} />
+                {invitationPreview === 'ready' && invitationDetails ? (
+                  <>
+                    <InvitationFacts invitation={invitationDetails} />
+                    <p>
+                      If you were not expecting this, choose Not now. The email
+                      also has a link to decline or report it.
+                    </p>
+                  </>
+                ) : invitationPreview === 'checking' ? (
+                  <p role="status">Checking the invitation…</p>
+                ) : invitationPreview === 'wrong-account' ? (
+                  <p role="alert">
+                    This invitation is for another email address. Sign in with
+                    that account or ask for a new invitation.
+                  </p>
+                ) : invitationPreview === 'retry' ? (
+                  <p role="alert">
+                    The invitation could not be checked. Try again.
+                  </p>
                 ) : (
-                  <p>Someone invited {user?.email} to share their cameras.</p>
+                  <p role="alert">
+                    This invitation is no longer available. Ask the sender for a
+                    new one.
+                  </p>
                 )}
-                <p>
-                  If you were not expecting this, choose Not now. The email also
-                  has a link to decline or report it.
-                </p>
               </>
             }
-            cancelLabel="Not now"
-            confirmLabel="Join household"
+            cancelLabel={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Close'
+                : 'Not now'
+            }
+            confirmLabel={
+              invitationPreview === 'retry' ? 'Try again' : 'Join household'
+            }
+            confirmDisabled={invitationPreview === 'checking'}
+            showConfirm={
+              invitationPreview !== 'unavailable' &&
+              invitationPreview !== 'wrong-account'
+            }
             destructive={false}
-            onConfirm={() => joinHousehold(invitation)}
+            onConfirm={() =>
+              invitationPreview === 'retry'
+                ? setInvitationAttempt((attempt) => attempt + 1)
+                : joinHousehold(invitation)
+            }
             onCancel={() => setInvitation(null)}
           />
         )}
@@ -2062,72 +2200,5 @@ function AppShell() {
         )}
       </div>
     </SidebarProvider>
-  );
-}
-
-function SetupGuide({
-  accountId,
-  onAdd,
-}: {
-  accountId: string;
-  onAdd: () => void;
-}) {
-  const [hidden, setHidden] = useState<boolean>();
-  const preference = useRef<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const bytes = new TextEncoder().encode(
-          'beacon.first-device.' + accountId,
-        );
-        const digest = await crypto.subtle.digest('SHA-256', bytes);
-        if (!active) return;
-        const key =
-          'beacon.guide.' +
-          btoa(String.fromCharCode(...new Uint8Array(digest)));
-        preference.current = key;
-        setHidden(localStorage.getItem(key) === '1');
-      } catch {
-        if (active) setHidden(false);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [accountId]);
-
-  function toggleGuide() {
-    setHidden(!hidden);
-    const key = preference.current;
-    if (!key) return;
-    try {
-      if (hidden) localStorage.removeItem(key);
-      else localStorage.setItem(key, '1');
-    } catch {
-      // Keep the toggle usable when browser storage is unavailable.
-    }
-  }
-
-  return (
-    <>
-      {hidden === false && (
-        <p>
-          Choose which device will be the camera. Follow the setup steps on that
-          device, then open Cameras to watch live.
-        </p>
-      )}
-      <button className="btn primary" onClick={onAdd}>
-        <Icon name="plus" />
-        Add device
-      </button>
-      {hidden !== undefined && (
-        <button className="btn secondary" onClick={toggleGuide}>
-          {hidden ? 'Show setup guide' : 'Skip guide'}
-        </button>
-      )}
-    </>
   );
 }

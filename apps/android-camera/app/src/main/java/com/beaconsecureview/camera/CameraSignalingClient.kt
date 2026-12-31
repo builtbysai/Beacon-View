@@ -209,7 +209,7 @@ class CameraSignalingClient(
                             webSocket.close(1000, "Stale connection")
                             return
                         }
-                        handler.post {
+                        postSocketEvent(generation) {
                             Log.i(LOG_TAG, "event=signaling_authenticated")
                             listener.onSignalingState(StreamingState.Ready)
                             scheduleStableReset(generation, webSocket)
@@ -218,9 +218,9 @@ class CameraSignalingClient(
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         if (!generations.isCurrent(generation)) return
-                        runCatching { handle(JSONObject(text)) }
+                        runCatching { handle(JSONObject(text), generation) }
                             .onFailure {
-                                handler.post { listener.onSignalingState(StreamingState.Failed) }
+                                postSocketEvent(generation) { listener.onSignalingState(StreamingState.Failed) }
                             }
                     }
 
@@ -344,12 +344,18 @@ class CameraSignalingClient(
         private const val LOG_TAG = "BeaconLifecycle"
     }
 
-    private fun handle(message: JSONObject) {
+    private fun postSocketEvent(generation: Int, action: () -> Unit) {
+        handler.post(generations.guard(generation) {
+            if (!stopped) action()
+        })
+    }
+
+    private fun handle(message: JSONObject, generation: Int) {
         when (message.getString("type")) {
             "viewer-ready" -> {
                 val servers = message.getJSONArray("iceServers").toIceServers()
                 val relayOnly = message.optString("iceTransportPolicy") == "relay"
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onViewerReady(
                         message.getString("connectionId"),
                         servers,
@@ -360,10 +366,10 @@ class CameraSignalingClient(
             }
             "ice-restart" -> {
                 val servers = message.getJSONArray("iceServers").toIceServers()
-                handler.post { listener.onIceRestart(message.getString("connectionId"), servers) }
+                postSocketEvent(generation) { listener.onIceRestart(message.getString("connectionId"), servers) }
             }
             "answer" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onAnswer(
                         message.getString("connectionId"),
                         message.getString("sdp"),
@@ -371,7 +377,7 @@ class CameraSignalingClient(
                 }
             "ice" -> {
                 val candidate = message.getJSONObject("candidate")
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onIce(
                         message.getString("connectionId"),
                         IceCandidate(
@@ -383,27 +389,27 @@ class CameraSignalingClient(
                 }
             }
             "peer-left" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onPeerLeft(message.getString("connectionId"))
                 }
             "switch-source" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onSourceSwitch(message.getString("cameraId"))
                 }
-            "sources-changed" -> handler.post(listener::onSourcesChanged)
+            "sources-changed" -> postSocketEvent(generation, listener::onSourcesChanged)
             "privacy-mode" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onPrivacyMode(message.getBoolean("enabled"))
                 }
             "talk-state" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onTalkState(
                         message.getString("connectionId"),
                         message.getBoolean("active"),
                     )
                 }
             "recording-request" ->
-                handler.post {
+                postSocketEvent(generation) {
                     listener.onRecordingRequested(message.getString("recordingId"))
                 }
         }

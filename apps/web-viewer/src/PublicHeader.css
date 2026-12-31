@@ -272,6 +272,28 @@
     display: flex;
   }
 }
+@media (max-width: 680px) {
+  .public-header.align-auth {
+    height: auto;
+    min-height: 62px;
+    padding-block: 8px;
+  }
+  .public-header.align-auth .ph-wrap {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .public-header.align-auth .ph-brand {
+    margin-right: 0;
+  }
+  .public-header.align-auth .ph-actions {
+    max-width: 100%;
+  }
+  .public-header.align-auth .ph-back-action {
+    white-space: normal;
+    text-align: right;
+  }
+}
 @media (max-width: 420px) {
   .ph-brand-word {
     font-size: 1.08rem;

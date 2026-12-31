@@ -1,5 +1,7 @@
 package com.beaconsecureview.camera
 
+import java.util.concurrent.atomic.AtomicInteger
+
 const val STABLE_CONNECTION_MILLIS = 10_000L
 
 class RetryGate {
@@ -26,13 +28,18 @@ fun retryDelayMillis(
 }
 
 class RetryGeneration {
-    private var value = 0
+    private val value = AtomicInteger(0)
 
-    fun next(): Int = ++value
+    fun next(): Int = value.incrementAndGet()
 
-    fun isCurrent(generation: Int): Boolean = generation == value
+    fun isCurrent(generation: Int): Boolean = generation == value.get()
 
     fun cancel() {
-        value += 1
+        value.incrementAndGet()
+    }
+
+    /** Recheck when queued work actually runs, not just when it is enqueued. */
+    fun guard(generation: Int, action: () -> Unit): Runnable = Runnable {
+        if (isCurrent(generation)) action()
     }
 }

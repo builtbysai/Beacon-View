@@ -44,8 +44,9 @@ type SettingsPageProps = {
   onDeleteAccount: () => void;
   onCurrentSessionRevoked: (message?: string) => void;
   onUserChanged: () => void;
-  /** Opens Add a device, so the phone's own camera can be set up from This phone. */
-  onSetUpThisDevice?: () => void;
+  onOpenDiagnostics: () => void;
+  /** Opens the same Add a device flow from Settings. */
+  onAddDevice: () => void;
 };
 
 type SettingsSection =
@@ -157,7 +158,8 @@ export function SettingsPage({
   onDeleteAccount,
   onCurrentSessionRevoked,
   onUserChanged,
-  onSetUpThisDevice,
+  onAddDevice,
+  onOpenDiagnostics,
 }: SettingsPageProps) {
   const manager = household.role === 'owner' || household.role === 'admin';
   // Viewers can ask for alerts about the cameras they were given (V43).
@@ -287,14 +289,22 @@ export function SettingsPage({
           memberCount={manager ? memberCount : null}
           cameraCount={cameras.length}
         />
+        {manager && (
+          <SettingsRow
+            title="Device setup guide"
+            description="Choose this device or another device, follow the setup on that camera, then open Cameras to watch live."
+          >
+            <button className="btn secondary" onClick={onAddDevice}>
+              Add device
+            </button>
+          </SettingsRow>
+        )}
       </>
     ),
     computer: (
       <>
         {isAndroidApp() ? (
-          <AndroidPhoneSettings
-            onSetUpCamera={onSetUpThisDevice ?? (() => undefined)}
-          />
+          <AndroidPhoneSettings onSetUpCamera={onAddDevice} />
         ) : (
           <DesktopComputerSettings />
         )}
@@ -307,7 +317,9 @@ export function SettingsPage({
     ),
     viewing: (
       <>
-        <ViewingSettings />
+        <ViewingSettings
+          onOpenDiagnostics={manager ? onOpenDiagnostics : undefined}
+        />
       </>
     ),
     modes: (

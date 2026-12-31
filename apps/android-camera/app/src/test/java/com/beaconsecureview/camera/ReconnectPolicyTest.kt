@@ -25,6 +25,24 @@ class ReconnectPolicyTest {
     }
 
     @Test
+    fun queuedSocketCallbacksCannotEscapeDisconnectOrReplacement() {
+        val generations = RetryGeneration()
+        val events = mutableListOf<String>()
+        val original = generations.next()
+        val staleOpen = generations.guard(original) { events += "old-open" }
+        val stalePrivacy = generations.guard(original) { events += "old-privacy" }
+        generations.cancel()
+        val replacement = generations.next()
+        val newReady = generations.guard(replacement) { events += "new-ready" }
+        staleOpen.run()
+        stalePrivacy.run()
+        newReady.run()
+        generations.cancel()
+        newReady.run()
+        assertEquals(listOf("new-ready"), events)
+    }
+
+    @Test
     fun onlyOneReconnectMayBeScheduledAtATime() {
         val gate = RetryGate()
         assertTrue(gate.schedule())
