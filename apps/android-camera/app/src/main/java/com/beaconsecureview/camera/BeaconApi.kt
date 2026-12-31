@@ -105,6 +105,35 @@ class BeaconApi(private val baseUrl: String) {
         }
     }
 
+    internal fun prepareRotation(current: String, candidate: String): PrepareRotation {
+        val connection = connection("/api/device/credential/prepare", "POST")
+        connection.setRequestProperty("Authorization", "Bearer $current")
+        val payload = JSONObject().put("nextCredential", candidate).toString()
+        connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+        responseBody(connection)
+        return when (connection.responseCode) {
+            HttpURLConnection.HTTP_CREATED -> PrepareRotation.Prepared
+            HttpURLConnection.HTTP_NO_CONTENT -> PrepareRotation.NotDue
+            HttpURLConnection.HTTP_CONFLICT -> PrepareRotation.Conflict
+            HttpURLConnection.HTTP_UNAUTHORIZED -> PrepareRotation.Unauthorized
+            HttpURLConnection.HTTP_NOT_FOUND -> PrepareRotation.Unsupported
+            else -> PrepareRotation.Retry
+        }
+    }
+
+    internal fun commitRotation(candidate: String): CommitRotation {
+        val connection = connection("/api/device/credential/commit", "POST")
+        connection.setRequestProperty("Authorization", "Bearer $candidate")
+        connection.outputStream.use { it.write("{}".toByteArray(Charsets.UTF_8)) }
+        responseBody(connection)
+        return when (connection.responseCode) {
+            HttpURLConnection.HTTP_NO_CONTENT -> CommitRotation.Committed
+            HttpURLConnection.HTTP_UNAUTHORIZED -> CommitRotation.Unauthorized
+            HttpURLConnection.HTTP_NOT_FOUND -> CommitRotation.Unsupported
+            else -> CommitRotation.Retry
+        }
+    }
+
     fun syncCameras(
         credential: String,
         sources: List<CameraSource>,
