@@ -4,6 +4,7 @@ type ProducerProgress =
   | 'Offer sent'
   | 'Answer received'
   | 'Transport connected'
+  | 'Encoder stats unavailable'
   | 'Video encoding'
   | 'Waiting for encoded frames'
   | 'Connection closed';
@@ -254,8 +255,7 @@ export class BrowserProducer {
               try {
                 const report = await peer.getStats();
                 if (!live() || peer.connectionState !== 'connected') return;
-                let encoded = 0,
-                  sent = 0;
+                let encoded: number | undefined, sent: number | undefined;
                 report.forEach((entry) => {
                   const row = entry as {
                     type?: string;
@@ -271,17 +271,21 @@ export class BrowserProducer {
                     return;
                   if (
                     Number.isSafeInteger(row.framesEncoded) &&
-                    (row.framesEncoded ?? 0) > 0
+                    (row.framesEncoded ?? -1) >= 0
                   )
-                    encoded += row.framesEncoded ?? 0;
+                    encoded = (encoded ?? 0) + (row.framesEncoded ?? 0);
                   if (
                     Number.isSafeInteger(row.framesSent) &&
-                    (row.framesSent ?? 0) > 0
+                    (row.framesSent ?? -1) >= 0
                   )
-                    sent += row.framesSent ?? 0;
+                    sent = (sent ?? 0) + (row.framesSent ?? 0);
                 });
                 this.onProgress?.(
-                  encoded ? 'Video encoding' : 'Waiting for encoded frames',
+                  encoded === undefined
+                    ? 'Encoder stats unavailable'
+                    : encoded
+                      ? 'Video encoding'
+                      : 'Waiting for encoded frames',
                   encoded,
                   sent,
                 );

@@ -830,7 +830,11 @@ export function BrowserCameraMode({
           setLastMediaStep(
             encoded === undefined
               ? stage
-              : stage + ' · ' + encoded + ' encoded · ' + sent + ' sent',
+              : stage +
+                  ' · ' +
+                  encoded +
+                  ' encoded' +
+                  (sent === undefined ? '' : ' · ' + sent + ' sent'),
           );
         },
       );

@@ -123,6 +123,7 @@ function counter(value: number | undefined) {
 // Counters are cumulative for a receiver. Never infer a displayed picture
 // or a particular network policy from inbound traffic alone.
 function waitingStage({ received, decoded, timing, ice }: MediaAttempt) {
+  if (ice === 'failed') return 'failed network checks';
   if (decoded !== undefined && decoded > 0)
     return 'decoded video without frame presentation';
   if (received !== undefined && received > 0)
@@ -133,7 +134,7 @@ function waitingStage({ received, decoded, timing, ice }: MediaAttempt) {
     return received === 0
       ? 'connection without a frame received'
       : 'connection without a frame';
-  if (ice === 'failed') return 'failed network checks';
+
   if (ice === 'checking') return 'network checks';
   return undefined;
 }
@@ -163,6 +164,7 @@ export function describeAttempt(attempt: MediaAttempt) {
     return 'First frame submitted in ' + timing.presented + ' ms';
   if (timing.playback !== undefined)
     return 'Playback event after ' + timing.playback + ' ms (estimated)';
+  if (attempt.ice === 'failed') return 'Network checks failed.';
   if (attempt.decoded && timing.transport !== undefined)
     return 'Video decoded. Waiting for display.';
   if (attempt.received && attempt.decoded === 0)

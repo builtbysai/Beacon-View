@@ -152,9 +152,16 @@ describe('BrowserProducer', () => {
     peer.onconnectionstatechange?.();
     await vi.advanceTimersByTimeAsync(550);
     expect(stage).toHaveBeenLastCalledWith('Video encoding', 51, 44);
+    getStats.mockResolvedValue(new Map());
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stage).toHaveBeenLastCalledWith(
+      'Encoder stats unavailable',
+      undefined,
+      undefined,
+    );
     producer.stop();
     await vi.advanceTimersByTimeAsync(15000);
-    expect(getStats).toHaveBeenCalledTimes(1);
+    expect(getStats).toHaveBeenCalledTimes(2);
   });
 
   it('retains viewer ICE until the answer is installed without retiring the camera socket', async () => {

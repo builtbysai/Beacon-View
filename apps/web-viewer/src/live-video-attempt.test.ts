@@ -100,7 +100,10 @@ it('does not report a previous picture when replacement gets no frames', () => {
 it('distinguishes an ICE failure from decoding and submission without inventing a cause', () => {
   const run = startMediaAttempt(0);
   run.mark('answer', 2);
-  run.network('failed', 'complete');
+  run.mark('transport', 3);
+  expect(describeAttempt(run.network('failed', 'complete'))).toMatch(
+    /Network checks failed/,
+  );
   expect(describeAttempt(run.finish(true))).toMatch(/failed network checks/);
   const media = startMediaAttempt(0);
   media.mark('transport', 5);
