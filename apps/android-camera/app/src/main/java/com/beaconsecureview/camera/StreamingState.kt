@@ -52,6 +52,7 @@ enum class StreamingState {
 data class CameraRuntimeState(
     val device: DeviceLifecycle = DeviceLifecycle.Offline,
     val activeViewers: Int = 0,
+    val energyLabel: String = "",
     val retryAttempt: Int = 0,
     val cameraEnabled: Boolean = false,
     val diagnostic: String = "Camera service stopped",
