@@ -1,15 +1,14 @@
 # Beacon View active roadmap
 
 The owner alpha API and web viewer shipped from
-`f4ab5f23cfc5eb0072ac6a19538ad09cac87f965` (#166, main CI 52843728486).
-The marker, symlink, running API and web image IDs matched the qualified build.
-Readiness returned HTTP 200, the shell and uncached version referenced
-`assets/index-BZM4KKiZ.js`, signed-out account access returned 401 and a
-missing-origin claim returned 403. Migration verification passed after 0042.
-The prior backend ran on the upgraded disposable schema between candidate
-runs. Production rollback images remain pinned. No physical media was accessed.
-The previous #160 synthetic Chromium run verified A to B to A, privacy
-disconnect and resume.
+`c9fcaa45001587a90d6fcc204d51f661e1fa5c68` (#169–171, main CI 52876317977).
+The live marker, symlink and runtime image IDs matched the qualified build.
+Readiness returned 200, the shell and public version referenced
+`assets/index-BGIWGhYO.js` and the downloaded script matched the image hash.
+Signed-out account requests returned 401 and missing-origin pairing returned 403. Schema verification passed without migrations. API and web rollback
+images are pinned. PostgreSQL and TURN stayed running. No physical capture.
+The prior #168 rollout was web-only. #166 introduced browser pairing and 0042.
+The #160 synthetic Chromium run verified A to B to A, privacy disconnect and resume.
 
 Physical device qualification (#21) still needs direct and forced relay video,
 Listen/Talk teardown, older phone latency and actual push delivery. Keep #152

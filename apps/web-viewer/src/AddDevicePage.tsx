@@ -93,6 +93,16 @@ export function AddDevicePage({
   onBack: () => void;
   onUseBrowser: () => void;
 }) {
+  const [compact, setCompact] = useState(
+    () => window.matchMedia?.('(max-width: 700px)').matches ?? false,
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.('(max-width: 700px)');
+    if (!media) return;
+    const resize = () => setCompact(media.matches);
+    media.addEventListener?.('change', resize);
+    return () => media.removeEventListener?.('change', resize);
+  }, []);
   const [enteringCode, setEnteringCode] = useState(
     () =>
       !!pendingScan() ||
@@ -105,26 +115,44 @@ export function AddDevicePage({
   }, []);
 
   return (
-    <div className="add-device-page">
-      <button className="add-device-back" onClick={onBack} type="button">
-        &larr; Back to Home
+    <div className={`add-device-page${kind ? ' has-choice' : ''}`}>
+      <button
+        className="add-device-back"
+        onClick={
+          kind
+            ? () => {
+                const returnTo = document.querySelector<HTMLButtonElement>(
+                  '.add-device-kind.is-selected',
+                );
+                setKind(null);
+                returnTo?.focus();
+              }
+            : onBack
+        }
+        type="button"
+      >
+        &larr; {kind ? 'Change device' : 'Back to Home'}
       </button>
 
       <div className="add-device-intro">
         <h1>Add a device</h1>
-        <p>
-          {enteringCode
-            ? 'Enter the camera code and choose a name.'
-            : 'Which device will be the camera?'}
-        </p>
+        {!kind && (
+          <p>
+            {enteringCode
+              ? 'Enter the camera code and choose a name.'
+              : 'Which device will be the camera?'}
+          </p>
+        )}
       </div>
 
-      <AccountClaim
-        onOpenChange={(open) => {
-          if (open) setKind(null);
-          setEnteringCode(open);
-        }}
-      />
+      {!kind && (
+        <AccountClaim
+          onOpenChange={(open) => {
+            if (open) setKind(null);
+            setEnteringCode(open);
+          }}
+        />
+      )}
       {!enteringCode && (
         <>
           <div
@@ -135,6 +163,7 @@ export function AddDevicePage({
           >
             {KINDS.map((option) => (
               <button
+                disabled={compact && !!kind && kind !== option.id}
                 aria-checked={kind === option.id}
                 tabIndex={(kind ?? KINDS[0]!.id) === option.id ? 0 : -1}
                 className={`add-device-kind${kind === option.id ? ' is-selected' : ''}`}

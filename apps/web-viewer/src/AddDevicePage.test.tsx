@@ -140,6 +140,7 @@ describe('AddDevicePage', () => {
     render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
     fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
     fireEvent.click(screen.getByText('Show pairing code'));
+    fireEvent.click(screen.getByText(/Change device/));
     fireEvent.click(screen.getByRole('radio', { name: /Use this device/ }));
     await act(async () => {
       finish({ id: 'late-id', code: 'SYNTHETIC1' });
