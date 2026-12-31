@@ -742,16 +742,86 @@ describe.skipIf(!app || !store)('recording routes', () => {
       'drive-file-abc',
     );
 
-    const deleted = await app!.inject({
-      headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+    // A partially completed deletion must be retryable even if the video
+    // removal succeeded and the thumbnail removal failed.
+    await store!.pool.query(
+      `UPDATE recordings SET thumbnail_provider_file_id='drive-thumb-abc',
+        thumbnail_byte_size=123, thumbnail_checksum_sha256=$2,
+        thumbnail_mime_type='image/jpeg', thumbnail_encryption_iv=$3,
+        thumbnail_encryption_data_key_ciphertext=$4,
+        thumbnail_encryption_data_key_iv=$3 WHERE id=$1`,
+      [recording.id, 'f'.repeat(64), Buffer.alloc(12), Buffer.alloc(48)],
+    );
+    const requestDeletion = () =>
+      app!.inject({
+        headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+        method: 'DELETE',
+        url: `/api/recordings/${recording.id}`,
+      });
+    const deniedDeletion = await app!.inject({
+      headers: { cookie: otherOwner.cookie, 'x-csrf-token': otherOwner.csrf },
       method: 'DELETE',
       url: `/api/recordings/${recording.id}`,
     });
-    expect(deleted.statusCode).toBe(204);
-    expect(vi.mocked(drive.deleteDriveRecordingFile)).toHaveBeenCalledWith(
-      'fake-drive-access-token',
-      'drive-file-abc',
+    expect(deniedDeletion.statusCode).toBe(409);
+    expect(drive.deleteDriveRecordingFile).not.toHaveBeenCalled();
+    vi.mocked(drive.deleteDriveRecordingFile)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('synthetic provider failure'));
+    expect((await requestDeletion()).statusCode).toBe(503);
+    const pending = await store!.pool.query(
+      'SELECT status, provider_file_id, thumbnail_provider_file_id FROM recordings WHERE id=$1',
+      [recording.id],
     );
+    expect(pending.rows).toEqual([
+      {
+        status: 'deleting',
+        provider_file_id: 'drive-file-abc',
+        thumbnail_provider_file_id: 'drive-thumb-abc',
+      },
+    ]);
+    const duringDeletion = await app!.inject({
+      headers: { cookie: owner.cookie },
+      method: 'GET',
+      url: `/api/recordings/${recording.id}/playback`,
+    });
+    expect(duringDeletion.statusCode).toBe(404);
+    const hiddenThumbnail = await app!.inject({
+      headers: { cookie: owner.cookie },
+      method: 'GET',
+      url: `/api/recordings/${recording.id}/thumbnail`,
+    });
+    expect(hiddenThumbnail.statusCode).toBe(404);
+    const deleted = await requestDeletion();
+    expect(deleted.statusCode).toBe(204);
+    // A lost response from a successful delete must be safe to retry.
+    expect((await requestDeletion()).statusCode).toBe(204);
+    expect(vi.mocked(drive.deleteDriveRecordingFile).mock.calls).toEqual([
+      ['fake-drive-access-token', 'drive-file-abc'],
+      ['fake-drive-access-token', 'drive-thumb-abc'],
+      ['fake-drive-access-token', 'drive-file-abc'],
+      ['fake-drive-access-token', 'drive-thumb-abc'],
+    ]);
+    const removed = await store!.pool.query(
+      `SELECT status, provider_file_id, thumbnail_provider_file_id,
+        encryption_iv, encryption_data_key_ciphertext, encryption_data_key_iv,
+        thumbnail_encryption_iv, thumbnail_encryption_data_key_ciphertext,
+        thumbnail_encryption_data_key_iv FROM recordings WHERE id=$1`,
+      [recording.id],
+    );
+    expect(removed.rows).toEqual([
+      {
+        status: 'deleted',
+        provider_file_id: null,
+        thumbnail_provider_file_id: null,
+        encryption_iv: null,
+        encryption_data_key_ciphertext: null,
+        encryption_data_key_iv: null,
+        thumbnail_encryption_iv: null,
+        thumbnail_encryption_data_key_ciphertext: null,
+        thumbnail_encryption_data_key_iv: null,
+      },
+    ]);
 
     device.close();
   });

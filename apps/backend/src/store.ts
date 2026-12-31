@@ -366,10 +366,6 @@ export class PostgresStore implements MilestoneStore {
     return this.recordings.finishDeletion(householdId, recordingId, actor);
   }
 
-  async cancelRecordingDeletion(recordingId: string): Promise<void> {
-    await this.recordings.cancelDeletion(recordingId);
-  }
-
   async beginRecordingUpload(input: {
     byteSize: number;
     checksumSha256: string;

@@ -545,7 +545,6 @@ export interface MilestoneStore {
     recordingId: string,
     actor: RecordingActor,
   ): Promise<boolean>;
-  cancelRecordingDeletion(recordingId: string): Promise<void>;
   beginRecordingUpload(input: {
     byteSize: number;
     checksumSha256: string;
