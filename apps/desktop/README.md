@@ -133,6 +133,13 @@ Updates keep everyone signed in and every camera paired: sessions and camera
 credentials live in the user-data folder, which updates never touch. **Never
 change `appId` or `productName`**; they name that folder.
 
+A normal Windows uninstall removes the View protocol handler and any unused
+installer pairing handoff. An update preserves both. Uninstalling the app is
+not a server-side device revocation, and the user-data folder remains to
+preserve a future reinstall. To permanently revoke access, remove the device
+from the household in Beacon before uninstalling. A full remove-data option and
+platform-specific startup cleanup need separate validation.
+
 The landing page and the one-click setup offer only what the manifest lists.
 
 Icons are rendered from `apps/web-viewer/public/favicon.svg`. After the brand

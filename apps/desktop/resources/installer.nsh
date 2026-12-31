@@ -20,9 +20,11 @@
 
 !macro customUnInstall
   ; An update runs the old uninstaller before installing the new version
-  ; (ADR 0085); keep the link handler so nothing breaks mid-update. User data
-  ; (sessions, camera credentials) is never deleted either way.
+  ; (ADR 0085); keep the link handler and pending setup through the update.
+  ; A real uninstall clears only the installer-owned, short-lived pairing
+  ; handoff, not sessions, preferences, camera credentials or other files.
   ${ifNot} ${isUpdated}
     DeleteRegKey SHCTX "Software\Classes\beaconsecureview"
+    Delete "$APPDATA\Beacon\pending-camera-setup.txt"
   ${endIf}
 !macroend
