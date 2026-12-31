@@ -303,56 +303,51 @@ describe('App', () => {
     expect(document.title).toBe('Cameras · Beacon');
   });
 
-  it('remembers a skipped guide only for the current account and keeps setup available', async () => {
-    function mount(id: string) {
-      vi.stubGlobal('WebSocket', TestSocket);
-      vi.stubGlobal(
-        'fetch',
-        vi
-          .fn()
-          .mockResolvedValueOnce({
-            json: () =>
-              Promise.resolve({
-                household: { id: 'household-1', role: 'owner' },
-                user: { email: 'owner@example.com', id },
-              }),
-            ok: true,
-            status: 200,
-          })
-          .mockResolvedValueOnce({
-            json: () => Promise.resolve({ cameras: [] }),
-            ok: true,
-            status: 200,
-          })
-          .mockResolvedValueOnce({
-            json: () => Promise.resolve({ devices: [] }),
-            ok: true,
-            status: 200,
-          }),
-      );
-
-      return render(<App />);
-    }
-    const first = mount('owner-a');
-    const skip = await screen.findByRole('button', { name: 'Skip guide' });
-    expect(
-      screen.queryByRole('button', { name: 'Add a device' }),
-    ).not.toBeInTheDocument();
-    skip.focus();
-    fireEvent.click(skip);
-    expect(
-      screen.getByRole('button', { name: 'Show setup guide' }),
-    ).toHaveFocus();
-    first.unmount();
-    const refreshed = mount('owner-a');
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Show setup guide' }),
+  it('keeps first-device setup to a single action, with the guide in Settings', async () => {
+    vi.stubGlobal('WebSocket', TestSocket);
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        const responses: Record<string, object> = {
+          '/api/auth/me': {
+            household: { id: 'h', role: 'owner' },
+            user: { email: 'owner@example.com', id: 'u' },
+          },
+          '/api/cameras': { cameras: [] },
+          '/api/devices': { devices: [] },
+          '/api/account/households': { households: [] },
+          '/api/household/sharing': { invitations: [], members: [] },
+          '/api/household/guest-links': { guestLinks: [] },
+          '/api/notification-preferences': { preferences: [] },
+          '/api/motion-retention': { days: 30 },
+          '/api/drive/status': { connected: false, configured: true },
+          '/api/account/sessions': { sessions: [] },
+          '/api/access-history': { events: [] },
+        };
+        return Promise.resolve({
+          json: () => Promise.resolve(responses[url] ?? {}),
+          ok: true,
+          status: 200,
+        });
+      }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
-    refreshed.unmount();
-    mount('owner-b');
-    await screen.findByRole('button', { name: 'Skip guide' });
-    fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
+    render(<App />);
+    const add = await screen.findByRole('button', { name: 'Add device' });
+    expect(
+      screen.queryByRole('button', { name: /setup guide|skip guide/i }),
+    ).toBeNull();
+    expect(screen.queryByText('Device setup guide')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
+    fireEvent.click(add);
+    expect(window.location.pathname).toBe('/camera-mode');
+    window.history.pushState({}, '', '/settings');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(await screen.findByText('Device setup guide')).toBeVisible();
+    const household = document.getElementById('household')!;
+    fireEvent.click(
+      within(household).getByRole('button', { name: 'Add device' }),
+    );
     expect(window.location.pathname).toBe('/camera-mode');
   });
 
@@ -1310,6 +1305,9 @@ describe('App', () => {
       window.history.replaceState({}, '', '/settings');
       render(<App />);
       await screen.findByRole('heading', { name: 'Viewing' });
+      expect(Boolean(screen.queryByText('Device setup guide'))).toBe(
+        role === 'owner' || role === 'admin',
+      );
       expect(fetch.mock.calls.some(([url]) => url === '/api/diagnostics')).toBe(
         false,
       );

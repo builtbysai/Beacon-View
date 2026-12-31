@@ -55,3 +55,7 @@ A scan does not create a pairing request; naming and explicit request are requir
 by approval on the camera. The QR scanner owns its CSS so a freshly loaded Add a device page
 never relies on a previously opened camera page. Pending codes and requests still have
 explicit cancellation and server expiry. Camera capture never starts simply by opening a link.
+
+The first-device dashboard has one setup action; the optional instructions remain available
+in Settings → Household as Device setup guide, for owners and admins. The prior
+show/skip toggle is no longer part of the setup journey.
