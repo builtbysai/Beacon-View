@@ -46,15 +46,25 @@ function renderSettings() {
 
 describe('describeWindow', () => {
   it('summarises days in plain words', () => {
+    const times = ['18:00', '23:00']
+      .map((v) =>
+        new Date('2000-01-01T' + v + ':00Z').toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZone: 'UTC',
+        }),
+      )
+      .join(' to ');
+
     const window = { end: '23:00', start: '18:00', timeZone: 'UTC' };
     expect(describeWindow({ ...window, days: [1, 2, 3, 4, 5] })).toBe(
-      'Mon to Fri, 18:00 to 23:00',
+      `Mon to Fri, ${times}`,
     );
     expect(describeWindow({ ...window, days: [0, 1, 2, 3, 4, 5, 6] })).toBe(
-      'Every day, 18:00 to 23:00',
+      `Every day, ${times}`,
     );
     expect(describeWindow({ ...window, days: [0, 6] })).toBe(
-      'Sun, Sat, 18:00 to 23:00',
+      `Sun, Sat, ${times}`,
     );
   });
 });
@@ -217,5 +227,43 @@ describe('HouseholdModeBar', () => {
     expect(
       await screen.findByText('Motion alerts are muted.'),
     ).toBeInTheDocument();
+  });
+});
+
+it('keeps weekend overnight intent local until saved and blocks cleared or identical times', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(respond(base))
+    .mockResolvedValueOnce(respond(base));
+  vi.stubGlobal('fetch', fetchMock);
+  renderSettings();
+  fireEvent.click(
+    await screen.findByRole('switch', { name: 'Follow a weekly schedule' }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Weekends' }));
+  expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: 'Monday' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  const until = screen.getByLabelText('Until');
+  const save = screen.getByRole('button', { name: 'Save schedule' });
+  for (const value of ['', '18:00']) {
+    fireEvent.change(until, { target: { value } });
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('alert')).toBeVisible();
+  }
+  fireEvent.change(until, { target: { value: '00:00' } });
+  expect(screen.getByText(/the next day/)).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  fireEvent.click(save);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  expect(
+    JSON.parse((fetchMock.mock.calls[1]![1] as { body: string }).body),
+  ).toMatchObject({
+    schedule: { windows: [{ days: [0, 6], start: '18:00', end: '00:00' }] },
   });
 });
