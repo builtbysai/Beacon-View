@@ -1,3 +1,12 @@
+type ProducerProgress =
+  | 'Waking camera'
+  | 'Source ready'
+  | 'Offer sent'
+  | 'Answer received'
+  | 'Transport connected'
+  | 'Video encoding'
+  | 'Waiting for encoded frames'
+  | 'Connection closed';
 type ProducerState =
   'offline' | 'reconnecting' | 'waiting' | 'streaming' | 'error';
 
@@ -58,6 +67,13 @@ export class BrowserProducer {
   #retry = 0;
   #timer: number | null = null;
   #generation = 0;
+  readonly #sampling = new Map<RTCPeerConnection, number>();
+  #stopSample(peer: RTCPeerConnection) {
+    const timer = this.#sampling.get(peer);
+    if (timer !== undefined) window.clearTimeout(timer);
+    this.#sampling.delete(peer);
+  }
+
   readonly #pending = new Map<string, symbol>();
 
   constructor(
@@ -74,6 +90,11 @@ export class BrowserProducer {
     /** Someone is (or stopped) talking through this camera. Camera Mode
      * shows it, so incoming audio is never silent to the person here. */
     private readonly onTalking: (talking: boolean) => void = () => undefined,
+    private readonly onProgress?: (
+      stage: ProducerProgress,
+      encoded?: number,
+      sent?: number,
+    ) => void,
   ) {}
 
   start(): void {
@@ -89,12 +110,14 @@ export class BrowserProducer {
     this.#timer = null;
     for (const [connectionId, peer] of this.#peers) {
       this.#send({ connectionId, type: 'disconnect' });
+      this.#stopSample(peer);
       peer.close();
       this.#dropTalk(connectionId);
     }
     this.#clearTalk();
     this.#pending.clear();
     this.#peers.clear();
+    for (const key of this.#sampling.keys()) this.#stopSample(key);
     this.#socket?.close(1000, 'Camera mode stopped');
     this.#socket = null;
     this.onState('offline', 0, this.#retry);
@@ -136,6 +159,7 @@ export class BrowserProducer {
         this.#clearTalk();
         this.#pending.clear();
         this.#peers.clear();
+        for (const key of this.#sampling.keys()) this.#stopSample(key);
         this.onState('error', 0, this.#retry);
         return;
       }
@@ -150,6 +174,7 @@ export class BrowserProducer {
       if (this.#pending.has(id) || this.#peers.has(id)) return;
       const ticket = Symbol();
       this.#pending.set(id, ticket);
+      this.onProgress?.('Waking camera');
       const pending = () =>
         generation === this.#generation && this.#pending.get(id) === ticket;
       let stream: MediaStream;
@@ -181,6 +206,7 @@ export class BrowserProducer {
         iceTransportPolicy: message.iceTransportPolicy,
       });
       this.#peers.set(message.connectionId, peer);
+      this.onProgress?.('Source ready');
       this.#waitingForAnswer.set(peer, []);
       const live = () =>
         generation === this.#generation && this.#peers.get(id) === peer;
@@ -216,6 +242,63 @@ export class BrowserProducer {
       peer.onconnectionstatechange = () => {
         if (!live()) return;
         if (peer.connectionState === 'connected') {
+          this.onProgress?.('Transport connected');
+          if (
+            this.onProgress &&
+            typeof peer.getStats === 'function' &&
+            !this.#sampling.has(peer)
+          ) {
+            let samples = 0;
+            const check = async () => {
+              if (!live() || peer.connectionState !== 'connected') return;
+              try {
+                const report = await peer.getStats();
+                if (!live() || peer.connectionState !== 'connected') return;
+                let encoded = 0,
+                  sent = 0;
+                report.forEach((entry) => {
+                  const row = entry as {
+                    type?: string;
+                    kind?: string;
+                    mediaType?: string;
+                    framesEncoded?: number;
+                    framesSent?: number;
+                  };
+                  if (
+                    row.type !== 'outbound-rtp' ||
+                    (row.kind ?? row.mediaType) !== 'video'
+                  )
+                    return;
+                  if (
+                    Number.isSafeInteger(row.framesEncoded) &&
+                    (row.framesEncoded ?? 0) > 0
+                  )
+                    encoded += row.framesEncoded ?? 0;
+                  if (
+                    Number.isSafeInteger(row.framesSent) &&
+                    (row.framesSent ?? 0) > 0
+                  )
+                    sent += row.framesSent ?? 0;
+                });
+                this.onProgress?.(
+                  encoded ? 'Video encoding' : 'Waiting for encoded frames',
+                  encoded,
+                  sent,
+                );
+              } catch {
+                /* Stats may be unavailable on older browsers. */
+              }
+              if (live() && ++samples < 5)
+                this.#sampling.set(
+                  peer,
+                  window.setTimeout(() => void check(), 2000),
+                );
+            };
+            this.#sampling.set(
+              peer,
+              window.setTimeout(() => void check(), 500),
+            );
+          }
           this.#send({
             connectionId: message.connectionId,
             type: 'connected',
@@ -237,6 +320,7 @@ export class BrowserProducer {
         sdp: offer.sdp,
         type: 'offer',
       });
+      this.onProgress?.('Offer sent');
       return;
     }
     if (message.type === 'ice-restart') {
@@ -286,6 +370,7 @@ export class BrowserProducer {
         )
           return;
         this.#waitingForAnswer.delete(peer);
+        this.onProgress?.('Answer received');
         for (const candidate of queue) await peer.addIceCandidate(candidate);
       } catch {
         // A failed negotiation belongs to this viewer, not the entire host.
@@ -361,6 +446,8 @@ export class BrowserProducer {
     this.#pending.delete(connectionId);
     const peer = this.#peers.get(connectionId);
     this.#peers.delete(connectionId);
+    if (peer) this.onProgress?.('Connection closed');
+    if (peer) this.#stopSample(peer);
     peer?.close();
     this.#dropTalk(connectionId);
     if (!this.#peers.size && this.#pending.size) return;
@@ -382,12 +469,14 @@ export class BrowserProducer {
       socket.close();
     }
     for (const [connectionId, peer] of this.#peers) {
+      this.#stopSample(peer);
       peer.close();
       this.#dropTalk(connectionId);
     }
     this.#clearTalk();
     this.#pending.clear();
     this.#peers.clear();
+    for (const key of this.#sampling.keys()) this.#stopSample(key);
     const attempt = this.#retry++;
     const delay = Math.min(1_000 * 2 ** Math.min(attempt, 4), 16_000);
     this.onState(state, 0, this.#retry);

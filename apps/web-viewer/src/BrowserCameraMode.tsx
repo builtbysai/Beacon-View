@@ -177,6 +177,7 @@ export function BrowserCameraMode({
   const [deviceName, setDeviceName] = useState(initialDeviceName);
   const [state, setState] = useState('offline');
   const [viewerCount, setViewerCount] = useState(0);
+  const [lastMediaStep, setLastMediaStep] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const [registrationConflict, setRegistrationConflict] = useState(false);
   const [error, setError] = useState('');
@@ -820,6 +821,18 @@ export function BrowserCameraMode({
             )}`,
           ),
         setTalking,
+        (stage, encoded, sent) => {
+          if (
+            activeSourceKey.current !== deviceId ||
+            generation !== startGeneration.current
+          )
+            return;
+          setLastMediaStep(
+            encoded === undefined
+              ? stage
+              : stage + ' · ' + encoded + ' encoded · ' + sent + ' sent',
+          );
+        },
       );
       producerRef.current.start();
       if (!desktopBridge() && result.device?.id && prepareCameraHandoff()) {
@@ -884,6 +897,7 @@ export function BrowserCameraMode({
     setActiveCameraId(null);
     desktopBridge()?.setCameraResume?.(null);
     setState('offline');
+    setLastMediaStep('');
     setViewerCount(0);
     void wakeLockRef.current?.release();
     wakeLockRef.current = null;
@@ -1097,6 +1111,11 @@ export function BrowserCameraMode({
           >
             <div className="broadcast-settings-panel">
               <h2 id="cameraSettingsTitle">Camera settings</h2>
+              {lastMediaStep && (
+                <p className="local-hint">
+                  Last viewer connection: {lastMediaStep}
+                </p>
+              )}
               {retryCount > 0 && (
                 <p className="local-hint" role="status">
                   {retryCount} reconnect{retryCount === 1 ? '' : 's'} so far

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { describeAttempt, startMediaAttempt } from './live-video-attempt';
+
+describe('local media milestones', () => {
+  it('reports signaling, transport and presentation independently', () => {
+    const run = startMediaAttempt(100);
+    expect(describeAttempt(run.mark('answer', 120))).toContain(
+      'Checking network',
+    );
+    expect(describeAttempt(run.mark('transport', 200))).toContain(
+      'Waiting for picture',
+    );
+    expect(describeAttempt(run.mark('presented', 350))).toContain('250 ms');
+    expect(run.mark('presented', 900).timing.presented).toBe(250);
+    expect(describeAttempt(run.finish(false))).toBe('Stopped after video');
+  });
+  it('records only bounded numeric video observations and distinguishes fallback', () => {
+    const run = startMediaAttempt(0);
+    const report = new Map([
+      [
+        'v',
+        {
+          type: 'inbound-rtp',
+          kind: 'video',
+          framesReceived: 18,
+          framesDecoded: 7,
+          ip: 'synthetic.invalid',
+          sdp: 'private',
+        },
+      ],
+      ['a', { type: 'inbound-rtp', kind: 'audio', framesReceived: 500 }],
+    ]);
+    const stats = run.sample(report);
+    expect(stats).toEqual({
+      result: 'pending',
+      timing: {},
+      received: 18,
+      decoded: 7,
+    });
+    expect(describeAttempt(run.mark('playback', 30))).toContain('estimated');
+    expect(startMediaAttempt(100).finish(true)).toEqual({
+      result: 'retrying',
+      timing: {},
+    });
+  });
+  it('reports a transport timeout without claiming a picture', () => {
+    const run = startMediaAttempt(0);
+    run.mark('transport', 45);
+    expect(describeAttempt(run.finish(true))).toMatch(/without a frame/);
+  });
+});

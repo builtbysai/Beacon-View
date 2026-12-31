@@ -107,6 +107,56 @@ afterEach(() => {
 });
 
 describe('BrowserProducer', () => {
+  it('only samples whitelisted outbound video counters while a viewer is current', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const stage = vi.fn();
+    const producer = new BrowserProducer(
+      'camera',
+      stream,
+      vi.fn(),
+      undefined,
+      undefined,
+      undefined,
+      stage,
+    );
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    const connectionId = '00000000-0000-4000-8000-000000000011';
+    socket.emit({
+      connectionId,
+      iceServers: [],
+      iceTransportPolicy: 'all',
+      type: 'viewer-ready',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    const peer = FakePeer.instances[0]!;
+    const getStats = vi.fn().mockResolvedValue(
+      new Map([
+        [
+          'v',
+          {
+            type: 'outbound-rtp',
+            kind: 'video',
+            framesEncoded: 51,
+            framesSent: 44,
+            address: 'never-copy',
+          },
+        ],
+        ['a', { type: 'outbound-rtp', kind: 'audio', framesSent: 902 }],
+      ]),
+    );
+    Object.assign(peer, { getStats, connectionState: 'connected' });
+    peer.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(550);
+    expect(stage).toHaveBeenLastCalledWith('Video encoding', 51, 44);
+    producer.stop();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(getStats).toHaveBeenCalledTimes(1);
+  });
+
   it('retains viewer ICE until the answer is installed without retiring the camera socket', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeer);

@@ -1,3 +1,8 @@
+import {
+  startMediaAttempt,
+  describeAttempt,
+  type MediaAttempt,
+} from './live-video-attempt';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { markBusy } from './busy';
 import { useCastToTv } from './cast-sender';
@@ -204,6 +209,7 @@ export function LiveVideo({
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [attempt, setAttempt] = useState(0);
   const [retryDisplay, setRetryDisplay] = useState(0);
+  const [attemptTrace, setAttemptTrace] = useState<MediaAttempt | null>(null);
   const [quality, setQuality] = useState<StreamQuality | null>(null);
   const [listening, setListening] = useState(false);
   // Whether the camera actually sends sound on this connection (null until
@@ -571,6 +577,7 @@ export function LiveVideo({
     setCameraSound(null);
     setPermissions({ canListen: true, canTalk: true });
     if (!enabled || privacyMode) {
+      setAttemptTrace(null);
       setStatus(privacyMode ? 'privacy on' : 'stream unavailable');
       return;
     }
@@ -582,6 +589,8 @@ export function LiveVideo({
       previousCameraId.current = camera.id;
     }
     const currentGeneration = generation.current.next();
+    const trace = startMediaAttempt();
+    setAttemptTrace({ timing: {}, result: 'pending' });
     let active = true;
     let completed = false;
     let disconnectGraceTimer: number | null = null;
@@ -652,6 +661,7 @@ export function LiveVideo({
         !generation.current.isCurrent(currentGeneration)
       )
         return;
+      setAttemptTrace(trace.finish(mayRetry(reason)));
       completed = true;
       cleanup();
       const nextRetry = retryCount.current;
@@ -688,6 +698,7 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'ready') {
+        setAttemptTrace(trace.mark('signaling'));
         if (peerRef.current) return;
         setPermissions({
           canListen: message.canListen !== false,
@@ -762,6 +773,13 @@ export function LiveVideo({
                   video.srcObject !== stream
                 )
                   return;
+                setAttemptTrace(
+                  trace.mark(
+                    typeof video.requestVideoFrameCallback === 'function'
+                      ? 'presented'
+                      : 'playback',
+                  ),
+                );
                 shown.current = true;
                 needsResumeFrame.current = false;
                 displayed = true;
@@ -814,6 +832,7 @@ export function LiveVideo({
               window.clearTimeout(disconnectGraceTimer);
             disconnectGraceTimer = null;
 
+            setAttemptTrace(trace.mark('transport'));
             setStatus('connected');
             if (!compact) {
               if (qualityTimer.current !== null)
@@ -879,6 +898,7 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'offer') {
+        setAttemptTrace(trace.mark('offer'));
         await peer.setRemoteDescription({
           sdp: message.sdp,
           type: 'offer',
@@ -927,6 +947,7 @@ export function LiveVideo({
             type: 'answer',
           }),
         );
+        setAttemptTrace(trace.mark('answer'));
       } else if (message.type === 'ice') {
         if (peer.remoteDescription) {
           await peer.addIceCandidate(message.candidate);
@@ -940,6 +961,8 @@ export function LiveVideo({
       const report = await peer.getStats();
       if (peerRef.current !== peer) return;
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
+      if (completed) return;
+      setAttemptTrace(trace.sample(report));
       const sample = readStreamQuality(report, previousBytes.current);
       if (!sample) return;
       previousBytes.current = sample.previous;
@@ -1425,6 +1448,15 @@ export function LiveVideo({
               ))}
               <small>Viewer names stay private in this live view.</small>
             </div>
+            {attemptTrace && (
+              <p role="status">{describeAttempt(attemptTrace)}</p>
+            )}
+            {attemptTrace?.received !== undefined && (
+              <p>
+                Received {attemptTrace.received} · Decoded{' '}
+                {attemptTrace.decoded ?? 'unknown'}
+              </p>
+            )}
             {quality && (
               <dl className="stream-quality" aria-label="Live stream quality">
                 <div>
