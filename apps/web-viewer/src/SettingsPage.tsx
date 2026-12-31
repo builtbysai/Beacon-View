@@ -62,8 +62,7 @@ type SettingsSection =
   | 'access'
   | 'data'
   | 'security'
-  | 'account'
-  | 'privacy';
+  | 'account';
 
 const legacySectionAliases: Record<string, string> = {
   alerts: 'notifications',
@@ -80,7 +79,7 @@ const sectionGroups: Array<{ label: string; sections: SettingsSection[] }> = [
     label: 'This device',
     sections: ['computer', 'audio', 'viewing', 'apps'],
   },
-  { label: 'Account', sections: ['account', 'security', 'privacy'] },
+  { label: 'Account', sections: ['account', 'security'] },
 ];
 
 const sectionInfo: Record<SettingsSection, { label: string; icon: IconName }> =
@@ -99,7 +98,6 @@ const sectionInfo: Record<SettingsSection, { label: string; icon: IconName }> =
     data: { label: 'Data & storage', icon: 'cloud' },
     security: { label: 'Security', icon: 'shield' },
     account: { label: 'Account', icon: 'user' },
-    privacy: { label: 'Privacy', icon: 'lock' },
   };
 
 const sectionText: Record<SettingsSection, [string, string]> = {
@@ -130,10 +128,6 @@ const sectionText: Record<SettingsSection, [string, string]> = {
   security: [
     'Security',
     'Review signed-in browsers and security-relevant camera access.',
-  ],
-  privacy: [
-    'Privacy',
-    'Understand the data Beacon keeps and where to find the full details.',
   ],
 };
 const titleOf = (section: SettingsSection) => sectionText[section][0];
@@ -183,7 +177,6 @@ export function SettingsPage({
       apps: true,
       account: true,
       security: manager,
-      privacy: true,
     }),
     [desktopApp, manager, canReceiveAlerts],
   );
@@ -396,6 +389,19 @@ export function SettingsPage({
               available={googleAvailable}
             />
           </div>
+          <a
+            id="privacy"
+            className="settings-row settings-privacy-link"
+            href="/trust?from=settings"
+          >
+            <div className="settings-row-identity">
+              <div>
+                <strong>Trust &amp; privacy</strong>
+                <p>Capture, sharing and data retention</p>
+              </div>
+            </div>
+            <Icon name="chevronRight" />
+          </a>
         </div>
         <div className="settings-card settings-card-danger settings-danger-card">
           <SettingsRow
@@ -408,49 +414,6 @@ export function SettingsPage({
             >
               Delete account
             </button>
-          </SettingsRow>
-        </div>
-      </>
-    ),
-    privacy: (
-      <>
-        <div className="settings-card privacy-settings-card">
-          <div className="privacy-settings-intro">
-            <h3>Your privacy defaults</h3>
-            <p>
-              The important parts are summarized here. Full technical details
-              remain on Trust &amp; privacy.
-            </p>
-          </div>
-          <div className="privacy-settings-facts">
-            <div>
-              <strong>Motion history</strong>
-              <span>
-                Event time, camera and motion metadata follow your retention
-                setting.
-              </span>
-            </div>
-            <div>
-              <strong>Security activity</strong>
-              <span>
-                Session and access history is shown without a device
-                fingerprint.
-              </span>
-            </div>
-            <div>
-              <strong>Cloud storage</strong>
-              <span>
-                Google Drive is optional and recording is controlled separately.
-              </span>
-            </div>
-          </div>
-          <SettingsRow
-            title="Trust & privacy"
-            description="Capture, sharing, retention and account-data details."
-          >
-            <a className="secondary button-link" href="/trust">
-              View details
-            </a>
           </SettingsRow>
         </div>
       </>

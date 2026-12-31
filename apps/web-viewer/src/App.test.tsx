@@ -630,6 +630,9 @@ describe('App', () => {
       }),
     ).toBeVisible();
     expect(screen.queryByText('Welcome to Beacon')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('link', { name: 'Back to Settings' })[0],
+    ).toHaveAttribute('href', '/settings?section=privacy');
   });
 
   it('prevents duplicate password submissions and recovers after an error', async () => {
@@ -1412,6 +1415,16 @@ describe('App', () => {
     ).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe('/settings');
 
+    expect(
+      within(
+        screen.getByRole('navigation', { name: 'Settings sections' }),
+      ).queryByRole('link', { name: /^Privacy$/ }),
+    ).toBeNull();
+    expect(
+      within(document.getElementById('account')!).getByRole('link', {
+        name: /Trust & privacy/,
+      }),
+    ).toHaveAttribute('href', '/trust?from=settings');
     fireEvent.click(await screen.findByRole('link', { name: /^Account$/ }));
     expect(window.location.pathname + window.location.search).toBe(
       '/settings?section=account',
