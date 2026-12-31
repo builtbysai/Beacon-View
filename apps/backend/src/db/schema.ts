@@ -574,6 +574,12 @@ export const deviceCredentials = pgTable(
     // Rotation (V22): the credential this one replaced stays valid until the
     // new one is first used, so a lost reply cannot lock the camera out.
     previousCredentialHash: text('previous_credential_hash'),
+    // V2: a pending hash proves possession on a separate commit route only.
+    pendingCredentialHash: text('pending_credential_hash'),
+    pendingCredentialExpiresAt: timestamp('pending_credential_expires_at', {
+      withTimezone: true,
+    }),
+    rotationV2: boolean('rotation_v2').notNull().default(false),
     rotatedAt: timestamp('rotated_at', { withTimezone: true }),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -586,6 +592,13 @@ export const deviceCredentials = pgTable(
     uniqueIndex('device_credentials_hash_unique').on(table.credentialHash),
     uniqueIndex('device_credentials_previous_hash_unique').on(
       table.previousCredentialHash,
+    ),
+    uniqueIndex('device_credentials_pending_hash_unique').on(
+      table.pendingCredentialHash,
+    ),
+    check(
+      'device_credentials_pending_pair_check',
+      sql`(${table.pendingCredentialHash} IS NULL) = (${table.pendingCredentialExpiresAt} IS NULL)`,
     ),
   ],
 );

@@ -302,6 +302,13 @@
       "when": 1798603301812,
       "tag": "0042_reverse_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798744011264,
+      "tag": "0043_device_rotation_v2",
+      "breakpoints": true
     }
   ]
 }
