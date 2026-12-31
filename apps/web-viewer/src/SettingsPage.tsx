@@ -213,7 +213,11 @@ export function SettingsPage({
       (legacySectionAliases[requestedSection] ?? requestedSection);
     if (!target) return;
     const timer = setTimeout(() => {
-      document.getElementById(target)?.scrollIntoView({ block: 'start' });
+      const destination = document.getElementById(target);
+      if (!destination?.closest('.settings-sections')) return;
+      if (!destination) return;
+      destination.scrollIntoView({ block: 'start' });
+      destination.focus({ preventScroll: true });
     }, 150);
     return () => clearTimeout(timer);
   }, [requestedSection]);
@@ -470,6 +474,7 @@ export function SettingsPage({
             <section
               key={section}
               id={section}
+              tabIndex={-1}
               className="settings-section"
               ref={(element) => {
                 sectionRefs.current[section] = element;

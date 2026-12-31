@@ -1354,6 +1354,15 @@ function AppShell() {
         <Sidebar
           email={user.email}
           avatarUrl={user.avatarUrl}
+          onDownloads={() => {
+            if (page === 'settings' && settingsSection === 'apps') {
+              const target = document.getElementById('apps');
+              target?.scrollIntoView({ block: 'start' });
+              target?.focus({ preventScroll: true });
+              return;
+            }
+            navigate('settings', '?section=apps');
+          }}
           onLogout={() => void logout()}
           items={(['dashboard', 'cameras', 'events', 'settings'] as const).map(
             (item) => ({
