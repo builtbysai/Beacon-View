@@ -213,7 +213,7 @@ const activityLabels: Record<string, string> = {
   recording_deleted: 'Recording deleted',
   recording_share_link_created: 'Recording share link created',
   recording_share_link_revoked: 'Recording share link revoked',
-  live_view_started: 'Live view started',
+  live_view_started: 'Live view authorized',
   live_view_rejected: 'Live view rejected',
   motion_settings_changed: 'Motion settings changed',
   motion_history_cleared: 'Motion history cleared',
