@@ -396,6 +396,19 @@ describe('App', () => {
     const fetchMock = vi
       .fn<(url: string, init?: RequestInit) => Promise<unknown>>()
       .mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/api/household/invitations/preview') {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({
+                invitedEmail: 'member@example.com',
+                invitedBy: 'Fixture owner',
+                access: 'View shared cameras',
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              }),
+          });
+        }
         if (url === '/api/household/invitations/accept') {
           expect(init?.body).toBe(
             JSON.stringify({ token: 'invite-token-abc' }),
@@ -444,6 +457,7 @@ describe('App', () => {
       '/api/household/invitations/accept',
       expect.anything(),
     );
+    await waitFor(() => expect(join).toBeEnabled());
     fireEvent.click(join);
 
     expect(await screen.findByText('You joined the household.')).toBeVisible();
@@ -459,6 +473,132 @@ describe('App', () => {
       }),
     );
     expect(window.sessionStorage.getItem('beacon_pending_invite')).toBeNull();
+  });
+
+  it.each([
+    { status: 400, wrongAccount: false },
+    { status: 200, wrongAccount: true },
+  ])(
+    'blocks join when the invitation is unavailable or belongs to another account',
+    async ({ status, wrongAccount }) => {
+      window.sessionStorage.setItem('beacon_pending_invite', 'fixture-invite');
+      const validDetails = {
+        invitedEmail: wrongAccount
+          ? 'someone-else@example.com'
+          : 'member@example.com',
+        invitedBy: 'Fixture owner',
+        access: 'View shared cameras',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      const fetchMock = vi.fn((url: string) =>
+        Promise.resolve({
+          ok:
+            url === '/api/household/invitations/preview'
+              ? status === 200
+              : true,
+          status: url === '/api/household/invitations/preview' ? status : 200,
+          json: () =>
+            Promise.resolve(
+              url === '/api/auth/me'
+                ? {
+                    household: { id: 'h', role: 'viewer' },
+                    user: { id: 'u', email: 'member@example.com' },
+                  }
+                : url === '/api/household/invitations/preview'
+                  ? status === 200
+                    ? validDetails
+                    : { error: 'Invitation unavailable' }
+                  : url === '/api/cameras'
+                    ? { cameras: [] }
+                    : { devices: [] },
+            ),
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      render(<App />);
+      expect(
+        await screen.findByRole('heading', { name: 'Invitation unavailable' }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Join household' }),
+      ).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        '/api/household/invitations/accept',
+        expect.anything(),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(
+        screen.queryByRole('heading', { name: 'Invitation unavailable' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('requires a verified preview, allows retry after a temporary error and never auto-accepts', async () => {
+    window.sessionStorage.setItem('beacon_pending_invite', 'fixture-invite');
+    let resolvePreview: ((value: unknown) => void) | undefined;
+    let previewCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/household/invitations/preview') {
+        previewCalls += 1;
+        if (previewCalls === 1)
+          return new Promise((resolve) => {
+            resolvePreview = resolve;
+          });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              invitedEmail: 'member@example.com',
+              invitedBy: 'Fixture owner',
+              access: 'View shared cameras',
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve(
+            url === '/api/auth/me'
+              ? {
+                  household: { id: 'h', role: 'viewer' },
+                  user: { id: 'u', email: 'member@example.com' },
+                }
+              : url === '/api/cameras'
+                ? { cameras: [] }
+                : { devices: [] },
+          ),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(
+      await screen.findByRole('button', { name: 'Join household' }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled();
+    act(() => {
+      resolvePreview?.({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({ error: 'Temporary failure' }),
+      });
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Try again' }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: 'Join household' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('button', { name: 'Join household' }),
+    ).toBeEnabled();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/household/invitations/accept',
+      expect.anything(),
+    );
   });
 
   it('keeps trust readable when reached with an active household session', async () => {
