@@ -21,9 +21,9 @@ function ago(at: number, now = Date.now()): string {
 export function UpdateStatusCard() {
   const web = useAppUpdate();
   const desktop = desktopBridge();
-  const [checked, setChecked] = useState<'idle' | 'checking' | 'current'>(
-    'idle',
-  );
+  const [checked, setChecked] = useState<
+    'idle' | 'checking' | 'current' | 'unavailable'
+  >('idle');
   return (
     <SettingsCard aria-label="Updates">
       <SettingsRow
@@ -31,9 +31,11 @@ export function UpdateStatusCard() {
         description={
           web.pending
             ? 'A new version of Beacon is ready.'
-            : checked === 'current'
-              ? 'You have the latest version.'
-              : 'Beacon updates itself on the web. Reload to pick up a new version.'
+            : checked === 'unavailable'
+              ? 'Could not verify the latest version. Try again when connected.'
+              : checked === 'current'
+                ? 'You have the latest version.'
+                : 'Beacon updates itself on the web. Reload to pick up a new version.'
         }
       >
         {web.pending ? (
@@ -48,7 +50,11 @@ export function UpdateStatusCard() {
               setChecked('checking');
               void web
                 .checkNow()
-                .then((newer) => setChecked(newer ? 'idle' : 'current'));
+                .then((newer) =>
+                  setChecked(
+                    newer === null ? 'unavailable' : newer ? 'idle' : 'current',
+                  ),
+                );
             }}
             type="button"
           >

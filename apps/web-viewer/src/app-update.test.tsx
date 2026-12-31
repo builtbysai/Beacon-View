@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { currentEntry, isUpdateAvailable, latestEntry } from './app-update';
 import { markBusy } from './busy';
+import { useAppUpdate } from './app-update';
 import { UpdateBanner } from './UpdateBanner';
 
 describe('update checks', () => {
@@ -88,6 +89,27 @@ describe('UpdateBanner', () => {
     render(<UpdateBanner />);
     await act(() => vi.advanceTimersByTimeAsync(21_000));
   }
+
+  it('distinguishes an unreachable build manifest from a confirmed current version', async () => {
+    let update!: ReturnType<typeof useAppUpdate>;
+    function Probe() {
+      update = useAppUpdate();
+      return null;
+    }
+    render(<Probe />);
+    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => {
+      expect(await update.checkNow()).toBeNull();
+    });
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve({ entry: 'assets/index-OLD123.js' }),
+    } as Response);
+    await act(async () => {
+      expect(await update.checkNow()).toBe(false);
+    });
+    expect(update.pending).toBe(false);
+  });
 
   it('offers the update once a newer build is deployed, and Later puts it away', async () => {
     render(<UpdateBanner />);
