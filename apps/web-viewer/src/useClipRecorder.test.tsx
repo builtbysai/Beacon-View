@@ -14,6 +14,16 @@ vi.mock('./api', () => ({
   request: mocks.request,
 }));
 
+vi.mock('./clip-crypto', () => ({
+  encryptClipChunked: () =>
+    Promise.resolve({
+      blob: new Blob(['encrypted']),
+      dataKey: 'data-key',
+      iv: 'encryption-iv',
+      sha256: 'a'.repeat(64),
+    }),
+}));
+
 vi.mock('./recording-capture', () => ({
   ClipRecorder: class ClipRecorder {
     mimeType = 'video/webm';
@@ -71,6 +81,47 @@ it('retries a failed Drive upload without recording the clip again', async () =>
       ([path]) => path === '/api/recordings/recording-1/upload-session',
     ),
   ).toHaveLength(1);
+});
+
+it('cancels a held retry on access loss even if Drive responds late', async () => {
+  mocks.request
+    .mockResolvedValueOnce({ recording: { id: 'held' } })
+    .mockResolvedValueOnce({ uploadUrl: 'https://drive.example/session' });
+  let finishPut!: (id: string) => void;
+  const put = new Promise<string>((resolve) => {
+    finishPut = resolve;
+  });
+  mocks.upload
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(put);
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('camera-1', allowed),
+    { initialProps: true },
+  );
+  act(() => result.current.start({} as MediaStream));
+  await waitFor(() => expect(result.current.state.status).toBe('recording'));
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.hasPendingUpload).toBe(true));
+  act(() => {
+    result.current.retry();
+    result.current.retry();
+  });
+  expect(mocks.upload).toHaveBeenCalledTimes(2);
+  expect(mocks.upload.mock.calls[1]?.[1]).toBe(mocks.upload.mock.calls[0]?.[1]);
+  rerender(false);
+  expect(result.current.hasPendingUpload).toBe(false);
+  expect((mocks.upload.mock.calls[1]?.[2] as AbortSignal).aborted).toBe(true);
+  await act(async () => {
+    finishPut('late-file');
+    await put;
+  });
+  act(() => result.current.retry());
+  expect(result.current.state.status).toBe('failed');
+  expect(mocks.request).toHaveBeenLastCalledWith(
+    '/api/recordings/held/fail',
+    expect.anything(),
+  );
+  expect(mocks.upload).toHaveBeenCalledTimes(2);
 });
 
 /** A minimal fake MediaStreamTrack/MediaStream good enough to exercise the

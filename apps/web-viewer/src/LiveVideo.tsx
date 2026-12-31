@@ -263,7 +263,7 @@ export function LiveVideo({
   const [statsOpen, setStatsOpen] = useState(false);
   const hideControlsTimer = useRef<number | null>(null);
   const [renaming, setRenaming] = useState(false);
-  const clip = useClipRecorder(camera.id);
+  const clip = useClipRecorder(camera.id, canRecord && !privacyMode);
   // Matches CameraTile's grouped-by-host convention: the device is the
   // user-facing "camera", so its name leads; the source's own name (e.g.
   // "Rear camera") is secondary and only shown when it actually differs.
