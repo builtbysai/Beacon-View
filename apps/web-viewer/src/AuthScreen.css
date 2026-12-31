@@ -347,7 +347,7 @@
     grid-template-rows: auto 1fr auto;
   }
   .auth .stage {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     align-content: center;
     padding-block: 28px;
@@ -357,6 +357,7 @@
   }
   .auth .card {
     justify-self: center;
+    min-width: 0;
   }
 }
 
@@ -387,10 +388,24 @@
   .auth .card-head h2 {
     font-size: 1.75rem;
   }
-  .auth input,
+  .auth input {
+    min-height: 46px;
+    height: auto;
+    padding-block: 10px;
+  }
   .auth .primary,
   .auth .google {
-    height: 46px;
+    min-height: 46px;
+    height: auto;
+    padding: 10px;
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .auth .labelrow,
+  .auth .footlinks {
+    flex-wrap: wrap;
+    gap: 6px 12px;
   }
   .auth .foot {
     align-items: flex-start;
