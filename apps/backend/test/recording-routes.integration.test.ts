@@ -896,6 +896,8 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/recordings/${recordingId}/share-links`,
     });
     expect(share.statusCode).toBe(201);
+    expect(share.headers['cache-control']).toBe('no-store, private');
+    expect(share.json<{ id: string }>().id).toEqual(expect.any(String));
     const { token, url } = share.json<{
       token: string;
       url: string;
