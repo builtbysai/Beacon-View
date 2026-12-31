@@ -47,13 +47,69 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     private val sessions = mutableMapOf<String, WebRtcCameraSession>()
     private lateinit var api: BeaconApi
     private lateinit var credential: String
-    private var media: CameraMediaSource? = null
+    @Volatile private var media: CameraMediaSource? = null
     private var signaling: CameraSignalingClient? = null
     private var signalingOnline = false
+    private val ecoPolicy = EcoCapturePolicy()
+    private val ecoPreference by lazy { EcoPreference(applicationContext) }
+    @Volatile private var foregroundAuthorized = false
+    private var coolingPaused = false
+    private var ecoMonitor: kotlinx.coroutines.Job? = null
+    private var lastEcoProfile = SensorProfile.Standard
+
+    private fun captureProfile(viewers: Int = sessions.size): SensorProfile {
+        val thermal = ThermalStatus.current(getSystemService(Context.POWER_SERVICE) as? PowerManager)
+        return ecoPolicy.decide(
+            android.os.SystemClock.elapsedRealtime(),
+            ecoPreference.enabled,
+            viewers,
+            CameraRuntime.state.value.recordingActive,
+            thermal,
+            captureAllowed(foregroundAuthorized, privacyGate.privacyEnabled, hasCameraPermission()),
+        )
+    }
+
+    private fun updateCaptureDemand(viewers: Int = sessions.size) {
+        if (privacyGate.privacyEnabled || !::credential.isInitialized || selectedCamera == null) return
+        val next = captureProfile(viewers)
+        if (next == SensorProfile.Stopped) {
+            if (!coolingPaused) {
+                coolingPaused = true
+                invalidateCapture()
+                val old = media
+                media = null
+                sessions.keys.toList().forEach(::closeViewer)
+                old?.close()
+                CameraRuntime.update { it.copy(cameraEnabled = false, energyLabel = next.label, diagnostic = "Capture paused: check heat and permissions") }
+                showForegroundStatus(captureActive = false)
+            }
+            return
+        }
+        if (coolingPaused) {
+            coolingPaused = false
+            startLocalPreview()
+            showForegroundStatus(captureActive = media != null)
+        }
+        if (next == lastEcoProfile || CameraRuntime.state.value.recordingActive) return
+        if (media?.adjustProfile(next) == true) lastEcoProfile = next
+    }
+
     private var initializing = false
     private var cameras: List<RegisteredCameraSource> = emptyList()
     private var selectedCamera: RegisteredCameraSource? = null
-    private var captureGeneration = 0
+    private val clipOwner = ClipOwner()
+    @Volatile private var captureGeneration = 0
+
+    private fun invalidateCapture() {
+        captureGeneration++
+        clipOwner.cancel()
+        CameraRuntime.update { it.copy(recordingActive = false) }
+    }
+
+    private fun captureCurrent(generation: Int): Boolean =
+        generation == captureGeneration && foregroundAuthorized && !CameraRuntime.state.value.privacyMode &&
+            !privacyGate.privacyEnabled && hasCameraPermission()
+
     private lateinit var privacyGate: PrivacyGate
     private var startupBlockedByMissingCameraPermission = false
     @Volatile
@@ -87,6 +143,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         }
         createNotificationChannel()
         showForegroundStatus(captureActive = !privacyGate.privacyEnabled)
+        foregroundAuthorized = true
         CameraRuntime.previewView = createPreviewView()
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         CameraRuntime.update {
@@ -269,6 +326,13 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             }
             applyPrivacyState()
             startSignaling()
+            ecoMonitor?.cancel()
+            ecoMonitor = lifecycleScope.launch {
+                while (true) {
+                    delay(2_000)
+                    if (!privacyGate.privacyEnabled && (media != null || coolingPaused)) updateCaptureDemand()
+                }
+            }
             initializing = false
             while (true) {
                 if (privacyGate.pendingPause && !privacyGate.requestInFlight) setLocalPrivacy(true)
@@ -366,11 +430,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         relayOnly: Boolean,
         canListen: Boolean,
     ) {
+        if (privacyGate.privacyEnabled || !hasCameraPermission()) return
         val firstViewer = sessions.isEmpty()
         sessions.remove(connectionId)?.close()
+        updateCaptureDemand(sessions.size + 1)
+        if (coolingPaused || privacyGate.privacyEnabled) return
         val sharedMedia = media ?: startLocalPreview() ?: return
-        sessions[connectionId] =
-            WebRtcCameraSession(
+        lateinit var session: WebRtcCameraSession
+        session = WebRtcCameraSession(
                 sharedMedia,
                 iceServers,
                 relayOnly,
@@ -378,9 +445,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 requireNotNull(signaling),
                 canListen,
             ) { state ->
-                if (state == StreamingState.Failed) closeViewer(connectionId)
-                updateRuntime(state.name)
-            }.also { it.start() }
+                lifecycleScope.launch {
+                    if (sessions[connectionId] !== session) return@launch
+                    if (state == StreamingState.Failed) closeViewer(connectionId)
+                    updateRuntime(state.name)
+                }
+            }
+        sessions[connectionId] = session
+        session.start()
         Log.i(LOG_TAG, "event=viewer_joined connectionId=$connectionId")
         if (firstViewer) Log.i(LOG_TAG, "event=capture_started")
         updateRuntime("Viewer connecting")
@@ -434,10 +506,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     @android.annotation.SuppressLint("ApplySharedPref")
     private fun applyPrivacyState() {
         val enabled = privacyGate.privacyEnabled
+        if (enabled) {
+            ecoPolicy.decide(0, false, 0, false, null, false)
+            CameraRuntime.update { it.copy(energyLabel = "") }
+        }
         val changed = enabled != CameraRuntime.state.value.privacyMode
         if (enabled || changed) {
             sessions.keys.toList().forEach(::closeViewer)
-            captureGeneration += 1
+            invalidateCapture()
             media?.close()
             media = null
         }
@@ -466,7 +542,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             )
         }
         if (!enabled) startLocalPreview()
-        showForegroundStatus(captureActive = !enabled)
+        showForegroundStatus(captureActive = !enabled && !coolingPaused)
     }
 
     override fun onTalkState(connectionId: String, active: Boolean) {
@@ -482,11 +558,13 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     override fun onDestroy() {
+        foregroundAuthorized = false
+        ecoMonitor?.cancel()
         signaling?.disconnect(sessions.keys)
         signaling = null
         sessions.values.forEach(WebRtcCameraSession::close)
         sessions.clear()
-        captureGeneration += 1
+        invalidateCapture()
         media?.close()
         media = null
         CameraRuntime.previewView = null
@@ -511,6 +589,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             Log.i(LOG_TAG, "event=viewer_left connectionId=$connectionId")
             if (sessions.isEmpty()) Log.i(LOG_TAG, "event=capture_stopped")
         }
+        if (!coolingPaused) updateCaptureDemand()
         updateRuntime("Viewer disconnected")
     }
 
@@ -540,6 +619,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun stopCamera() {
+        foregroundAuthorized = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -575,9 +655,17 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun startLocalPreview(): CameraMediaSource? {
-        if (privacyGate.privacyEnabled) return null
+        if (!foregroundAuthorized || privacyGate.privacyEnabled || !hasCameraPermission()) return null
         media?.let { return it }
         val activeCamera = selectedCamera ?: return null
+        val initialProfile = captureProfile()
+        if (initialProfile == SensorProfile.Stopped) {
+            coolingPaused = true
+            CameraRuntime.update { it.copy(cameraEnabled = false, energyLabel = initialProfile.label) }
+            showForegroundStatus(captureActive = false)
+            return null
+        }
+        lastEcoProfile = initialProfile
         val preview = CameraRuntime.previewView ?: createPreviewView().also {
             CameraRuntime.previewView = it
         }
@@ -595,9 +683,11 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             preview,
             activeCamera.facing,
             shouldCaptureAudio(hasMicrophonePermission()),
+            { revision, available -> reportClipCapability(generation, revision, available) },
             { started -> handleCaptureStart(generation, started) },
             { confidence, categories -> reportMotion(generation, activeCamera.id, confidence, categories) },
             { motionSettings[activeCamera.id] ?: MotionSettings(enabled = false) },
+            initialProfile,
         )
         media = created
         lifecycleScope.launch {
@@ -618,15 +708,21 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         }
 
     private fun reportMotion(generation: Int, cameraId: String, confidence: Float, categories: List<String>) {
-        if (generation != captureGeneration || CameraRuntime.state.value.privacyMode) return
+        if (!captureCurrent(generation)) return
+        lifecycleScope.launch(Dispatchers.Main.immediate) {
+            if (!captureCurrent(generation) || !ecoPreference.enabled) return@launch
+            ecoPolicy.event(android.os.SystemClock.elapsedRealtime())
+            updateCaptureDemand()
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             val recordingId =
                 runCatching {
-                    if (generation != captureGeneration || CameraRuntime.state.value.privacyMode) return@launch
+                    if (!captureCurrent(generation)) return@launch
                     val labels = categories.takeIf {
                         it.isNotEmpty() && EventLabelConsent(this@CameraForegroundService).enabled &&
                             motionSettings[cameraId]?.ignoredZones?.isEmpty() == true
                     }.orEmpty()
+                    if (!captureCurrent(generation)) return@launch
                     api.reportMotion(credential, cameraId, confidence, labels)
                 }
                     .onFailure { error ->
@@ -656,9 +752,44 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             reportRecordingFailure(recordingId, "abandoned")
             return
         }
+        if (ecoPreference.enabled) ecoPolicy.event(android.os.SystemClock.elapsedRealtime())
+        updateCaptureDemand()
+        if (media != null && !privacyGate.privacyEnabled) {
+            if (media?.clipRecordingAvailable == false && lastEcoProfile != SensorProfile.Armed) {
+                lifecycleScope.launch {
+                    repeat(30) {
+                        if (generation != captureGeneration || privacyGate.privacyEnabled || media == null) {
+                            reportRecordingFailure(recordingId, "abandoned")
+                            return@launch
+                        }
+                        if (media?.clipRecordingAvailable == true) {
+                            startBoundRecording(generation, recordingId, maxDurationMs)
+                            return@launch
+                        }
+                        delay(100)
+                    }
+                    reportRecordingFailure(recordingId, "capture_failed")
+                }
+                return
+            }
+        }
+        startBoundRecording(generation, recordingId, maxDurationMs)
+    }
+
+    private fun startBoundRecording(generation: Int, recordingId: String, maxDurationMs: Long) {
+        updateCaptureDemand()
+        if (generation != captureGeneration || privacyGate.privacyEnabled || coolingPaused || !foregroundAuthorized) {
+            reportRecordingFailure(recordingId, "abandoned")
+            return
+        }
         val activeMedia = media
         if (activeMedia == null) {
             reportRecordingFailure(recordingId, "capture_failed")
+            return
+        }
+        val ticket = clipOwner.claim(recordingId, generation)
+        if (ticket == null) {
+            if (!clipOwner.owns(recordingId)) reportRecordingFailure(recordingId, "capture_failed")
             return
         }
         val outputFile = File(cacheDir, "beacon-rec-$recordingId.mp4")
@@ -672,19 +803,22 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 maxDurationMs,
                 shouldCaptureAudio(hasMicrophonePermission()),
             ) { durationMs, success ->
+                if (!clipOwner.finish(ticket, captureGeneration)) {
+                    if (clipOwner.owns(recordingId)) return@startClipRecording
+                    outputFile.delete()
+                    reportRecordingFailure(recordingId, "abandoned")
+                    return@startClipRecording
+                }
                 CameraRuntime.update {
                     it.copy(
                         recordingActive = false,
                         diagnostic = if (success) "Encrypting and uploading clip" else "Clip recording failed",
                     )
                 }
-                showForegroundStatus(captureActive = !privacyGate.privacyEnabled, recordingActive = false)
+                updateCaptureDemand()
+                showForegroundStatus(captureActive = !privacyGate.privacyEnabled && !coolingPaused, recordingActive = false)
+                // A finalized authorized clip belongs to the request even if the lens changes before IO runs.
                 lifecycleScope.launch(Dispatchers.IO) {
-                    if (generation != captureGeneration) {
-                        outputFile.delete()
-                        reportRecordingFailure(recordingId, "abandoned")
-                        return@launch
-                    }
                     if (success) {
                         uploadRequestedClip(recordingId, outputFile, durationMs)
                     } else {
@@ -694,11 +828,11 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                     }
                 }
             }
-        if (!started) {
+        if (!started && clipOwner.finish(ticket, captureGeneration)) {
             CameraRuntime.update {
                 it.copy(recordingActive = false, diagnostic = "Clip recording is unavailable")
             }
-            showForegroundStatus(captureActive = !privacyGate.privacyEnabled, recordingActive = false)
+            showForegroundStatus(captureActive = !privacyGate.privacyEnabled && !coolingPaused, recordingActive = false)
             outputFile.delete()
             reportRecordingFailure(recordingId, "capture_failed")
         }
@@ -752,10 +886,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     /** Tells the server whether this phone can record clips, so a camera that never can is not silently set up to (V72). */
-    private fun reportClipCapability() {
-        val available = media?.clipRecordingAvailable ?: return
+    private fun reportClipCapability(generation: Int, revision: Long, available: Boolean) {
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { api.syncCameras(credential, enumerateCameraSources(), available) }
+            val sources = enumerateCameraSources()
+            val current = currentClipCapability(
+                generation, captureGeneration, revision, media?.bindingRevision ?: return@launch,
+                captureCurrent(generation), available,
+            ) ?: return@launch
+            runCatching { api.syncCameras(credential, sources, current) }
                 .onFailure { Log.w(LOG_TAG, "event=clip_capability_report_failed") }
         }
     }
@@ -763,6 +901,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     private fun handleCaptureStart(generation: Int, started: Boolean) {
         if (generation != captureGeneration) return
         if (started) {
+            if (privacyGate.privacyEnabled || coolingPaused) return
             CameraRuntime.update { state ->
                 state.copy(
                     cameraEnabled = true,
@@ -771,10 +910,9 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                         if (signalingOnline) "Live and ready" else "Camera ready; connecting",
                 )
             }
-            reportClipCapability()
             return
         }
-        captureGeneration += 1
+        invalidateCapture()
         val failedMedia = media
         media = null
         failedMedia?.close()
@@ -798,7 +936,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         signaling = null
         sessions.values.forEach(WebRtcCameraSession::close)
         sessions.clear()
-        captureGeneration += 1
+        invalidateCapture()
         val generationForSourceSwitch = captureGeneration
         media?.close()
         media = null
