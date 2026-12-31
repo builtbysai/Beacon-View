@@ -168,3 +168,56 @@ describe('recording when Google Drive needs attention', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
+
+it('offers only a status retry when readiness is unknown and never starts on consent', () => {
+  const refresh = vi.fn(),
+    connect = vi.fn(),
+    onStart = vi.fn();
+  const button = (state: DriveRecording['state']) => (
+    <RecordClipControl
+      className="video-control"
+      clip={clip({})}
+      drive={drive({ state, refresh, connect })}
+      onStart={onStart}
+    />
+  );
+  const { rerender } = render(button('checking'));
+  expect(screen.getByRole('button')).toBeDisabled();
+  rerender(button('unknown'));
+  fireEvent.click(screen.getByRole('button', { name: /Retry Google Drive/ }));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(connect).not.toHaveBeenCalled();
+  rerender(button('expired'));
+  fireEvent.click(screen.getByText('Reconnect Drive'));
+  expect(connect).toHaveBeenCalledOnce();
+  rerender(button('ready'));
+  expect(onStart).not.toHaveBeenCalled();
+});
+it('keeps Stop available when Drive becomes unavailable during recording', () => {
+  const recording = clip({ status: 'recording' });
+  render(
+    <RecordClipControl
+      className="video-control"
+      drive={drive({ state: 'unavailable' })}
+      clip={recording}
+      onStart={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /Recording,/ }));
+  expect(recording.stop).toHaveBeenCalledOnce();
+});
+
+it('shows a blocked popup before capture without showing a discard action', () => {
+  render(
+    <DriveReconnectNotice
+      className="on-video"
+      clip={clip({})}
+      drive={drive({
+        state: 'not_connected',
+        connectError: 'Allow pop-ups and try again.',
+      })}
+    />,
+  );
+  expect(screen.getByRole('alert')).toHaveTextContent('Allow pop-ups');
+  expect(screen.queryByText('Discard clip')).toBeNull();
+});
