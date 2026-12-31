@@ -1,3 +1,4 @@
+import { currentOffset } from './history-nav';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { IconName } from './Icon';
@@ -211,7 +212,7 @@ export function SettingsPage({
     const target =
       requestedSection &&
       (legacySectionAliases[requestedSection] ?? requestedSection);
-    if (!target) return;
+    if (!target || currentOffset() > 0) return;
     const timer = setTimeout(() => {
       const destination = document.getElementById(target);
       if (!destination?.closest('.settings-sections')) return;
