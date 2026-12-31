@@ -155,11 +155,11 @@ class CameraXVideoCapturer(
                             .build()
                     val idle = profile == SensorProfile.Armed
                     val restricted = idle || profile == SensorProfile.Limited
-                    val advertised = if (restricted) runCatching {
+                    val advertised = if (restricted && attempt == 0) runCatching {
                         cameraSelector.filter(cameraProvider.availableCameraInfos).first().supportedFrameRateRanges
                             .map { it.lower..it.upper }
                     }.getOrDefault(emptyList()) else emptyList()
-                    val target = supportedEcoRange(advertised, 15)
+                    val target = requestedSensorRange(profile, advertised, attempt)
                     val preview =
                         Preview.Builder()
                             .apply {
@@ -225,11 +225,11 @@ class CameraXVideoCapturer(
                             imageAnalysis,
                         )
                     }
+                    if (disposed.get() || revision != binding) return@runCatching
                     if (profile != SensorProfile.Standard) {
                         val rate = if (restricted) target?.let { "${it.first}–${it.last} fps requested" } ?: "auto fps" else "active"
                         CameraRuntime.update { it.copy(energyLabel = "${profile.label} · $rate") }
                     } else CameraRuntime.update { it.copy(energyLabel = "") }
-                    if (disposed.get() || revision != binding) return@runCatching
                     if (!idle) onClipBound(revision, recorder != null)
                     observer?.onCapturerStarted(true)
                 }.onFailure {
@@ -361,7 +361,7 @@ class CameraXVideoCapturer(
 
     private fun publish(image: ImageProxy, framerate: Int, revision: Long) {
         try {
-            if (disposed.get()) return
+            if (disposed.get() || revision != binding) return
             val mode = profile
             if (!analysisDue(lastAnalysisTimestamp, image.imageInfo.timestamp, mode)) return
             lastAnalysisTimestamp = image.imageInfo.timestamp
@@ -376,6 +376,7 @@ class CameraXVideoCapturer(
                 image.imageInfo.timestamp,
                 rotationDegrees = image.imageInfo.rotationDegrees,
             )
+            if (disposed.get() || revision != binding) return
             if (confidence != null) {
                 val categories = motionCategories(
                     allowsEventClassification(mode) && BuildConfig.SMART_DETECTION_ENABLED && labelConsent.enabled,

@@ -61,6 +61,17 @@ internal class EcoCapturePolicy {
     }
 }
 
+// CameraX ranges are requests, not measured rates. Some HALs advertise a
+// range but cannot negotiate it alongside Preview and ImageAnalysis.
+// Keep low resolution and idle sampling on fallback, without retrying the
+// incompatible constraint or binding a recorder while armed.
+internal fun requestedSensorRange(
+    profile: SensorProfile, ranges: List<IntRange>, attempt: Int,
+): IntRange? {
+    if (attempt != 0 || (profile != SensorProfile.Armed && profile != SensorProfile.Limited)) return null
+    return supportedEcoRange(ranges, 15)
+}
+
 internal fun supportedEcoRange(ranges: List<IntRange>, cap: Int): IntRange? =
     ranges.filter { it.first >= 1 && it.last in it.first..cap }
         .minWithOrNull(compareBy<IntRange> { it.last }.thenBy { it.first })

@@ -94,5 +94,20 @@ class EcoCaptureTest {
         assertEquals(120, samples)
         assertEquals(false, analysisDue(last, 61_000_000_000L, SensorProfile.Stopped))
     }
-}
 
+    @Test
+    fun unsupportedRateFallsBackWithoutChangingPrivacyOrDemand() {
+        val advertised = listOf(5..10, 15..30, 24..24)
+        for (mode in listOf(SensorProfile.Armed, SensorProfile.Limited)) {
+            assertEquals(5..10, requestedSensorRange(mode, advertised, 0))
+            assertNull(requestedSensorRange(mode, advertised, 1))
+            assertNull(requestedSensorRange(mode, advertised, 2))
+            assertNull(requestedSensorRange(mode, emptyList(), 0))
+        }
+        for (mode in listOf(SensorProfile.Stopped, SensorProfile.Live, SensorProfile.Event, SensorProfile.Standard)) {
+            assertNull(requestedSensorRange(mode, advertised, 0))
+        }
+        assertEquals(false, allowsEventClassification(SensorProfile.Armed))
+        assertEquals(false, analysisDue(0, 1_000_000_000L, SensorProfile.Stopped))
+    }
+}
