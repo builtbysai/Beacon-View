@@ -1273,6 +1273,89 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/events');
   });
 
+  it.each(['owner', 'admin', 'viewer', 'guest'] as const)(
+    'makes connection diagnostics discoverable only for %s according to the existing role policy',
+    async (role) => {
+      vi.stubGlobal('WebSocket', TestSocket);
+      vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
+      const fetch = vi.fn((url: string) => {
+        const responses: Record<string, object> = {
+          '/api/auth/me': {
+            household: { id: 'h', role },
+            user: { email: 'member@example.com', id: 'u' },
+          },
+          '/api/cameras': { cameras: [] },
+          '/api/devices': { devices: [] },
+          '/api/account/households': { households: [] },
+          '/api/household/sharing': { invitations: [], members: [] },
+          '/api/household/guest-links': { guestLinks: [] },
+          '/api/notification-preferences': { preferences: [] },
+          '/api/motion-retention': { days: 30 },
+          '/api/drive/status': {
+            connected: false,
+            configured: true,
+            recordingsConnected: false,
+          },
+          '/api/account/sessions': { sessions: [] },
+          '/api/access-history': { events: [] },
+          '/api/diagnostics': { cameras: [], devices: [] },
+        };
+        return Promise.resolve({
+          json: () => Promise.resolve(responses[url] ?? {}),
+          ok: true,
+          status: 200,
+        });
+      });
+      vi.stubGlobal('fetch', fetch);
+      window.history.replaceState({}, '', '/settings');
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Viewing' });
+      expect(fetch.mock.calls.some(([url]) => url === '/api/diagnostics')).toBe(
+        false,
+      );
+      if (role === 'owner' || role === 'admin') {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Check connection' }),
+        );
+        expect(
+          await screen.findByRole('heading', {
+            name: 'Connection details',
+            level: 2,
+          }),
+        ).toBeVisible();
+        expect(await screen.findByText('No devices connected.')).toBeVisible();
+        expect(window.location.pathname).toBe('/diagnostics');
+        expect(
+          fetch.mock.calls.some(([url]) => url === '/api/diagnostics'),
+        ).toBe(true);
+        window.history.back();
+        await screen.findByRole('heading', { name: 'Viewing' });
+        expect(window.location.pathname).toBe('/settings');
+      } else {
+        expect(
+          screen.queryByRole('button', { name: 'Check connection' }),
+        ).toBeNull();
+        window.history.pushState({}, '', '/diagnostics');
+        fireEvent(window, new PopStateEvent('popstate'));
+        expect(
+          await screen.findByText(
+            /Connection details are available to household owners and admins/,
+          ),
+        ).toBeVisible();
+        expect(
+          fetch.mock.calls.some(([url]) => url === '/api/diagnostics'),
+        ).toBe(false);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Back to settings' }),
+        );
+        await screen.findByRole('heading', { name: 'Viewing' });
+        expect(window.location.pathname + window.location.search).toBe(
+          '/settings?section=viewing',
+        );
+      }
+    },
+  );
+
   it('tracks the active Settings section in the URL so browser back steps between them', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));

@@ -44,6 +44,7 @@ type SettingsPageProps = {
   onDeleteAccount: () => void;
   onCurrentSessionRevoked: (message?: string) => void;
   onUserChanged: () => void;
+  onOpenDiagnostics: () => void;
   /** Opens Add a device, so the phone's own camera can be set up from This phone. */
   onSetUpThisDevice?: () => void;
 };
@@ -158,6 +159,7 @@ export function SettingsPage({
   onCurrentSessionRevoked,
   onUserChanged,
   onSetUpThisDevice,
+  onOpenDiagnostics,
 }: SettingsPageProps) {
   const manager = household.role === 'owner' || household.role === 'admin';
   // Viewers can ask for alerts about the cameras they were given (V43).
@@ -307,7 +309,9 @@ export function SettingsPage({
     ),
     viewing: (
       <>
-        <ViewingSettings />
+        <ViewingSettings
+          onOpenDiagnostics={manager ? onOpenDiagnostics : undefined}
+        />
       </>
     ),
     modes: (

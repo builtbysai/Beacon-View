@@ -2,7 +2,11 @@ import { loadDataSaver, saveDataSaver, useDataSaver } from './data-saver';
 import { SettingsCard, SettingsRow } from './SettingsUI';
 
 /** How this device watches cameras (ADR 0091). Stored on this device. */
-export function ViewingSettings() {
+export function ViewingSettings({
+  onOpenDiagnostics,
+}: {
+  onOpenDiagnostics: (() => void) | undefined;
+}) {
   const enabled = useDataSaver();
   return (
     <SettingsCard aria-label="Viewing">
@@ -21,6 +25,20 @@ export function ViewingSettings() {
           <span />
         </button>
       </SettingsRow>
+      {onOpenDiagnostics && (
+        <SettingsRow
+          title="Connection details"
+          description="Check camera connectivity and review a troubleshooting report."
+        >
+          <button
+            className="secondary"
+            onClick={onOpenDiagnostics}
+            type="button"
+          >
+            Check connection
+          </button>
+        </SettingsRow>
+      )}
     </SettingsCard>
   );
 }
