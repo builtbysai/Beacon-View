@@ -29,7 +29,9 @@ function encryptedFixture() {
 }
 
 beforeEach(() => {
-  mocks.encrypt.mockReset().mockImplementation(async () => encryptedFixture());
+  mocks.encrypt
+    .mockReset()
+    .mockImplementation(() => Promise.resolve(encryptedFixture()));
 });
 
 vi.mock('./recording-capture', () => ({
@@ -157,7 +159,7 @@ it('does not create a Drive upload session when access is lost during encryption
   expect(result.current.state.status).toBe('failed');
   expect(result.current.hasPendingUpload).toBe(false);
   expect(mocks.upload).not.toHaveBeenCalled();
-  expect(mocks.request.mock.calls.map(([url]) => url)).toEqual([
+  expect(mocks.request.mock.calls.map(([url]) => String(url))).toEqual([
     '/api/recordings',
     '/api/recordings/encrypting/fail',
   ]);
