@@ -54,8 +54,9 @@
   font-weight: 650;
   color: var(--text-primary);
 }
+.share-clip-duration input,
 .share-clip-duration select {
-  height: 40px;
+  min-height: 44px;
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--bg-surface);
@@ -81,9 +82,9 @@
   gap: 8px;
 }
 .share-clip-linkrow input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  height: 40px;
+  min-height: 44px;
   border: 1px solid var(--border-default);
   border-radius: 10px;
   background: var(--bg-canvas);
@@ -99,6 +100,10 @@
 }
 
 @media (max-width: 480px) {
+  .share-clip-linkrow input {
+    width: 100%;
+    box-sizing: border-box;
+  }
   .share-clip-linkrow {
     flex-direction: column;
   }
