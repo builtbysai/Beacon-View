@@ -431,6 +431,7 @@ export function registerRecordingRoutes(
   // they all fail the same way, so a guess can't learn anything from the
   // response.
   app.get('/api/shared-recordings/:token', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, private');
     const parameters = shareTokenParametersSchema.safeParse(request.params);
     if (!parameters.success)
       return reply.code(404).send({ error: 'Link unavailable' });
@@ -444,6 +445,7 @@ export function registerRecordingRoutes(
   });
 
   app.get('/api/shared-recordings/:token/playback', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, private');
     const parameters = shareTokenParametersSchema.safeParse(request.params);
     if (!parameters.success)
       return reply.code(404).send({ error: 'Link unavailable' });

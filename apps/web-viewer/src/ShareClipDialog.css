@@ -108,3 +108,11 @@
     flex-direction: column;
   }
 }
+
+.shared-clip-viewer video {
+  display: block;
+  width: 100%;
+  max-height: 65dvh;
+  background: #090c10;
+  border-radius: 10px;
+}
