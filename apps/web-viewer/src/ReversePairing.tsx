@@ -381,17 +381,47 @@ export function AccountClaim({
         </button>
       </div>
     );
+  function choose(scan: boolean) {
+    setScanning(scan);
+    setOpen(true);
+    onOpenChange?.(true);
+  }
+  if (!open)
+    return (
+      <div className="add-device-enter-code">
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => choose(true)}
+        >
+          Scan QR code
+        </button>
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => choose(false)}
+        >
+          Enter camera code
+        </button>
+      </div>
+    );
   return (
-    <details
-      className="add-device-enter-code"
-      onToggle={(event) => {
-        if (!event.currentTarget.open) setScanning(false);
-        setOpen(event.currentTarget.open);
-        onOpenChange?.(event.currentTarget.open);
-      }}
-      open={open}
-    >
-      <summary>Scan or enter a camera code</summary>
+    <div className="add-device-enter-code">
+      <button
+        type="button"
+        className="btn secondary"
+        disabled={busy}
+        onClick={() => {
+          setScanning(false);
+          setOpen(false);
+          setCode('');
+          setName('');
+          setError('');
+          onOpenChange?.(false);
+        }}
+      >
+        Change method
+      </button>
       {scanning ? (
         <PairingCodeScanner
           parse={browserCodeFromScan}
@@ -461,6 +491,6 @@ export function AccountClaim({
         </button>
         {error && <p role="alert">{error}</p>}
       </div>
-    </details>
+    </div>
   );
 }

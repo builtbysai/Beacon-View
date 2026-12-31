@@ -73,7 +73,7 @@ describe('AddDevicePage', () => {
       expect(screen.getByLabelText('Camera code')).toHaveValue('ABCDEF1234');
       expect(screen.queryByRole('radiogroup')).toBeNull();
       expect(request).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText('Scan or enter a camera code'));
+      fireEvent.click(screen.getByText('Change method'));
       expect(await screen.findByRole('radiogroup')).toBeVisible();
     } finally {
       history.replaceState({}, '', '/');

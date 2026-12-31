@@ -182,9 +182,6 @@ it.skipIf(process.env.BEACON_CLAIM_BROWSER !== '1')(
         ).toString('base64');
         await owner.goto('about:blank');
         await owner.goto(origin + '/camera-mode');
-        await owner
-          .getByText('Scan or enter a camera code', { exact: true })
-          .click();
         await owner.evaluate(
           `(async png=>{
           const canvas=document.createElement('canvas');

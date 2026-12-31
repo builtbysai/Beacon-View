@@ -307,10 +307,15 @@
   margin-bottom: 16px;
   color: var(--text-primary);
 }
-.add-device-enter-code summary {
-  cursor: pointer;
-  padding: 12px 0;
-  font-weight: 600;
+.add-device-enter-code {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.add-device-enter-code .local-field {
+  flex-basis: 100%;
+  min-width: 0;
 }
 .add-device-enter-code .local-field {
   display: grid;
