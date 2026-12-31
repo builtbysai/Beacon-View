@@ -59,7 +59,11 @@ backup_job_failure() {
   local label="$2"
   local max_age_seconds="$3"
   local timer="${unit%.service}.timer"
-  local result completed_at completed_epoch now enabled_state active_since active_epoch
+  local result='' completed_at='' started_at='' state='' substate='' now enabled_state
+  local props key value active_since active_epoch started_epoch completed_epoch=0 saved=0
+  local marker="/var/lib/beacon-backup-health/$unit.success"
+  local max_run=3600
+  if [[ "$unit" == beacon-backup-check.service ]]; then max_run=14400; fi
 
   # A timer that is not enabled never runs the backup, so "no failure recorded"
   # must not read as healthy.
@@ -69,32 +73,68 @@ backup_job_failure() {
     return
   fi
 
-  result=$(systemctl show "$unit" --property=Result --value)
-  if [[ "$result" != 'success' ]]; then
-    printf '%s last finished with result %s.' "$label" "$result"
+  if ! systemctl is-active --quiet "$timer"; then
+    printf '%s timer is enabled but inactive.' "$label"
     return
   fi
 
+  # A new invocation clears ExecMainExitTimestamp. Read service fields in
+  # one call and use the prior verified completion across starts and reboots.
+  if ! props=$(systemctl show "$unit" --property=ActiveState,SubState,Result,ExecMainStartTimestamp,ExecMainExitTimestamp); then
+    printf 'Could not inspect %s.' "$label"
+    return
+  fi
+  while IFS='=' read -r key value; do
+    case "$key" in
+      ActiveState) state=$value ;;
+      SubState) substate=$value ;;
+      Result) result=$value ;;
+      ExecMainStartTimestamp) started_at=$value ;;
+      ExecMainExitTimestamp) completed_at=$value ;;
+    esac
+  done <<< "$props"
+  if [[ "$result" != success || "$state" == failed ]]; then
+    printf '%s last finished with result %s.' "$label" "${result:-unknown}"
+    return
+  fi
   now=$(date +%s)
-  completed_at=$(systemctl show "$unit" --property=ExecMainExitTimestamp --value)
-  if [[ -z "$completed_at" ]]; then
-    # Enabled but never completed: give a newly enabled timer one full window to
-    # make its first run, then report it.
-    active_since=$(systemctl show "$timer" --property=ActiveEnterTimestamp --value)
-    if [[ -n "$active_since" ]] && active_epoch=$(date --date="$active_since" +%s); then
-      if ((now - active_epoch > max_age_seconds)); then
-        printf '%s has never completed since its timer was enabled.' "$label"
-      fi
+  if [[ -f "$marker" ]]; then
+    if ! saved=$(cat "$marker") || [[ ! "$saved" =~ ^[1-9][0-9]{8,10}$ ]] || ((saved>now)); then
+      printf 'Could not validate saved completion time for %s.' "$label"
+      return
+    fi
+  fi
+  if [[ "$state" == activating || "$substate" == running || "$substate" == start || "$substate" == start-post ]]; then
+    if [[ -z "$started_at" ]] || ! started_epoch=$(date --date="$started_at" +%s) || ((started_epoch>now)); then
+      printf 'Could not determine the start time for %s.' "$label"
+    elif ((saved>0 && now-saved>max_age_seconds)); then
+      printf '%s has not completed successfully within its expected window.' "$label"
+    elif ((now-started_epoch>max_run)); then
+      printf '%s is still running beyond its expected duration.' "$label"
     fi
     return 0
   fi
-
-  completed_epoch=$(date --date="$completed_at" +%s) || {
-    printf 'Could not read the last completion time for %s.' "$label"
+  if [[ "$state" != inactive || "$substate" != dead ]]; then
+    printf 'Could not confirm the service state for %s.' "$label"
     return
-  }
-  if ((now - completed_epoch > max_age_seconds)); then
-    printf '%s has not completed successfully within its expected window.' "$label"
+  fi
+  if [[ -n "$completed_at" ]]; then
+    if ! completed_epoch=$(date --date="$completed_at" +%s) || ((completed_epoch>now || completed_epoch<=0)); then
+      printf 'Could not read the last completion time for %s.' "$label"
+      return
+    fi
+  fi
+  if ((completed_epoch>0 || saved>0)); then
+    if ((now-completed_epoch>max_age_seconds && now-saved>max_age_seconds)); then
+      printf '%s has not completed successfully within its expected window.' "$label"
+    fi
+    return 0
+  fi
+  active_since=$(systemctl show "$timer" --property=ActiveEnterTimestamp --value) || active_since=''
+  if [[ -z "$active_since" ]] || ! active_epoch=$(date --date="$active_since" +%s) || ((active_epoch>now)); then
+    printf 'Could not verify the timer start for %s.' "$label"
+  elif ((now-active_epoch>max_age_seconds)); then
+    printf '%s has never completed since its timer was enabled.' "$label"
   fi
   return 0
 }
