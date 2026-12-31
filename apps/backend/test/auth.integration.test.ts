@@ -314,6 +314,44 @@ describe.skipIf(!app || !store)('authentication API with PostgreSQL', () => {
     expect(cameras.json<{ cameras: Array<{ id: string }> }>().cameras).toEqual([
       expect.objectContaining({ id: source.rows[0]!.cameraId }),
     ]);
+    const healthDevice = await store!.pool.query<{ publicDeviceId: string }>(
+      `UPDATE cameras SET thermal_status = 'severe', health_reported_at = now()
+       WHERE id = $1 RETURNING public_device_id AS "publicDeviceId"`,
+      [device.rows[0]!.id],
+    );
+    const publicId = healthDevice.rows[0]!.publicDeviceId;
+    for (const url of ['/api/devices', `/api/devices/${publicId}`]) {
+      const viewerResponse = await app!.inject({
+        method: 'GET',
+        url,
+        headers: { cookie: memberCredentials.cookie },
+      });
+      expect(viewerResponse.statusCode).toBe(200);
+      expect(viewerResponse.json()).toMatchObject(
+        url === '/api/devices'
+          ? { devices: [{ id: publicId }] }
+          : { device: { id: publicId } },
+      );
+      const value =
+        url === '/api/devices'
+          ? viewerResponse.json<{ devices: Array<Record<string, unknown>> }>()
+              .devices[0]
+          : viewerResponse.json<{ device: Record<string, unknown> }>().device;
+      expect(value).not.toHaveProperty('thermalStatus');
+      const ownerResponse = await app!.inject({
+        method: 'GET',
+        url,
+        headers: { cookie: ownerCredentials.cookie },
+      });
+      expect(ownerResponse.statusCode).toBe(200);
+      const ownerValue =
+        url === '/api/devices'
+          ? ownerResponse
+              .json<{ devices: Array<Record<string, unknown>> }>()
+              .devices.find((device) => device.id === publicId)
+          : ownerResponse.json<{ device: Record<string, unknown> }>().device;
+      expect(ownerValue).toHaveProperty('thermalStatus', 'severe');
+    }
     const history = (cookie: string, query = '') =>
       app!.inject({
         headers: { cookie },
@@ -1546,6 +1584,24 @@ describe.skipIf(!app || !store)('authentication API with PostgreSQL', () => {
         )
       ).rows[0]?.thermalStatus,
     ).toBe('severe');
+    for (const url of [
+      '/api/devices',
+      `/api/devices/${device.publicDeviceId}`,
+    ]) {
+      const response = await app!.inject({
+        method: 'GET',
+        url,
+        headers: { cookie: credentials.cookie },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject(
+        url === '/api/devices'
+          ? {
+              devices: [{ id: device.publicDeviceId, thermalStatus: 'severe' }],
+            }
+          : { device: { id: device.publicDeviceId, thermalStatus: 'severe' } },
+      );
+    }
     const storedHealth = async () =>
       (
         await store!.pool.query<{

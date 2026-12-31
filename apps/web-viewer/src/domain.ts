@@ -59,6 +59,7 @@ export interface Device {
   softwareVersion?: string | null;
   batteryPercent?: number | null;
   batteryCharging?: boolean | null;
+  thermalStatus?: string | null;
   healthReportedAt?: string | null;
   capabilities?: Record<string, boolean | number | string>;
   canRemove?: boolean;

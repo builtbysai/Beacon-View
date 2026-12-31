@@ -45,7 +45,8 @@ export class PostgresDeviceRepository {
               COALESCE(dc.revoked_at, d.revoked_at) AS "revokedAt",
               d.software_version AS "softwareVersion", d.enabled,
               d.privacy_mode AS "privacyMode", d.battery_percent AS "batteryPercent",
-              d.battery_charging AS "batteryCharging", d.health_reported_at AS "healthReportedAt",
+              d.battery_charging AS "batteryCharging", d.thermal_status AS "thermalStatus",
+              d.health_reported_at AS "healthReportedAt",
               d.capabilities, d.paired_by_user_id AS "pairedByUserId"
        FROM cameras d
        LEFT JOIN device_credentials dc ON dc.camera_id = d.id

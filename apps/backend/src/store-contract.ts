@@ -232,6 +232,7 @@ export interface DeviceRecord {
   privacyMode: boolean;
   batteryPercent: number | null;
   batteryCharging: boolean | null;
+  thermalStatus: ThermalStatus | null;
   healthReportedAt: Date | null;
   capabilities: Record<string, boolean | number | string>;
   pairedByUserId: string | null;
