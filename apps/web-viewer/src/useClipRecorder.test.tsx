@@ -1,9 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useClipRecorder } from './useClipRecorder';
 
 const mocks = vi.hoisted(() => ({
+  encrypt: vi.fn(),
   started: vi.fn(),
   request: vi.fn(),
   upload: vi.fn(),
@@ -15,14 +16,21 @@ vi.mock('./api', () => ({
 }));
 
 vi.mock('./clip-crypto', () => ({
-  encryptClipChunked: () =>
-    Promise.resolve({
-      blob: new Blob(['encrypted']),
-      dataKey: 'data-key',
-      iv: 'encryption-iv',
-      sha256: 'a'.repeat(64),
-    }),
+  encryptClipChunked: mocks.encrypt,
 }));
+
+function encryptedFixture() {
+  return {
+    blob: new Blob(['encrypted']),
+    dataKey: 'data-key',
+    iv: 'encryption-iv',
+    sha256: 'a'.repeat(64),
+  };
+}
+
+beforeEach(() => {
+  mocks.encrypt.mockReset().mockImplementation(async () => encryptedFixture());
+});
 
 vi.mock('./recording-capture', () => ({
   ClipRecorder: class ClipRecorder {
@@ -122,6 +130,37 @@ it('cancels a held retry on access loss even if Drive responds late', async () =
     expect.anything(),
   );
   expect(mocks.upload).toHaveBeenCalledTimes(2);
+});
+
+it('does not create a Drive upload session when access is lost during encryption', async () => {
+  mocks.request.mockResolvedValueOnce({ recording: { id: 'encrypting' } });
+  let release!: (value: ReturnType<typeof encryptedFixture>) => void;
+  const encrypted = new Promise<ReturnType<typeof encryptedFixture>>(
+    (resolve) => {
+      release = resolve;
+    },
+  );
+  mocks.encrypt.mockReturnValueOnce(encrypted);
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('camera-1', allowed),
+    { initialProps: true },
+  );
+  act(() => result.current.start({} as MediaStream));
+  await waitFor(() => expect(result.current.state.status).toBe('recording'));
+  act(() => result.current.stop());
+  await waitFor(() => expect(mocks.encrypt).toHaveBeenCalledTimes(1));
+  rerender(false);
+  await act(async () => {
+    release(encryptedFixture());
+    await encrypted;
+  });
+  expect(result.current.state.status).toBe('failed');
+  expect(result.current.hasPendingUpload).toBe(false);
+  expect(mocks.upload).not.toHaveBeenCalled();
+  expect(mocks.request.mock.calls.map(([url]) => url)).toEqual([
+    '/api/recordings',
+    '/api/recordings/encrypting/fail',
+  ]);
 });
 
 /** A minimal fake MediaStreamTrack/MediaStream good enough to exercise the
