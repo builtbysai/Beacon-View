@@ -921,6 +921,7 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/shared-recordings/${token}`,
     });
     expect(metadata.statusCode).toBe(200);
+    expect(metadata.headers['cache-control']).toBe('no-store, private');
     expect(metadata.json<{ expiresAt: string }>().expiresAt).toBeTruthy();
 
     const ciphertext = Buffer.alloc(2048, 9);
