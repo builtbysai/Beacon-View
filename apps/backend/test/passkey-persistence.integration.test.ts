@@ -48,6 +48,7 @@ const credential = (
 ) => ({
   ...binding,
   credentialId: id,
+  rpId,
   publicKey: randomBytes(32),
   counter,
   deviceType: 'multiDevice' as const,
@@ -114,8 +115,8 @@ describe.skipIf(!repo)('passkey persistence and single-use ceremonies', () => {
     expect(await repo!.insertVerified(credential(b, c.credentialId))).toBe(
       'duplicate',
     );
-    expect(await repo!.listActive(b.userId)).toHaveLength(0);
-    expect((await repo!.findActive(c.credentialId))?.publicKey).toEqual(
+    expect(await repo!.listActive(b.userId, rpId)).toHaveLength(0);
+    expect((await repo!.findActive(c.credentialId, rpId))?.publicKey).toEqual(
       c.publicKey,
     );
     const outcomes = await Promise.all(
@@ -131,6 +132,7 @@ describe.skipIf(!repo)('passkey persistence and single-use ceremonies', () => {
     expect(await repo!.insertVerified(c)).toBe('added');
     const update = {
       credentialId: c.credentialId,
+      rpId,
       userId: a.userId,
       expectedCounter: 1,
       newCounter: 2,
@@ -152,12 +154,12 @@ describe.skipIf(!repo)('passkey persistence and single-use ceremonies', () => {
       ).filter(Boolean),
     ).toHaveLength(1);
     expect(
-      await repo!.revoke({ ...b, credentialId: c.credentialId, now }),
+      await repo!.revoke({ ...b, credentialId: c.credentialId, rpId, now }),
     ).toBe(false);
     expect(
-      await repo!.revoke({ ...a, credentialId: c.credentialId, now }),
+      await repo!.revoke({ ...a, credentialId: c.credentialId, rpId, now }),
     ).toBe(true);
-    expect(await repo!.findActive(c.credentialId)).toBeNull();
+    expect(await repo!.findActive(c.credentialId, rpId)).toBeNull();
     expect(
       await repo!.recordVerifiedAuthentication({
         ...update,
@@ -166,6 +168,35 @@ describe.skipIf(!repo)('passkey persistence and single-use ceremonies', () => {
       }),
     ).toBe(false);
   });
+  it('isolates credentials from a different relying party even in the same database', async () => {
+    const a = await account('rp@example.test');
+    const c = credential(a);
+    const otherRp = 'stage.example.test';
+    expect(await repo!.insertVerified(c)).toBe('added');
+    expect(await repo!.hasActive(a.userId, otherRp)).toBe(false);
+    expect(await repo!.listActive(a.userId, otherRp)).toHaveLength(0);
+    expect(await repo!.findActive(c.credentialId, otherRp)).toBeNull();
+    expect(
+      await repo!.recordVerifiedAuthentication({
+        credentialId: c.credentialId,
+        rpId: otherRp,
+        userId: a.userId,
+        expectedCounter: 0,
+        newCounter: 0,
+        backedUp: true,
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      await repo!.revoke({
+        ...a,
+        credentialId: c.credentialId,
+        rpId: otherRp,
+        now,
+      }),
+    ).toBe(false);
+    expect(await repo!.hasActive(a.userId, rpId)).toBe(true);
+  });
   it('accepts zero-counter synced credentials with independently verified assertions', async () => {
     const a = await account('sync@example.test');
     const c = credential(a);
@@ -173,6 +204,7 @@ describe.skipIf(!repo)('passkey persistence and single-use ceremonies', () => {
     expect(
       await repo!.recordVerifiedAuthentication({
         credentialId: c.credentialId,
+        rpId,
         userId: a.userId,
         expectedCounter: 0,
         newCounter: 0,

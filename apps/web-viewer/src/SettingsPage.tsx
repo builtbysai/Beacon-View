@@ -29,6 +29,7 @@ import {
 } from './SettingsAutosave';
 import { SetPassword } from './SetPassword';
 import { SettingsRow } from './SettingsUI';
+import { PasskeySettings } from './PasskeySettings';
 import type { Camera, HouseholdSession, User } from './domain';
 import './SettingsV7Polish.css';
 
@@ -39,6 +40,7 @@ type SettingsPageProps = {
   membershipRevision: number;
   googleAvailable?: boolean;
   webPushAvailable?: boolean;
+  passkeysAvailable?: boolean;
   requestedSection: string | null;
   onSectionChange: (section: SettingsSection) => void;
   onDeleteAccount: () => void;
@@ -153,6 +155,7 @@ export function SettingsPage({
   membershipRevision,
   googleAvailable = true,
   webPushAvailable = true,
+  passkeysAvailable = false,
   requestedSection,
   onSectionChange,
   onDeleteAccount,
@@ -380,6 +383,14 @@ export function SettingsPage({
           <div className="settings-account-methods">
             <h3>Sign-in methods</h3>
             {!user.hasPassword && <SetPassword onSet={onUserChanged} />}
+            {passkeysAvailable && (
+              <PasskeySettings
+                key={user.id}
+                hasPassword={Boolean(user.hasPassword)}
+                onChanged={onUserChanged}
+                allowGoogle={Boolean(user.googleLinked && googleAvailable)}
+              />
+            )}
             <LinkGoogleAccount
               linked={Boolean(user.googleLinked)}
               available={googleAvailable}

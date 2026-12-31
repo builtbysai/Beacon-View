@@ -17,6 +17,7 @@ type CeremonyScope = CeremonyBinding & {
 
 export interface AccountPasskey {
   credentialId: string;
+  rpId: string;
   userId: string;
   publicKey: Buffer;
   counter: number;
@@ -30,7 +31,7 @@ export interface AccountPasskey {
 
 type PasskeyRow = Omit<AccountPasskey, 'counter'> & { counter: string };
 
-const columns = `credential_id as "credentialId", user_id as "userId",
+const columns = `credential_id as "credentialId", rp_id as "rpId", user_id as "userId",
   public_key as "publicKey", counter, device_type as "deviceType", backed_up as "backedUp",
   transports, label, created_at as "createdAt", last_used_at as "lastUsedAt"`;
 
@@ -105,20 +106,30 @@ export class PostgresPasskeyRepository {
     );
   }
 
-  async findActive(credentialId: string): Promise<AccountPasskey | null> {
+  async findActive(
+    credentialId: string,
+    rpId: string,
+  ): Promise<AccountPasskey | null> {
     const row = (
       await this.pool.query<PasskeyRow>(
-        `SELECT ${columns} FROM account_passkeys WHERE credential_id=$1 AND revoked_at IS NULL`,
-        [credentialId],
+        `SELECT ${columns} FROM account_passkeys WHERE credential_id=$1 AND rp_id=$2 AND revoked_at IS NULL`,
+        [credentialId, rpId],
       )
     ).rows[0];
     return row ? { ...row, counter: Number(row.counter) } : null;
   }
 
-  async listActive(userId: string): Promise<AccountPasskey[]> {
+  async hasActive(userId: string, rpId: string): Promise<boolean> {
+    const result = await this.pool.query<{ active: boolean }>(
+      'SELECT EXISTS(SELECT 1 FROM account_passkeys WHERE user_id=$1 AND rp_id=$2 AND revoked_at IS NULL) AS active',
+      [userId, rpId],
+    );
+    return result.rows[0]?.active ?? false;
+  }
+  async listActive(userId: string, rpId: string): Promise<AccountPasskey[]> {
     const result = await this.pool.query<PasskeyRow>(
-      `SELECT ${columns} FROM account_passkeys WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at,credential_id`,
-      [userId],
+      `SELECT ${columns} FROM account_passkeys WHERE user_id=$1 AND rp_id=$2 AND revoked_at IS NULL ORDER BY created_at,credential_id`,
+      [userId, rpId],
     );
     return result.rows.map((row) => ({ ...row, counter: Number(row.counter) }));
   }
@@ -150,8 +161,8 @@ export class PostgresPasskeyRepository {
         return 'unauthorized';
       }
       const count = await client.query<{ count: string }>(
-        'SELECT count(*) FROM account_passkeys WHERE user_id=$1 AND revoked_at IS NULL',
-        [input.userId],
+        'SELECT count(*) FROM account_passkeys WHERE user_id=$1 AND rp_id=$2 AND revoked_at IS NULL',
+        [input.userId, input.rpId],
       );
       if (Number(count.rows[0]!.count) >= MAX_ACTIVE_PASSKEYS) {
         await client.query('ROLLBACK');
@@ -159,8 +170,8 @@ export class PostgresPasskeyRepository {
       }
       const result = await client.query(
         `INSERT INTO account_passkeys
-        (credential_id,user_id,public_key,counter,device_type,backed_up,transports,label,created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (credential_id) DO NOTHING`,
+        (credential_id,user_id,public_key,counter,device_type,backed_up,transports,label,created_at,rp_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (credential_id) DO NOTHING`,
         [
           input.credentialId,
           input.userId,
@@ -171,6 +182,7 @@ export class PostgresPasskeyRepository {
           input.transports,
           input.label,
           input.now,
+          input.rpId,
         ],
       );
       await client.query('COMMIT');
@@ -188,6 +200,7 @@ export class PostgresPasskeyRepository {
    * that report zero for both counters are valid; challenges are still one-use. */
   async recordVerifiedAuthentication(input: {
     credentialId: string;
+    rpId: string;
     userId: string;
     expectedCounter: number;
     newCounter: number;
@@ -196,7 +209,7 @@ export class PostgresPasskeyRepository {
   }): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE account_passkeys SET counter=$4,backed_up=$5,last_used_at=$6
-      WHERE credential_id=$1 AND user_id=$2 AND counter=$3 AND revoked_at IS NULL
+      WHERE credential_id=$1 AND user_id=$2 AND counter=$3 AND rp_id=$7 AND revoked_at IS NULL
       AND ($4>counter OR ($4=0 AND counter=0))`,
       [
         input.credentialId,
@@ -205,6 +218,7 @@ export class PostgresPasskeyRepository {
         input.newCounter,
         input.backedUp,
         input.now,
+        input.rpId,
       ],
     );
     return result.rowCount === 1;
@@ -212,13 +226,14 @@ export class PostgresPasskeyRepository {
 
   async revoke(input: {
     credentialId: string;
+    rpId: string;
     userId: string;
     sessionId: string;
     now: Date;
   }): Promise<boolean> {
     const result = await this.pool.query(
       `UPDATE account_passkeys p SET revoked_at=$4
-      WHERE p.credential_id=$1 AND p.user_id=$2 AND p.revoked_at IS NULL
+      WHERE p.credential_id=$1 AND p.user_id=$2 AND p.rp_id=$6 AND p.revoked_at IS NULL
       AND EXISTS (SELECT 1 FROM browser_sessions s WHERE s.id=$3 AND s.user_id=$2
       AND s.revoked_at IS NULL AND s.idle_expires_at>$4 AND s.absolute_expires_at>$4 AND s.reauthenticated_at>$5)`,
       [
@@ -227,6 +242,7 @@ export class PostgresPasskeyRepository {
         input.sessionId,
         input.now,
         new Date(input.now.getTime() - FRESH_AUTH_MS),
+        input.rpId,
       ],
     );
     return result.rowCount === 1;

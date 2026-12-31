@@ -7,6 +7,7 @@ import { registerAccountRecoveryRoutes } from './account-recovery-routes.js';
 import { registerAccountRoutes } from './account-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerAuthenticationRoutes } from './authentication-routes.js';
+import { registerPasskeyRoutes } from './passkey-routes.js';
 import { registerCameraManagementRoutes } from './camera-management-routes.js';
 import type { AppConfig } from './config.js';
 import { registerDeviceRuntimeRoutes } from './device-runtime-routes.js';
@@ -108,6 +109,13 @@ export function buildApp(
   app.addHook('onClose', () => limiter.close());
   registerServiceRoutes(app, config, store, limiter);
   registerAuthenticationRoutes(app, {
+    auth: sessionAuth,
+    config,
+    limiter,
+    store,
+    tell,
+  });
+  registerPasskeyRoutes(app, {
     auth: sessionAuth,
     config,
     limiter,

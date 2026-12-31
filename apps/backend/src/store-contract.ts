@@ -439,6 +439,7 @@ export interface MilestoneStore {
     | 'consumeCeremony'
     | 'findActive'
     | 'listActive'
+    | 'hasActive'
     | 'insertVerified'
     | 'recordVerifiedAuthentication'
     | 'revoke'

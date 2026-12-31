@@ -316,6 +316,7 @@ export const accountPasskeys = pgTable(
   'account_passkeys',
   {
     credentialId: text('credential_id').primaryKey(),
+    rpId: text('rp_id').notNull(),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
@@ -335,7 +336,7 @@ export const accountPasskeys = pgTable(
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
   },
   (table) => [
-    index('account_passkeys_user_idx').on(table.userId),
+    index('account_passkeys_user_idx').on(table.userId, table.rpId),
     check(
       'account_passkeys_counter_range',
       sql`${table.counter} >= 0 and ${table.counter} <= 4294967295`,

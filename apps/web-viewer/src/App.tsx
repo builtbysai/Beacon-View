@@ -40,6 +40,7 @@ import { EventsViewSwitch, type EventsView } from './EventsViewSwitch';
 import { syncAndroidAlerts } from './android-push';
 import { isAndroidApp } from './android-shell';
 import { AuthScreen } from './AuthScreen';
+import { signInWithPasskey, passkeyError } from './passkeys';
 import { SplashScreen } from './SplashScreen';
 import { Brand, Icon } from './Icon';
 import { Sidebar, SidebarProvider, SidebarTrigger } from './Sidebar';
@@ -875,6 +876,26 @@ function AppShell() {
     }
   }
 
+  async function authenticatePasskey() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setError('');
+    try {
+      await signInWithPasskey();
+      const result = await request<{ household: HouseholdSession; user: User }>(
+        '/api/auth/me',
+      );
+      await loadCameras();
+      setAuthNotice('');
+      setUser(result.user);
+      setHousehold(validatedHouseholdSession(result.household));
+    } catch (caught) {
+      setError(passkeyError(caught));
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
   async function logout() {
     try {
       await disableWebNotifications().catch(() => undefined);
@@ -1304,6 +1325,8 @@ function AppShell() {
           authNotice || (noticeId ? 'Sign in to review this change.' : '')
         }
         googleAvailable={capabilities?.auth.google !== false}
+        passkeysAvailable={capabilities?.auth.passkeys === true}
+        onPasskey={() => void authenticatePasskey()}
         onSubmit={(event) => void authenticate(event)}
         onMode={() => {
           setError('');
@@ -1318,6 +1341,7 @@ function AppShell() {
       <NoticePage
         id={noticeId}
         email={user.email}
+        passkeysAvailable={capabilities?.auth.passkeys === true}
         onDone={(href) => {
           if (href) window.location.assign(href);
           else {
@@ -1469,6 +1493,13 @@ function AppShell() {
         )}
         {reauthenticationOpen && (
           <ReauthenticationDialog
+            allowPasskey={
+              capabilities?.auth.passkeys === true && user.hasPasskeys === true
+            }
+            hasPassword={user.hasPassword !== false}
+            allowGoogle={Boolean(
+              user.googleLinked && capabilities?.auth.google !== false,
+            )}
             onCancel={() => setReauthenticationOpen(false)}
             onConfirmed={() => {
               setReauthenticationOpen(false);
@@ -2051,6 +2082,7 @@ function AppShell() {
                 membershipRevision={membershipRevision}
                 googleAvailable={capabilities?.auth.google !== false}
                 webPushAvailable={capabilities?.notifications.webPush !== false}
+                passkeysAvailable={capabilities?.auth.passkeys === true}
                 requestedSection={settingsSection}
                 onSectionChange={(section) => {
                   pushRoute(`/settings?section=${section}`);
@@ -2191,6 +2223,13 @@ function AppShell() {
         )}
         {reauthenticationOpen && (
           <ReauthenticationDialog
+            allowPasskey={
+              capabilities?.auth.passkeys === true && user.hasPasskeys === true
+            }
+            hasPassword={user.hasPassword !== false}
+            allowGoogle={Boolean(
+              user.googleLinked && capabilities?.auth.google !== false,
+            )}
             onCancel={() => setReauthenticationOpen(false)}
             onConfirmed={() => {
               setReauthenticationOpen(false);

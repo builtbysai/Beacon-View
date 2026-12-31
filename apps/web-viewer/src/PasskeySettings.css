@@ -1,0 +1,9 @@
+.passkey-feedback {
+  margin: 4px 0 8px;
+  padding-inline: 14px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.passkey-feedback[role='alert'] {
+  color: var(--status-error);
+}

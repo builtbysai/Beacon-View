@@ -1,5 +1,6 @@
 CREATE TABLE "account_passkeys" (
 	"credential_id" text PRIMARY KEY NOT NULL,
+	"rp_id" text NOT NULL,
 	"user_id" uuid NOT NULL,
 	"public_key" "bytea" NOT NULL,
 	"counter" bigint NOT NULL,
@@ -32,5 +33,5 @@ CREATE TABLE "passkey_ceremonies" (
 ALTER TABLE "account_passkeys" ADD CONSTRAINT "account_passkeys_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "passkey_ceremonies" ADD CONSTRAINT "passkey_ceremonies_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "passkey_ceremonies" ADD CONSTRAINT "passkey_ceremonies_session_id_browser_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."browser_sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "account_passkeys_user_idx" ON "account_passkeys" USING btree ("user_id");--> statement-breakpoint
+CREATE INDEX "account_passkeys_user_idx" ON "account_passkeys" USING btree ("user_id","rp_id");--> statement-breakpoint
 CREATE INDEX "passkey_ceremonies_expiry_idx" ON "passkey_ceremonies" USING btree ("expires_at");
