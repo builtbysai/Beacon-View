@@ -222,6 +222,55 @@ describe('App', () => {
     expect(document.title).toBe('Cameras · Beacon');
   });
 
+  it('remembers a skipped guide only for the current account and keeps setup available', async () => {
+    function mount(id: string) {
+      vi.stubGlobal('WebSocket', TestSocket);
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce({
+            json: () =>
+              Promise.resolve({
+                user: { email: 'owner@example.com', id },
+              }),
+            ok: true,
+            status: 200,
+          })
+          .mockResolvedValueOnce({
+            json: () => Promise.resolve({ cameras: [] }),
+            ok: true,
+            status: 200,
+          })
+          .mockResolvedValueOnce({
+            json: () => Promise.resolve({ devices: [] }),
+            ok: true,
+            status: 200,
+          }),
+      );
+
+      return render(<App />);
+    }
+    const first = mount('owner-a');
+    const skip = await screen.findByRole('button', { name: 'Skip guide' });
+    skip.focus();
+    fireEvent.click(skip);
+    expect(
+      screen.getByRole('button', { name: 'Show setup guide' }),
+    ).toHaveFocus();
+    first.unmount();
+    const refreshed = mount('owner-a');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Show setup guide' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
+    refreshed.unmount();
+    mount('owner-b');
+    await screen.findByRole('button', { name: 'Skip guide' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
+    expect(window.location.pathname).toBe('/camera-mode');
+  });
+
   it('tells a viewer with no camera grants to ask for access, not to add a camera', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal(

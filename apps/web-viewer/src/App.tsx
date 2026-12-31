@@ -1486,15 +1486,25 @@ function AppShell() {
               !camerasError &&
               (household?.role === 'owner' || household?.role === 'admin' ? (
                 <section className="dash-empty">
-                  <h1>Add your first device</h1>
-                  <p>Turn a spare phone, tablet, or computer into a camera.</p>
-                  <button
-                    className="btn primary"
-                    onClick={() => navigate('camera mode')}
-                  >
-                    <Icon name="plus" />
-                    Add device
-                  </button>
+                  <h1>
+                    {pendingDevices.length
+                      ? 'Finish device setup'
+                      : 'Add your first device'}
+                  </h1>
+                  {pendingDevices.length ? (
+                    <button
+                      className="btn primary"
+                      onClick={() => navigate('cameras')}
+                    >
+                      View pending devices
+                    </button>
+                  ) : (
+                    <SetupGuide
+                      key={user.id}
+                      accountId={user.id}
+                      onAdd={() => navigate('camera mode')}
+                    />
+                  )}
                 </section>
               ) : (
                 <section className="dash-empty">
@@ -2045,5 +2055,72 @@ function AppShell() {
         )}
       </div>
     </SidebarProvider>
+  );
+}
+
+function SetupGuide({
+  accountId,
+  onAdd,
+}: {
+  accountId: string;
+  onAdd: () => void;
+}) {
+  const [hidden, setHidden] = useState<boolean>();
+  const preference = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const bytes = new TextEncoder().encode(
+          'beacon.first-device.' + accountId,
+        );
+        const digest = await crypto.subtle.digest('SHA-256', bytes);
+        if (!active) return;
+        const key =
+          'beacon.guide.' +
+          btoa(String.fromCharCode(...new Uint8Array(digest)));
+        preference.current = key;
+        setHidden(localStorage.getItem(key) === '1');
+      } catch {
+        if (active) setHidden(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
+
+  function toggleGuide() {
+    setHidden(!hidden);
+    const key = preference.current;
+    if (!key) return;
+    try {
+      if (hidden) localStorage.removeItem(key);
+      else localStorage.setItem(key, '1');
+    } catch {
+      // Keep the toggle usable when browser storage is unavailable.
+    }
+  }
+
+  return (
+    <>
+      {hidden === false && (
+        <p>
+          Choose which device will be the camera. Follow the setup steps on that
+          device, then open Cameras to watch live.
+        </p>
+      )}
+      <button className="btn primary" onClick={onAdd}>
+        <Icon name="plus" />
+        Add device
+      </button>
+      {hidden !== undefined && (
+        <button className="btn secondary" onClick={toggleGuide}>
+          {hidden ? 'Show setup guide' : 'Skip guide'}
+        </button>
+      )}
+    </>
   );
 }
