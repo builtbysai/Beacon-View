@@ -134,7 +134,8 @@ credentials live in the user-data folder, which updates never touch. **Never
 change `appId` or `productName`**; they name that folder.
 
 A normal Windows uninstall removes the View protocol handler and any unused
-installer pairing handoff. An update preserves both. Uninstalling the app is
+installer pairing handoff. An automatic update preserves an unused handoff
+without recreating one that was already consumed. Uninstalling the app is
 not a server-side device revocation, and the user-data folder remains to
 preserve a future reinstall. To permanently revoke access, remove the device
 from the household in Beacon before uninstalling. A full remove-data option and

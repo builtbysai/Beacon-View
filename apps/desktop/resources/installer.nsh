@@ -12,10 +12,14 @@
   ; pairing code in its file name. Record the installer's own name; the app
   ; reads it once on first launch, finishes setup, and deletes it. An
   ; ordinary installer's name contains no code and is simply discarded.
-  CreateDirectory "$APPDATA\Beacon"
-  FileOpen $0 "$APPDATA\Beacon\pending-camera-setup.txt" w
-  FileWrite $0 "$EXEFILE"
-  FileClose $0
+  ; An automatic update must not replace an unused setup handoff with the
+  ; updater's generic installation filename or recreate a consumed handoff.
+  ${ifNot} ${isUpdated}
+    CreateDirectory "$APPDATA\Beacon"
+    FileOpen $0 "$APPDATA\Beacon\pending-camera-setup.txt" w
+    FileWrite $0 "$EXEFILE"
+    FileClose $0
+  ${endIf}
 !macroend
 
 !macro customUnInstall
