@@ -20,11 +20,13 @@ interface Notice {
 export function NoticePage({
   id,
   email,
+  passkeysAvailable = false,
   onDone,
   onSignedOut,
 }: {
   id: string;
   email: string;
+  passkeysAvailable?: boolean;
   onDone: (href?: string) => void;
   onSignedOut: () => void;
 }) {
@@ -105,6 +107,20 @@ export function NoticePage({
       {error && <p role="alert">{error}</p>}
       {done && <p role="status">{done}</p>}
       <SettingsCard>
+        {passkeysAvailable && (
+          <SettingsRow
+            title="Review passkeys"
+            description="Remove any passkey you do not recognize. Changing your password alone does not remove passkeys."
+          >
+            <button
+              className="secondary"
+              type="button"
+              onClick={() => leave('/settings?section=account')}
+            >
+              Review passkeys
+            </button>
+          </SettingsRow>
+        )}
         <SettingsRow
           title="Sign out everyone else"
           description="Every browser and phone except this one has to sign in again."

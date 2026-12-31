@@ -7,6 +7,7 @@ export interface User {
   emailVerified?: boolean;
   googleLinked?: boolean;
   hasPassword?: boolean;
+  hasPasskeys?: boolean;
 }
 
 export type HouseholdRole = 'owner' | 'admin' | 'viewer' | 'guest';

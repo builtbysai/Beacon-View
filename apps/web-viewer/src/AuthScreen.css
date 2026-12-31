@@ -457,3 +457,11 @@
     animation: none;
   }
 }
+
+.auth .passkey-option {
+  margin-top: 8px;
+}
+.auth .passkey-option:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}

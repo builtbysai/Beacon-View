@@ -22,6 +22,7 @@ export function registerServiceRoutes(
 
   app.get('/api/capabilities', () => ({
     auth: {
+      passkeys: Boolean(config.PASSKEYS_ENABLED && store.passkeys),
       google: Boolean(
         config.GOOGLE_OAUTH_CLIENT_ID &&
         config.GOOGLE_OAUTH_CLIENT_SECRET &&
