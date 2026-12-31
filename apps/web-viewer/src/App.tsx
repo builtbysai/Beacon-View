@@ -221,6 +221,10 @@ function AppShell() {
   const [invitation, setInvitation] = useState<string | null>(null);
   const [invitationDetails, setInvitationDetails] =
     useState<InvitationDetails | null>(null);
+  const [invitationPreview, setInvitationPreview] = useState<
+    'checking' | 'ready' | 'unavailable' | 'retry' | 'wrong-account'
+  >('checking');
+  const [invitationAttempt, setInvitationAttempt] = useState(0);
   // "This wasn't me" in an email: shown once signed in.
   const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
@@ -599,18 +603,75 @@ function AppShell() {
     } catch {
       /* Not essential; a stale entry just gets overwritten by the next join link. */
     }
-    setInvitation(token);
+    setInvitationPreview('checking');
     setInvitationDetails(null);
-    void request<InvitationDetails>('/api/household/invitations/preview', {
-      body: JSON.stringify({ token }),
-      method: 'POST',
-    })
-      .then(setInvitationDetails)
-      // Joining explains what is wrong with an invitation that cannot be used.
-      .catch(() => undefined);
+    setInvitation(token);
   }, [user]);
 
+  useEffect(() => {
+    if (!invitation || !user?.email) return;
+    let cancelled = false;
+    setInvitationPreview('checking');
+    setInvitationDetails(null);
+    void request<InvitationDetails>('/api/household/invitations/preview', {
+      body: JSON.stringify({ token: invitation }),
+      method: 'POST',
+    })
+      .then((details) => {
+        if (cancelled) return;
+        if (
+          !details ||
+          typeof details.invitedEmail !== 'string' ||
+          typeof details.invitedBy !== 'string' ||
+          typeof details.access !== 'string' ||
+          typeof details.expiresAt !== 'string' ||
+          !(Date.parse(details.expiresAt) > Date.now())
+        ) {
+          setInvitationPreview('unavailable');
+          return;
+        }
+        if (
+          details.invitedEmail.trim().toLowerCase() !==
+          user.email.trim().toLowerCase()
+        ) {
+          setInvitationPreview('wrong-account');
+          return;
+        }
+        setInvitationDetails(details);
+        setInvitationPreview('ready');
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setInvitationPreview(
+          error instanceof ApiError &&
+            [400, 403, 404, 410].includes(error.status)
+            ? 'unavailable'
+            : 'retry',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [invitation, user?.email, invitationAttempt]);
+
   function joinHousehold(token: string) {
+    if (
+      invitationPreview !== 'ready' ||
+      !invitationDetails ||
+      invitation !== token
+    )
+      return;
+    if (
+      invitationDetails.invitedEmail.trim().toLowerCase() !==
+      user?.email.trim().toLowerCase()
+    ) {
+      setInvitationPreview('wrong-account');
+      return;
+    }
+    if (!(Date.parse(invitationDetails.expiresAt) > Date.now())) {
+      setInvitationPreview('unavailable');
+      return;
+    }
     setInvitation(null);
     void request<{ householdId: string }>('/api/household/invitations/accept', {
       body: JSON.stringify({ token }),
@@ -2052,24 +2113,61 @@ function AppShell() {
         )}
         {invitation && (
           <ConfirmDialog
-            title="Join this household?"
+            title={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Invitation unavailable'
+                : 'Join this household?'
+            }
             description={
               <>
-                {invitationDetails ? (
-                  <InvitationFacts invitation={invitationDetails} />
+                {invitationPreview === 'ready' && invitationDetails ? (
+                  <>
+                    <InvitationFacts invitation={invitationDetails} />
+                    <p>
+                      If you were not expecting this, choose Not now. The email
+                      also has a link to decline or report it.
+                    </p>
+                  </>
+                ) : invitationPreview === 'checking' ? (
+                  <p role="status">Checking the invitation…</p>
+                ) : invitationPreview === 'wrong-account' ? (
+                  <p role="alert">
+                    This invitation is for another email address. Sign in with
+                    that account or ask for a new invitation.
+                  </p>
+                ) : invitationPreview === 'retry' ? (
+                  <p role="alert">
+                    The invitation could not be checked. Try again.
+                  </p>
                 ) : (
-                  <p>Someone invited {user?.email} to share their cameras.</p>
+                  <p role="alert">
+                    This invitation is no longer available. Ask the sender for a
+                    new one.
+                  </p>
                 )}
-                <p>
-                  If you were not expecting this, choose Not now. The email also
-                  has a link to decline or report it.
-                </p>
               </>
             }
-            cancelLabel="Not now"
-            confirmLabel="Join household"
+            cancelLabel={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Close'
+                : 'Not now'
+            }
+            confirmLabel={
+              invitationPreview === 'retry' ? 'Try again' : 'Join household'
+            }
+            confirmDisabled={invitationPreview === 'checking'}
+            showConfirm={
+              invitationPreview !== 'unavailable' &&
+              invitationPreview !== 'wrong-account'
+            }
             destructive={false}
-            onConfirm={() => joinHousehold(invitation)}
+            onConfirm={() =>
+              invitationPreview === 'retry'
+                ? setInvitationAttempt((attempt) => attempt + 1)
+                : joinHousehold(invitation)
+            }
             onCancel={() => setInvitation(null)}
           />
         )}
