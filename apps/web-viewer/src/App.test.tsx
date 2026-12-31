@@ -636,6 +636,7 @@ describe('App', () => {
               {
                 batteryCharging: true,
                 batteryPercent: 82,
+                healthReportedAt: new Date().toISOString(),
                 canRemove: true,
                 deviceType: 'phone',
                 enabled: true,
@@ -658,7 +659,9 @@ describe('App', () => {
     await screen.findByText('Pixel');
     fireEvent.click(screen.getByRole('button', { name: 'Cameras' }));
     const catalog = screen.getByLabelText('Your cameras');
-    const search = screen.getByRole('searchbox', { name: 'Search cameras' });
+    const search = await screen.findByRole('searchbox', {
+      name: 'Search cameras',
+    });
     fireEvent.change(search, { target: { value: 'Pixel' } });
     expect(
       screen.getByRole('button', { name: 'Pixel options' }),

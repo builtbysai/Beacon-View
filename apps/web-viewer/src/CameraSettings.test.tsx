@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { CameraSettings } from './CameraSettings';
@@ -119,3 +119,70 @@ it.each([
     if (device.privacyMode) expect(screen.queryByText('Reconnect')).toBeNull();
   },
 );
+
+it('expires power in open settings and warns only on confirmed low battery', async () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const settings = (changes: Partial<Device>) => (
+      <CameraSettings
+        cameras={[]}
+        device={{
+          id: 'phone',
+          name: 'Pixel',
+          platform: 'android',
+          deviceType: 'phone',
+          online: true,
+          enabled: true,
+          revoked: false,
+          lastSeenAt: null,
+          batteryPercent: 15,
+          batteryCharging: false,
+          healthReportedAt: new Date(now).toISOString(),
+          ...changes,
+        }}
+        canManageSettings={false}
+        onBack={vi.fn()}
+        onLive={vi.fn()}
+        onDelete={vi.fn()}
+        onPrivacy={vi.fn()}
+        onRename={vi.fn()}
+        onCameraRename={vi.fn()}
+        onCameraDelete={vi.fn()}
+        onSwitchSource={vi.fn()}
+      />
+    );
+    const { rerender } = render(settings({ batteryCharging: null }));
+    expect(screen.queryByText('Low battery')).toBeNull();
+    expect(screen.getByText('15% · charging unknown')).toBeVisible();
+    rerender(settings({}));
+    expect(screen.getByText('Low battery')).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600_000);
+    });
+    expect(screen.queryByText('Low battery')).toBeNull();
+    expect(screen.getByText('10 min ago')).toBeVisible();
+    expect(screen.getByText('Out of date')).toBeVisible();
+    for (const changes of [
+      { healthReportedAt: null },
+      { healthReportedAt: 'invalid' },
+      { healthReportedAt: new Date(now + 700_000).toISOString() },
+      { privacyMode: true },
+      { online: false },
+    ]) {
+      rerender(
+        settings({
+          healthReportedAt: new Date(Date.now()).toISOString(),
+          ...changes,
+        }),
+      );
+      expect(screen.queryByText('Low battery')).toBeNull();
+      if ('healthReportedAt' in changes)
+        expect(screen.queryByText(/15%/)).toBeNull();
+      if ('healthReportedAt' in changes)
+        expect(screen.queryByText('Just now')).toBeNull();
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
