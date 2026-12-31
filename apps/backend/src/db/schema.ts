@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   check,
   customType,
@@ -307,6 +308,78 @@ export const browserSessions = pgTable(
     index('browser_sessions_household_idx')
       .on(table.householdId, table.userId)
       .where(sql`${table.revokedAt} is null`),
+  ],
+);
+
+/** Account-level WebAuthn credentials; never camera bearer credentials. */
+export const accountPasskeys = pgTable(
+  'account_passkeys',
+  {
+    credentialId: text('credential_id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    publicKey: bytea('public_key').notNull(),
+    counter: bigint('counter', { mode: 'number' }).notNull(),
+    deviceType: text('device_type').notNull(),
+    backedUp: boolean('backed_up').notNull(),
+    transports: text('transports')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    label: text('label').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('account_passkeys_user_idx').on(table.userId),
+    check(
+      'account_passkeys_counter_range',
+      sql`${table.counter} >= 0 and ${table.counter} <= 4294967295`,
+    ),
+    check(
+      'account_passkeys_device_type',
+      sql`${table.deviceType} in ('singleDevice', 'multiDevice')`,
+    ),
+    check(
+      'account_passkeys_label_length',
+      sql`char_length(${table.label}) between 1 and 80`,
+    ),
+  ],
+);
+
+/** Short-lived, single-use server ceremonies. Only the random ceremony token
+ * is hashed; the corresponding WebAuthn public challenge must be recoverable. */
+export const passkeyCeremonies = pgTable(
+  'passkey_ceremonies',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    challenge: text('challenge').notNull(),
+    purpose: text('purpose').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').references(() => browserSessions.id, {
+      onDelete: 'cascade',
+    }),
+    origin: text('origin').notNull(),
+    rpId: text('rp_id').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('passkey_ceremonies_expiry_idx').on(table.expiresAt),
+    check(
+      'passkey_ceremonies_purpose_binding',
+      sql`(${table.purpose} = 'signin' AND ${table.userId} IS NULL AND ${table.sessionId} IS NULL) OR (${table.purpose} IN ('register', 'reauth') AND ${table.userId} IS NOT NULL AND ${table.sessionId} IS NOT NULL)`,
+    ),
+    check(
+      'passkey_ceremonies_expiry',
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
   ],
 );
 

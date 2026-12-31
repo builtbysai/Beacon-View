@@ -1,3 +1,4 @@
+import type { PostgresPasskeyRepository } from './postgres-passkey-repository.js';
 import type { InvitationAccess, NoticeKind } from './account-mail.js';
 import type { HouseholdMode, ModeSettings } from './home-away.js';
 import type {
@@ -431,6 +432,17 @@ export type PairingRedemptionResult =
   PairedDeviceRecord | null | typeof DEVICE_REGISTRATION_RATE_LIMITED;
 
 export interface MilestoneStore {
+  /** Absent in test stores which do not enable WebAuthn. */
+  readonly passkeys?: Pick<
+    PostgresPasskeyRepository,
+    | 'createCeremony'
+    | 'consumeCeremony'
+    | 'findActive'
+    | 'listActive'
+    | 'insertVerified'
+    | 'recordVerifiedAuthentication'
+    | 'revoke'
+  >;
   getHouseholdMode(householdId: string): Promise<HouseholdModeRecord>;
   setHouseholdMode(
     householdId: string,
