@@ -1,14 +1,25 @@
 # Beacon View active roadmap
 
-The owner alpha API and web viewer shipped from
-`c9fcaa45001587a90d6fcc204d51f661e1fa5c68` (#169–171, main CI 52876317977).
-The live marker, symlink and runtime image IDs matched the qualified build.
-Readiness returned 200, the shell and public version referenced
-`assets/index-BGIWGhYO.js` and the downloaded script matched the image hash.
-Signed-out account requests returned 401 and missing-origin pairing returned 403. Schema verification passed without migrations. API and web rollback
-images are pinned. PostgreSQL and TURN stayed running. No physical capture.
-The prior #168 rollout was web-only. #166 introduced browser pairing and 0042.
-The #160 synthetic Chromium run verified A to B to A, privacy disconnect and resume.
+The live web release is `49b4041bd911cddc46de95fc596b231ca2800380`
+(#182, main CI 52919240700, `assets/index-Dl--rdxv.js`). The API remains
+`06427b6ec3de23798ee67ae74c13122b1c7b898f` (#181, main CI 52917776611,
+ws 8.23.4). The second rollout changed only the web container. Both swaps
+passed the idle gate, pinned rollback images, verified public asset hashes,
+and preserved PostgreSQL, TURN and the staging network. Schema verification
+passed without migrations. Readiness and health returned 200.
+
+- #175 restored Clips navigation and scroll history. #178 exposed platform
+  packages directly. Synthetic Chromium checked landing and account downloads
+  at 320, 390, 768 and 1280 pixels in light and dark, checksum focus return
+  and missing manifests. This did not qualify native installer signing.
+- #177 installed bounded in-progress backup checks and atomic post-success
+  timestamps for both units. The timer fixtures and current service checks
+  passed. Confirm persistent timestamps after the next scheduled daily and
+  weekly completions. No backup or test notification was triggered.
+- #179 exposed scan and manual entry directly. Synthetic QR pairing passed
+  in isolated Chromium. #180 added a redacted report reader, #181 made
+  recording and key retention terms visible, and #182 surfaced recovery steps.
+  No real camera or personal clip was used.
 
 Physical device qualification (#21) still needs direct and forced relay video,
 Listen/Talk teardown, older phone latency and actual push delivery. Keep #152
@@ -25,10 +36,15 @@ Each row ends with its release gate.
   sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.
   A generated canvas exercised QR decoding and track teardown. Firefox tested
   the link handoff. Real scanning, native acceptance and permanent hardware
-  proof remain open. Finish separating Add a device from Downloads and verify
-  mobile and desktop layouts before shipping the next setup changes.
+  proof remain open. Downloads and Add a device have separate routes.
+  Physical scan and native parity remain open.
 
-- **Switch and recover.** Draft #156 at 4817c9f passed applicable checks in run 52555669203. Synthetic Chromium completed six local switches in 99–217 ms.
+- **Switch and recover.** Draft #156 at af5e06b passed 90 focused tests,
+  viewer typecheck and changed-file lint. Generated-color Chromium loopback
+  reached the first correct picture in 407 ms and switched A to B and back
+  in 264 and 67 ms. Privacy closed all routes. These single-run timings do
+  not establish physical or WAN performance. The Windows no-frame incident
+  remains unresolved.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
