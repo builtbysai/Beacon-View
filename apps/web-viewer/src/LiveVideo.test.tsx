@@ -952,6 +952,7 @@ describe('LiveVideo', () => {
               iceServers: [],
               iceTransportPolicy: 'all',
             });
+            await Promise.resolve();
           });
           const peer = FakePeer.instances[index]!;
           act(() => {
@@ -960,7 +961,9 @@ describe('LiveVideo', () => {
             vi.advanceTimersByTime(15000 + delay - 1);
           });
           expect(FakeWebSocket.instances).toHaveLength(index + 1);
-          act(() => vi.advanceTimersByTime(1));
+          act(() => {
+            vi.advanceTimersByTime(1);
+          });
           expect(FakeWebSocket.instances).toHaveLength(index + 2);
         }
       } finally {
@@ -1055,14 +1058,15 @@ describe('LiveVideo', () => {
       });
       const peer = FakePeer.instances[0]!;
       const video = view.container.querySelector('video')!;
-      video.requestVideoFrameCallback = vi.fn(() => 42);
+      const requestFrame = vi.fn(() => 42);
+      video.requestVideoFrameCallback = requestFrame;
       video.cancelVideoFrameCallback = vi.fn();
       peer.ontrack?.({
         receiver: {},
         streams: [new FakeMediaStream()],
       } as unknown as RTCTrackEvent);
       fireEvent.loadedData(video);
-      expect(video.requestVideoFrameCallback).toHaveBeenCalled();
+      expect(requestFrame).toHaveBeenCalled();
       act(() => {
         peer.connectionState = 'connected';
         peer.onconnectionstatechange?.();
