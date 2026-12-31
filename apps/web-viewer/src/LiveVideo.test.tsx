@@ -1037,6 +1037,138 @@ describe('LiveVideo', () => {
     }
   });
 
+  it('recovers when foreground playback stalls after a confirmed frame without ICE failure', async () => {
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible');
+    const view = render(<LiveVideo camera={{ id: 'a', name: 'A' }} />);
+    try {
+      const socket = FakeWebSocket.instances[0]!;
+      await act(async () => {
+        socket.message({
+          type: 'ready',
+          connectionId: 'a',
+          iceServers: [],
+          iceTransportPolicy: 'all',
+        });
+        await Promise.resolve();
+      });
+      const peer = FakePeer.instances[0]!;
+      const video = view.container.querySelector('video')!;
+      const frames: VideoFrameRequestCallback[] = [];
+      video.requestVideoFrameCallback = (callback) => frames.push(callback);
+      video.cancelVideoFrameCallback = vi.fn();
+      act(() => {
+        peer.connectionState = 'connected';
+        peer.onconnectionstatechange?.();
+        peer.ontrack?.({
+          receiver: {},
+          track: { kind: 'video' },
+          streams: [new FakeMediaStream()],
+        } as unknown as RTCTrackEvent);
+        frames[0]!(0, {} as VideoFrameCallbackMetadata);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      fireEvent.waiting(video);
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(socket.close).toHaveBeenCalled();
+      view.rerender(<LiveVideo camera={{ id: 'a', name: 'A' }} privacyMode />);
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('waits for visible recovery and cancels the stall watchdog after another rendered frame', async () => {
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, 'visibilityState', 'get')
+      .mockReturnValue('visible');
+    const view = render(<LiveVideo camera={{ id: 'a', name: 'A' }} />);
+    try {
+      const socket = FakeWebSocket.instances[0]!;
+      await act(async () => {
+        socket.message({
+          type: 'ready',
+          connectionId: 'a',
+          iceServers: [],
+          iceTransportPolicy: 'all',
+        });
+        await Promise.resolve();
+      });
+      const peer = FakePeer.instances[0]!;
+      const video = view.container.querySelector('video')!;
+      const frames: VideoFrameRequestCallback[] = [];
+      video.requestVideoFrameCallback = (callback) => frames.push(callback);
+      video.cancelVideoFrameCallback = vi.fn();
+      act(() => {
+        peer.connectionState = 'connected';
+        peer.onconnectionstatechange?.();
+        peer.ontrack?.({
+          receiver: {},
+          track: { kind: 'video' },
+          streams: [new FakeMediaStream()],
+        } as unknown as RTCTrackEvent);
+        frames[0]!(0, {} as VideoFrameCallbackMetadata);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      fireEvent.waiting(video);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      visibility.mockReturnValue('hidden');
+      fireEvent(document, new Event('visibilitychange'));
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      visibility.mockReturnValue('visible');
+      fireEvent(document, new Event('visibilitychange'));
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      fireEvent.pause(video);
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      fireEvent.playing(video);
+      act(() => frames[1]!(0, {} as VideoFrameCallbackMetadata));
+      act(() => {
+        vi.advanceTimersByTime(16_000);
+      });
+      expect(socket.close).not.toHaveBeenCalled();
+      view.rerender(<LiveVideo camera={{ id: 'a', name: 'A' }} privacyMode />);
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('retires a connected peer without a frame and cancels retry on privacy', async () => {
     FakeWebSocket.instances = [];
     FakePeer.instances = [];

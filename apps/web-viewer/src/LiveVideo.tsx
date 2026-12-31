@@ -269,6 +269,8 @@ export function LiveVideo({
   const shown = useRef(false);
   const needsResumeFrame = useRef(false);
   const rearm = useRef<(() => void) | null>(null);
+  const recoverStall = useRef<(() => void) | null>(null);
+  const pauseStallRecovery = useRef<((paused: boolean) => void) | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [statsOpen, setStatsOpen] = useState(false);
   const hideControlsTimer = useRef<number | null>(null);
@@ -619,20 +621,65 @@ export function LiveVideo({
     let streamRevision = 0;
     let displayed = false;
     let connected = false;
+    let recoveringStall = false;
+    let stallPaused = false;
     let frameTimer: number | undefined;
     function armDeadline() {
-      if (!connected || displayed || frameTimer !== undefined) return;
+      if (
+        !connected ||
+        displayed ||
+        frameTimer !== undefined ||
+        (recoveringStall &&
+          (stallPaused || document.visibilityState !== 'visible'))
+      )
+        return;
       const revision = streamRevision;
       frameTimer = window.setTimeout(() => {
-        if (revision === streamRevision && !displayed)
+        frameTimer = undefined;
+        if (
+          revision === streamRevision &&
+          !displayed &&
+          (!recoveringStall ||
+            (!stallPaused && document.visibilityState === 'visible'))
+        )
           fail('connection timed out');
       }, 15000);
     }
+
+    // A peer can remain ICE-connected after a once-playing stream stalls.
+    // Only time the recovery while this document is visible; a deliberate
+    // pause, privacy/sleep teardown, or background tab is not a network error.
+    recoverStall.current = () => {
+      if (!active || completed || (!displayed && !recoveringStall)) return;
+      displayed = false;
+      recoveringStall = true;
+      stallPaused = false;
+      armDeadline();
+    };
+    function onStallVisibility() {
+      if (!recoveringStall || !active || completed) return;
+      if (document.visibilityState !== 'visible') {
+        window.clearTimeout(frameTimer);
+        frameTimer = undefined;
+      } else armDeadline();
+    }
+    pauseStallRecovery.current = (paused) => {
+      if (!recoveringStall || !active || completed) return;
+      stallPaused = paused;
+      if (paused) {
+        window.clearTimeout(frameTimer);
+        frameTimer = undefined;
+      } else armDeadline();
+    };
+    document.addEventListener('visibilitychange', onStallVisibility);
 
     function cleanup() {
       streamRevision++;
       fallback.current = null;
       rearm.current = null;
+      recoverStall.current = null;
+      pauseStallRecovery.current = null;
+      document.removeEventListener('visibilitychange', onStallVisibility);
       needsResumeFrame.current = false;
       shown.current = false;
       cancelFrame?.();
@@ -772,6 +819,8 @@ export function LiveVideo({
             }
             const revision = ++streamRevision;
             displayed = false;
+            recoveringStall = false;
+            stallPaused = false;
             window.clearTimeout(frameTimer);
             frameTimer = undefined;
             armDeadline();
@@ -804,6 +853,8 @@ export function LiveVideo({
                 shown.current = true;
                 needsResumeFrame.current = false;
                 displayed = true;
+                recoveringStall = false;
+                stallPaused = false;
                 window.clearTimeout(frameTimer);
                 frameTimer = undefined;
                 retryCount.current = 0;
@@ -1263,14 +1314,21 @@ export function LiveVideo({
           muted={!listening}
           onLoadedData={markFallback}
           onPlaying={() => {
+            pauseStallRecovery.current?.(false);
             if (needsResumeFrame.current) {
               needsResumeFrame.current = false;
               rearm.current?.();
             } else markFallback();
           }}
-          onWaiting={invalidateFrame}
+          onWaiting={() => {
+            invalidateFrame();
+            recoverStall.current?.();
+          }}
           onEmptied={invalidateFrame}
-          onPause={invalidateFrame}
+          onPause={() => {
+            invalidateFrame();
+            pauseStallRecovery.current?.(true);
+          }}
         />
         {!compact && (
           <div className="video-top-scrim">
