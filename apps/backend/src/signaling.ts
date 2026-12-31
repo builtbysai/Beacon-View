@@ -49,6 +49,13 @@ const messageSchema = z.discriminatedUnion('type', [
 type SignalingMessage = z.infer<typeof messageSchema>;
 type PeerRole = 'device' | 'viewer';
 
+type ViewerRejection = 'camera_unavailable' | 'camera_busy' | 'turn_capacity';
+
+interface ViewerAdmission {
+  reserveIce: () => boolean;
+  onRejected?: (reason: ViewerRejection) => void;
+}
+
 /** Live-view limits (V20). A session description is a few kilobytes and
  * trickled ICE candidates arrive in tens, so these leave real use alone. */
 const MAX_VIEWERS_PER_CAMERA = 8;
@@ -75,6 +82,7 @@ interface ActiveSession {
   publicCameraId: string;
   sessionId?: string | undefined;
   lastIceRestartAt: number;
+  reserveIce: () => boolean;
   startedAt: number;
   timeout: NodeJS.Timeout | null;
   viewer: WebSocket;
@@ -165,11 +173,13 @@ export class SignalingHub {
     canTalk = true,
     sessionId?: string,
     canListen = true,
+    admission?: ViewerAdmission,
   ): boolean {
     const device = this.#devices.get(cameraId);
     if (!device) {
       // Not 4003: the apps read that as "your authorization was lost" and sign
       // the person out, but this camera is simply offline or paused (V67).
+      admission?.onRejected?.('camera_unavailable');
       this.#reject(socket, 'camera_unavailable', 4004);
       return false;
     }
@@ -177,7 +187,15 @@ export class SignalingHub {
     if (
       (this.#cameraSessions.get(cameraId)?.size ?? 0) >= MAX_VIEWERS_PER_CAMERA
     ) {
+      admission?.onRejected?.('camera_busy');
       this.#reject(socket, 'camera_busy', 4008);
+      return false;
+    }
+    // Only an otherwise admissible viewer may spend a credential budget.
+    const reserveIce = admission?.reserveIce ?? (() => true);
+    if (!reserveIce()) {
+      admission?.onRejected?.('turn_capacity');
+      this.#reject(socket, 'turn_capacity', 4008);
       return false;
     }
     const connectionId = randomUUID();
@@ -192,6 +210,7 @@ export class SignalingHub {
       publicCameraId,
       sessionId,
       lastIceRestartAt: 0,
+      reserveIce,
       startedAt: Date.now(),
       timeout: null,
       viewer: socket,
@@ -401,6 +420,8 @@ export class SignalingHub {
       // quietly because an error would end the session.
       const now = Date.now();
       if (now - session.lastIceRestartAt < MIN_ICE_RESTART_INTERVAL_MS) return;
+      // A denied renewal never closes a working connection or mints a new credential.
+      if (!session.reserveIce()) return;
       session.lastIceRestartAt = now;
       this.#send(session.viewer, {
         connectionId: session.connectionId,

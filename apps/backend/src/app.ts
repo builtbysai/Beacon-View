@@ -96,7 +96,13 @@ export function buildApp(
     store,
     suppliedHouseholdEvents,
   );
-  const signaling = registerSignaling(app, config, store, householdEvents);
+  const signaling = registerSignaling(
+    app,
+    config,
+    store,
+    limiter,
+    householdEvents,
+  );
   app.addHook('onClose', async () => store.close());
   app.addHook('onClose', () => limiter.close());
   registerServiceRoutes(app, config, store, limiter);
