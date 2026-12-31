@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { request } from './api';
+import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { SetupHealthCheck } from './SetupHealthCheck';
 import {
@@ -19,6 +20,7 @@ export function Diagnostics() {
   const [requestRevision, setRequestRevision] = useState(0);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
+  const [viewing, setViewing] = useState(false);
   const [copying, setCopying] = useState(false);
 
   useEffect(() => {
@@ -62,13 +64,27 @@ export function Diagnostics() {
       setCopyStatus('Report copied. Review it before sharing.');
     } catch {
       setCopyStatus(
-        'Copy is unavailable. Open Preview report to select the text and copy it manually.',
+        'Copy is unavailable. Choose View report to select the text and copy it manually.',
       );
     } finally {
       setCopying(false);
     }
   }
 
+  const copyAction = (
+    <>
+      {' '}
+      <button
+        type="button"
+        className="secondary"
+        disabled={copying}
+        onClick={() => void copyReport()}
+      >
+        {copying ? 'Copying…' : 'Copy report'}
+      </button>
+      {copyStatus && <p role="status">{copyStatus}</p>}
+    </>
+  );
   return (
     <div className="view-body">
       <div className="diagnostics-view">
@@ -179,24 +195,43 @@ export function Diagnostics() {
                 names, identifiers, credentials, raw connection data, and
                 precise heartbeat times are omitted. Nothing is uploaded.
               </p>
-              <details>
-                <summary>Preview report</summary>
-                <textarea
-                  aria-label="Troubleshooting report"
-                  readOnly
-                  value={report}
-                  spellCheck={false}
-                />
-              </details>
-              <button
-                type="button"
-                className="secondary"
-                disabled={copying}
-                onClick={() => void copyReport()}
-              >
-                {copying ? 'Copying…' : 'Copy report'}
-              </button>
-              {copyStatus && <p role="status">{copyStatus}</p>}
+              <div className="report-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setViewing(true)}
+                >
+                  View report
+                </button>
+                {!viewing && copyAction}
+              </div>
+              {viewing && (
+                <ModalDialog
+                  labelledBy="report-title"
+                  onDismiss={() => setViewing(false)}
+                >
+                  <div className="security-activity-dialog report-reader">
+                    <h2 id="report-title">Troubleshooting report</h2>
+                    <div className="report-actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setViewing(false)}
+                      >
+                        Close
+                      </button>
+                      {copyAction}
+                    </div>
+                    <pre
+                      tabIndex={0}
+                      aria-label="Report contents"
+                      className="security-activity-body"
+                    >
+                      {report}
+                    </pre>
+                  </div>
+                </ModalDialog>
+              )}
             </section>
           </>
         )}
