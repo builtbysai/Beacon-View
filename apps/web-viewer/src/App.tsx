@@ -56,7 +56,13 @@ import {
   PublicTrustPage,
 } from './PublicPages';
 import { groupCamerasByDevice, reconcileLiveCamera } from './camera-selection';
-import type { Camera, Device, HouseholdSession, User } from './domain';
+import {
+  validatedHouseholdSession,
+  type Camera,
+  type Device,
+  type HouseholdSession,
+  type User,
+} from './domain';
 import {
   goBack,
   pushRoute,
@@ -488,7 +494,7 @@ function AppShell() {
         );
         setStartupError('');
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch((caught: unknown) => {
         setUser(null);
@@ -549,7 +555,7 @@ function AppShell() {
         .then((result) => {
           if (cancelled) return;
           setUser(result.user);
-          setHousehold(result.household ?? { id: '', role: 'owner' });
+          setHousehold(validatedHouseholdSession(result.household));
         })
         .catch(() => {
           /* Transient failure; the next focus or poll resyncs. */
@@ -622,7 +628,7 @@ function AppShell() {
       .then(async (result) => {
         await loadCameras();
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
         setActivityNotice('You joined the household.');
         window.setTimeout(() => setActivityNotice(''), 6_000);
       })
@@ -729,7 +735,7 @@ function AppShell() {
     void request<{ household: HouseholdSession; user: User }>('/api/auth/me')
       .then((result) => {
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch(() => undefined);
   }, [loadCameras]);
@@ -785,7 +791,7 @@ function AppShell() {
       }>('/api/auth/me');
       await loadCameras();
       setUser(result.user);
-      setHousehold(result.household ?? { id: '', role: 'owner' });
+      setHousehold(validatedHouseholdSession(result.household));
       if (login.googleLinked) {
         setActivityNotice(
           'Signed in and linked your Google account -- sign in with either method from now on.',
@@ -1260,6 +1266,24 @@ function AppShell() {
         }}
         onSignedOut={() => clearLocalSession()}
       />
+    );
+
+  if (!household)
+    return (
+      <main className="shell loading-shell startup-error">
+        <Brand />
+        <p role="alert">Your household could not be loaded.</p>
+        <button className="primary" onClick={retryStartup} type="button">
+          Try again
+        </button>
+        <button
+          className="btn secondary"
+          onClick={() => void logout()}
+          type="button"
+        >
+          Sign out
+        </button>
+      </main>
     );
 
   const cameraSettingsOverlay = selectedDeviceId && (
@@ -1945,7 +1969,7 @@ function AppShell() {
               <SettingsPage
                 cameras={cameras}
                 user={user}
-                household={household!}
+                household={household}
                 membershipRevision={membershipRevision}
                 googleAvailable={capabilities?.auth.google !== false}
                 webPushAvailable={capabilities?.notifications.webPush !== false}
@@ -1963,9 +1987,7 @@ function AppShell() {
                   )
                     .then((result) => {
                       setUser(result.user);
-                      setHousehold(
-                        result.household ?? { id: '', role: 'owner' },
-                      );
+                      setHousehold(validatedHouseholdSession(result.household));
                     })
                     .catch(() => undefined);
                 }}

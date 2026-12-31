@@ -16,6 +16,24 @@ export interface HouseholdSession {
   role: HouseholdRole;
 }
 
+/** An incomplete or unrecognized server response grants no workspace role. */
+export function validatedHouseholdSession(
+  value: unknown,
+): HouseholdSession | null {
+  if (!value || typeof value !== 'object') return null;
+  const { id, role } = value as { id?: unknown; role?: unknown };
+  if (
+    typeof id !== 'string' ||
+    !id.trim() ||
+    (role !== 'owner' &&
+      role !== 'admin' &&
+      role !== 'viewer' &&
+      role !== 'guest')
+  )
+    return null;
+  return { id, role };
+}
+
 export interface Camera {
   id: string;
   deviceId: string;

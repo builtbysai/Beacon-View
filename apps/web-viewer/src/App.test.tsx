@@ -44,6 +44,86 @@ class TestSocket {
 }
 
 describe('App', () => {
+  it.each([
+    undefined,
+    { id: 'h', role: 'unexpected' },
+    { id: '', role: 'owner' },
+  ])(
+    'does not grant owner controls when household membership is missing or invalid (%j)',
+    async (invalidHousehold) => {
+      let household: unknown = invalidHousehold;
+      const fetch = vi.fn((path: string) =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve(
+              path === '/api/auth/me'
+                ? { user: { id: 'u', email: 'member@example.com' }, household }
+                : path === '/api/cameras'
+                  ? { cameras: [] }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+          ok: true,
+          status: 200,
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+      render(<App />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your household could not be loaded.',
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Add a device' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Toggle Sidebar' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Sign out' }),
+      ).toBeInTheDocument();
+      household = { id: 'h', role: 'viewer' };
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findAllByRole('button', { name: 'Toggle Sidebar' });
+      expect(
+        screen.queryByRole('button', { name: 'Add a device' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('fails closed if a signed-in owner refresh returns no household', async () => {
+    let household: unknown = { id: 'h', role: 'owner' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string) =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve(
+              path === '/api/auth/me'
+                ? { user: { id: 'u', email: 'owner@example.com' }, household }
+                : path === '/api/cameras'
+                  ? { cameras: [] }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+          ok: true,
+          status: 200,
+        }),
+      ),
+    );
+    render(<App />);
+    await screen.findAllByRole('button', { name: 'Toggle Sidebar' });
+    household = undefined;
+    fireEvent(window, new Event('focus'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your household could not be loaded.',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Toggle Sidebar' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('offers a retry instead of “Add your first device” when cameras fail to load', async () => {
     localStorage.setItem('beacon.splash.seen.v1', 'true');
     let camerasFail = true;
@@ -187,6 +267,7 @@ describe('App', () => {
         .mockResolvedValueOnce({
           json: () =>
             Promise.resolve({
+              household: { id: 'household-1', role: 'owner' },
               user: { email: 'owner@example.com', id: '1' },
             }),
           ok: true,
@@ -232,6 +313,7 @@ describe('App', () => {
           .mockResolvedValueOnce({
             json: () =>
               Promise.resolve({
+                household: { id: 'household-1', role: 'owner' },
                 user: { email: 'owner@example.com', id },
               }),
             ok: true,
@@ -390,7 +472,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { id: 'owner', email: 'owner@example.com' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { id: 'owner', email: 'owner@example.com' },
+                  }
                 : url === '/api/cameras'
                   ? { cameras: [] }
                   : { devices: [] },
@@ -465,7 +550,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { id: 'owner', email: 'owner@example.com' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { id: 'owner', email: 'owner@example.com' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : {
@@ -512,7 +600,10 @@ describe('App', () => {
       .fn()
       .mockResolvedValueOnce({
         json: () =>
-          Promise.resolve({ user: { email: 'owner@example.com', id: '1' } }),
+          Promise.resolve({
+            household: { id: 'household-1', role: 'owner' },
+            user: { email: 'owner@example.com', id: '1' },
+          }),
         ok: true,
         status: 200,
       })
@@ -600,6 +691,7 @@ describe('App', () => {
       .mockResolvedValueOnce({
         json: () =>
           Promise.resolve({
+            household: { id: 'household-1', role: 'owner' },
             user: { email: 'owner@example.com', id: 'owner' },
           }),
         ok: true,
@@ -779,6 +871,7 @@ describe('App', () => {
           return Promise.resolve({
             json: () =>
               Promise.resolve({
+                household: { id: 'household-1', role: 'owner' },
                 user: { email: 'owner@example.com', id: 'owner' },
               }),
             ok: true,
@@ -857,7 +950,10 @@ describe('App', () => {
         .fn()
         .mockResolvedValueOnce({
           json: () =>
-            Promise.resolve({ user: { email: 'owner@example.com', id: '1' } }),
+            Promise.resolve({
+              household: { id: 'household-1', role: 'owner' },
+              user: { email: 'owner@example.com', id: '1' },
+            }),
           ok: true,
           status: 200,
         })
@@ -944,9 +1040,9 @@ describe('App', () => {
     });
     expect(await screen.findByText('Kitchen phone')).toBeVisible();
 
-    expect(window.localStorage.getItem('beacon_motion_filters_1_:time')).toBe(
-      '24',
-    );
+    expect(
+      window.localStorage.getItem('beacon_motion_filters_1_household-1:time'),
+    ).toBe('24');
     fireEvent.click(
       screen.getByRole('button', { name: 'Clear motion history' }),
     );
@@ -965,7 +1061,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { email: 'owner@example.com', id: '1' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { email: 'owner@example.com', id: '1' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : url === '/api/drive/status'
@@ -1044,7 +1143,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { email: 'owner@example.com', id: '1' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { email: 'owner@example.com', id: '1' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : url === '/api/account/households'
@@ -1113,6 +1215,7 @@ describe('App', () => {
           return Promise.resolve({
             json: () =>
               Promise.resolve({
+                household: { id: 'household-1', role: 'owner' },
                 user: { email: 'owner@example.com', id: '1' },
               }),
             ok: true,
