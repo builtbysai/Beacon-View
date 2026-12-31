@@ -27,6 +27,20 @@ function TestSidebar() {
 }
 
 describe('desktop sidebar preference', () => {
+  it('cancels delayed tooltip dismissal when the sidebar unmounts', () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(<TestSidebar />);
+      const baseline = vi.getTimerCount();
+      fireEvent.pointerLeave(screen.getByLabelText('Primary navigation'));
+      expect(vi.getTimerCount()).toBe(baseline + 1);
+      view.unmount();
+      expect(vi.getTimerCount()).toBe(baseline);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('restores collapse while keeping navigation and sign-out accessible', () => {
     const onLogout = vi.fn();
     const view = render(
