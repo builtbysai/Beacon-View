@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { assessLocalCamera } from '../../../packages/shared-types/src/local-camera-policy.js';
+import {
+  assessLocalCamera,
+  createLocalCameraFixture,
+} from '../../../packages/shared-types/src/local-camera-policy.js';
 
 import type { LocalCameraProposal } from '../../../packages/shared-types/src/device-integration.js';
 
@@ -129,5 +132,50 @@ describe('offline local camera proposal', () => {
         'endpoint-denied',
       );
     }
+  });
+});
+
+describe('offline live-video approval', () => {
+  it('requires explicit ownership and retires approval permanently on revoke', () => {
+    const fixture = createLocalCameraFixture();
+    expect(fixture.enroll(proposal, false)).toBe(false);
+    expect(fixture.enroll({ ...proposal, authorized: false }, true)).toBe(
+      false,
+    );
+    expect(fixture.authorize(proposal, 'live-video')).toBe(false);
+    expect(fixture.enroll(proposal, true)).toBe(true);
+    expect(fixture.authorize(proposal, 'live-video')).toBe(true);
+    fixture.revoke();
+    expect(fixture.authorize(proposal, 'live-video')).toBe(false);
+    expect(fixture.enroll(proposal, true)).toBe(false);
+  });
+
+  it('pins the selection and rechecks both authenticated paths on every request', () => {
+    const fixture = createLocalCameraFixture();
+    const selected = { ...proposal };
+    expect(fixture.enroll(selected, true)).toBe(true);
+    selected.streamUri += '/other';
+    expect(fixture.enroll(selected, true)).toBe(false);
+    for (const candidate of [
+      selected,
+      { ...proposal, controlUri: 'https://192.168.1.20:8443/device' },
+      {
+        ...proposal,
+        controlUri: 'https://10.0.0.1/device',
+        streamUri: 'rtsp://10.0.0.1/live',
+      },
+      { ...proposal, profile: 'S' },
+      { ...proposal, redirected: true },
+      { ...proposal, authorized: false },
+      { ...proposal, controlAuthenticated: false },
+      { ...proposal, streamAuthenticated: 'true' },
+      null,
+    ]) {
+      expect(fixture.authorize(candidate, 'live-video')).toBe(false);
+    }
+    for (const scope of ['control', 'listen', 'record', undefined]) {
+      expect(fixture.authorize(proposal, scope)).toBe(false);
+    }
+    expect(fixture.authorize(proposal, 'live-video')).toBe(true);
   });
 });

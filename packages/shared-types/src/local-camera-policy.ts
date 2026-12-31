@@ -55,3 +55,46 @@ export function assessLocalCamera(proposal: unknown) {
   if (input.codec !== 'H.264') return 'unsupported-codec';
   return 'fixture-compatible';
 }
+
+function validatedSelection(candidate: unknown) {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate))
+    return;
+  const snapshot = { ...(candidate as LocalCameraProposal) };
+  if (assessLocalCamera(snapshot) !== 'fixture-compatible') return;
+  const { controlUri, streamUri, profile } = snapshot;
+  return { controlUri, streamUri, profile };
+}
+
+/** One synthetic selection per fixture. Revocation retires this instance. */
+export function createLocalCameraFixture() {
+  let selection:
+    | Pick<LocalCameraProposal, 'controlUri' | 'streamUri' | 'profile'>
+    | undefined;
+  let revoked = false;
+
+  return {
+    enroll(candidate: unknown, ownershipConfirmed: boolean) {
+      if (revoked || selection || ownershipConfirmed !== true) return false;
+      const result = validatedSelection(candidate);
+      if (!result) return false;
+      selection = result;
+      return true;
+    },
+
+    authorize(candidate: unknown, capability: unknown) {
+      if (!selection || capability !== 'live-video') return false;
+      const input = validatedSelection(candidate);
+      if (!input) return false;
+      return (
+        input.controlUri === selection.controlUri &&
+        input.streamUri === selection.streamUri &&
+        input.profile === selection.profile
+      );
+    },
+
+    revoke() {
+      selection = undefined;
+      revoked = true;
+    },
+  };
+}
