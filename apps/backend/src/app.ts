@@ -66,6 +66,7 @@ export function buildApp(
           'req.headers.cookie',
           'req.body.password',
           'req.body.pairingCode',
+          'req.body.nextCredential',
           'req.body.token',
           'req.body.fid',
           'req.body.subscription',
@@ -157,6 +158,7 @@ export function buildApp(
   registerDeviceRuntimeRoutes(app, {
     auth: sessionAuth,
     householdEvents,
+    limiter,
     signaling,
     store,
   });
