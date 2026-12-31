@@ -100,7 +100,7 @@ it.each([
       <CameraSettings
         cameras={[]}
         device={device}
-        error={null}
+        error=""
         canManageSettings={true}
         onReconnect={vi.fn()}
         onBack={vi.fn()}
