@@ -1,5 +1,15 @@
+import { AppDownloads } from './AppDownloads';
+import { pendingScan } from './claim-intent';
 import './App.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { AddDevicePage } from './AddDevicePage';
+import { cameraReload } from './camera-reload';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useLayoutEffect,
+} from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, request, SESSION_ENDED_EVENT } from './api';
 import { friendlyError } from './friendly-errors';
@@ -47,7 +57,13 @@ import {
 } from './PublicPages';
 import { groupCamerasByDevice, reconcileLiveCamera } from './camera-selection';
 import type { Camera, Device, HouseholdSession, User } from './domain';
-import { goBack, pushRoute, replaceRoute } from './history-nav';
+import {
+  goBack,
+  pushRoute,
+  replaceRoute,
+  rememberOffset,
+  restoreOffset,
+} from './history-nav';
 import {
   contentWidthClass,
   deviceSettingsIdFromPath,
@@ -123,11 +139,6 @@ const CameraBrowser = lazyPage(() =>
     default: module.CameraBrowser,
   })),
 );
-const AddDevicePage = lazyPage(() =>
-  import('./AddDevicePage').then((module) => ({
-    default: module.AddDevicePage,
-  })),
-);
 
 const SPLASH_SEEN_KEY = 'beacon.splash.seen.v1';
 
@@ -174,7 +185,11 @@ function AppShell() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
-  const [page, setPage] = useState<Page>(pageFromPath);
+  const [page, setPage] = useState<Page>(() =>
+    ['/', '/camera-mode'].includes(window.location.pathname) && pendingScan()
+      ? 'camera mode'
+      : pageFromPath(),
+  );
   // Which Settings tab is showing, mirrored in the URL (?section=...) so
   // browser back/forward steps through them and a link into a specific
   // section (e.g. "Connect Drive" from the live view) always lands there.
@@ -185,7 +200,9 @@ function AppShell() {
   const [pairingCode, setPairingCode] = useState('');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingState, setPairingState] = useState<PairingLifecycle>('pending');
-  const [browserCameraActive, setBrowserCameraActive] = useState(false);
+  const [browserCameraActive, setBrowserCameraActive] = useState(
+    () => cameraReload(false) !== null,
+  );
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(
     deviceSettingsIdFromPath,
@@ -202,7 +219,16 @@ function AppShell() {
   const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
   const [motionClearRevision, setMotionClearRevision] = useState(0);
-  const [eventsView, setEventsView] = useState<EventsView>('activity');
+  const [eventsView, setEventsView] = useState<EventsView>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'clips'
+      ? 'clips'
+      : 'activity',
+  );
+  function changeEventsView(next: EventsView) {
+    if (next === eventsView) return;
+    pushRoute(next === 'clips' ? '/events?view=clips' : '/events');
+    setEventsView(next);
+  }
   const [focusRecordingId, setFocusRecordingId] = useState<string | null>(null);
   const [focusMotionEventId, setFocusMotionEventId] = useState<string | null>(
     null,
@@ -220,11 +246,39 @@ function AppShell() {
   const returnPage = useRef<Page>('cameras');
   const reconnectDeviceId = useRef<string | null>(null);
   const pageHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (
+      !user ||
+      loading ||
+      selectedCamera ||
+      selectedDeviceId ||
+      browserCameraActive
+    )
+      return;
+    const host = document.getElementById('main-content');
+    if (!host) return;
+    const restore = restoreOffset(host);
+    window.addEventListener('pagehide', rememberOffset);
+    return () => {
+      restore();
+      window.removeEventListener('pagehide', rememberOffset);
+    };
+  }, [
+    page,
+    user?.id,
+    loading,
+    selectedCamera?.id,
+    selectedDeviceId,
+    browserCameraActive,
+    eventsView,
+    settingsSection,
+  ]);
   const priorPage = useRef(page);
 
   useEffect(() => {
     document.title = `${pageLabels[page]} · Beacon`;
-    if (priorPage.current !== page) pageHeading.current?.focus();
+    if (priorPage.current !== page)
+      pageHeading.current?.focus({ preventScroll: true });
     priorPage.current = page;
   }, [page]);
 
@@ -250,12 +304,23 @@ function AppShell() {
     setSelectedCamera(null);
     setBrowserCameraActive(false);
     setSettingsSection(new URLSearchParams(search).get('section'));
-    if (next === 'events') setEventsView('activity');
+    if (next === 'events')
+      setEventsView(
+        new URLSearchParams(search).get('view') === 'clips'
+          ? 'clips'
+          : 'activity',
+      );
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
       setError('');
+      if (pageFromPath() === 'events')
+        setEventsView(
+          new URLSearchParams(window.location.search).get('view') === 'clips'
+            ? 'clips'
+            : 'activity',
+        );
       const settingsId = deviceSettingsIdFromPath();
       const overlayState = window.history.state as {
         cameraSettingsBackgroundPage?: Page;
@@ -313,6 +378,9 @@ function AppShell() {
     return () => window.removeEventListener(SESSION_ENDED_EVENT, ended);
   }, [clearLocalSession, signedIn]);
 
+  // The activation route acknowledges dispatch, not capture. Ignore a
+  // previous source's presence while the requested producer is starting.
+  const requestedSource = useRef<{ id: string; until: number } | null>(null);
   const loadCameras = useCallback(async () => {
     const [cameraResult, deviceResult] = await Promise.all([
       request<{ cameras: Camera[] }>('/api/cameras'),
@@ -327,6 +395,13 @@ function AppShell() {
         const routeCamera = cameraResult.cameras.find(
           (camera) => camera.id === decodeURIComponent(cameraMatch[1]!),
         );
+        const pending = requestedSource.current;
+        if (
+          pending &&
+          routeCamera?.id === pending.id &&
+          Date.now() < pending.until
+        )
+          return routeCamera;
         const next = current
           ? reconcileLiveCamera(current, cameraResult.cameras)
           : (routeCamera ?? null);
@@ -1064,6 +1139,7 @@ function AppShell() {
   }
 
   function openCamera(camera: Camera) {
+    requestedSource.current = null;
     pushRoute(`/cameras/${encodeURIComponent(camera.id)}`);
     setSelectedDeviceId(null);
     setSelectedCamera(camera);
@@ -1271,7 +1347,16 @@ function AppShell() {
               body: '{}',
               method: 'POST',
             });
+            if (
+              window.location.pathname !==
+              '/cameras/' + encodeURIComponent(selectedCamera.id)
+            )
+              return;
             openCamera(sibling);
+            requestedSource.current = {
+              id: cameraId,
+              until: Date.now() + 8000,
+            };
           }}
           siblingCameras={siblings}
           onDevice={() => openCameraSettings(selectedCamera.deviceId)}
@@ -1330,6 +1415,7 @@ function AppShell() {
         <Sidebar
           email={user.email}
           avatarUrl={user.avatarUrl}
+          onDownloads={() => navigate('downloads')}
           onLogout={() => void logout()}
           items={(['dashboard', 'cameras', 'events', 'settings'] as const).map(
             (item) => ({
@@ -1783,7 +1869,10 @@ function AppShell() {
             )}
             {page === 'events' && (
               <>
-                <EventsViewSwitch value={eventsView} onChange={setEventsView} />
+                <EventsViewSwitch
+                  value={eventsView}
+                  onChange={changeEventsView}
+                />
                 <div
                   role="tabpanel"
                   id={`events-view-panel-${eventsView}`}
@@ -1800,7 +1889,7 @@ function AppShell() {
                       onFocusHandled={() => setFocusRecordingId(null)}
                       onOpenEvent={(motionEventId) => {
                         setFocusMotionEventId(motionEventId);
-                        setEventsView('activity');
+                        changeEventsView('activity');
                       }}
                     />
                   ) : (
@@ -1820,7 +1909,7 @@ function AppShell() {
                       }}
                       onViewClip={(recordingId: string) => {
                         setFocusRecordingId(recordingId);
-                        setEventsView('clips');
+                        changeEventsView('clips');
                       }}
                       focusMotionEventId={focusMotionEventId}
                       onFocusHandled={() => setFocusMotionEventId(null)}
@@ -1834,6 +1923,7 @@ function AppShell() {
                 key={`diagnostics_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}`}
               />
             )}
+            {page === 'downloads' && <AppDownloads variant="app" />}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}

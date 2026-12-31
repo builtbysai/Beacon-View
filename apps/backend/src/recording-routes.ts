@@ -371,11 +371,15 @@ export function registerRecordingRoutes(
         return reply
           .code(409)
           .send({ error: 'Only an available clip can be shared' });
-      return reply.code(201).send({
-        expiresAt: link.expiresAt.toISOString(),
-        token,
-        url: `${config.WEB_ORIGIN}/shared/${token}`,
-      });
+      return reply
+        .header('Cache-Control', 'no-store, private')
+        .code(201)
+        .send({
+          id: link.id,
+          expiresAt: link.expiresAt.toISOString(),
+          token,
+          url: `${config.WEB_ORIGIN}/shared/${token}`,
+        });
     },
   );
 

@@ -97,6 +97,7 @@ export function Sidebar({
   email,
   avatarUrl,
   items,
+  onDownloads,
   onLogout,
 }: {
   email: string;
@@ -107,6 +108,7 @@ export function Sidebar({
     current: boolean;
     onSelect: () => void;
   }[];
+  onDownloads?: () => void;
   onLogout: () => void;
 }) {
   const { state, toggleSidebar, isMobile, mobileOpen, setMobileOpen } =
@@ -167,6 +169,10 @@ export function Sidebar({
       document.querySelector<HTMLButtonElement>('.sidebar-trigger')?.focus();
     }
   }
+
+  // The delay bridges pointer travel into the tooltip. The sidebar owns it
+  // across renders, but a route change must retire it before the view goes away.
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   function hideTip() {
     clearTimeout(timer.current);
@@ -468,6 +474,24 @@ export function Sidebar({
                 <span>Trust & privacy</span>
               </div>
             </a>
+
+            {onDownloads && (
+              <button
+                className="account-menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (isMobile) closeMobile(false);
+                  onDownloads();
+                }}
+              >
+                <div className="account-menu-item-left">
+                  <Icon name="download" />
+                  <span>Downloads</span>
+                </div>
+              </button>
+            )}
 
             <button
               className="account-menu-item account-menu-logout"

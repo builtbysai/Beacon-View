@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { markBusy } from './busy';
 import { useCastToTv } from './cast-sender';
 import { Icon, type IconName } from './Icon';
@@ -252,6 +258,7 @@ export function LiveVideo({
   const [privacyBusy, setPrivacyBusy] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const playbackGeneration = useRef(0);
+  const renderEpoch = useRef(0);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [statsOpen, setStatsOpen] = useState(false);
   const hideControlsTimer = useRef<number | null>(null);
@@ -261,6 +268,10 @@ export function LiveVideo({
   // user-facing "camera", so its name leads; the source's own name (e.g.
   // "Rear camera") is secondary and only shown when it actually differs.
   const primaryName = deviceName || camera.name;
+  function invalidateFrame() {
+    renderEpoch.current += 1;
+    setVideoReady(false);
+  }
   const overlay = sleep.expired
     ? {
         title: 'Sleep timer finished',
@@ -460,14 +471,19 @@ export function LiveVideo({
   // WebRTC. If that connection drops mid-recording, finishing it would
   // just upload a broken clip -- abort it as a real, explained failure
   // instead of silently continuing against a dead stream.
-  useEffect(() => {
-    if (clip.state.status !== 'recording' || status === 'connected') return;
+  useLayoutEffect(() => {
+    if (clip.state.status !== 'recording' && clip.state.status !== 'starting')
+      return;
+    if (status === 'connected' && !sleep.expired && !privacyMode && canRecord)
+      return;
     clip.abort(
-      sleep.expired
-        ? 'Recording stopped because the sleep timer finished.'
-        : 'Recording stopped because the connection to the camera was lost.',
+      !canRecord || privacyMode
+        ? 'Recording canceled because camera access changed.'
+        : sleep.expired
+          ? 'Recording stopped because the sleep timer finished.'
+          : 'Recording stopped because the connection to the camera was lost.',
     );
-  }, [clip, status, sleep.expired]);
+  }, [clip, status, sleep.expired, privacyMode, canRecord]);
 
   const castRef = useRef(cast);
   castRef.current = cast;
@@ -585,6 +601,7 @@ export function LiveVideo({
 
     function cleanup() {
       active = false;
+      renderEpoch.current += 1;
       playbackGeneration.current += 1;
       if (retryTimer.current !== null) window.clearTimeout(retryTimer.current);
       retryTimer.current = null;
@@ -604,6 +621,7 @@ export function LiveVideo({
       }
       socket.close();
       peerRef.current?.close();
+      setVideoReady(false);
       if (videoRef.current) videoRef.current.srcObject = null;
       if (socketRef.current === socket) socketRef.current = null;
       peerRef.current = null;
@@ -681,6 +699,7 @@ export function LiveVideo({
           setTalkState,
         );
         peer.ontrack = (trackEvent) => {
+          if (!active || completed || peerRef.current !== peer) return;
           const lowLatencyReceiver = trackEvent.receiver as RTCRtpReceiver & {
             jitterBufferTarget?: number;
             playoutDelayHint?: number;
@@ -1072,8 +1091,31 @@ export function LiveVideo({
           autoPlay
           playsInline
           muted={!listening}
-          onLoadedData={() => setVideoReady(true)}
-          onPlaying={() => setVideoReady(true)}
+          onLoadedData={(event) => {
+            if (!event.currentTarget.requestVideoFrameCallback)
+              setVideoReady(true);
+          }}
+          onPlaying={(event) => {
+            const video = event.currentTarget;
+            if (!video.requestVideoFrameCallback) {
+              setVideoReady(true);
+              return;
+            }
+            const stream = video.srcObject;
+            const epoch = ++renderEpoch.current;
+            video.requestVideoFrameCallback(() => {
+              if (
+                epoch === renderEpoch.current &&
+                stream &&
+                video.srcObject === stream &&
+                !video.paused
+              )
+                setVideoReady(true);
+            });
+          }}
+          onWaiting={invalidateFrame}
+          onEmptied={invalidateFrame}
+          onPause={invalidateFrame}
         />
         {!compact && (
           <div className="video-top-scrim">

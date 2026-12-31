@@ -50,6 +50,7 @@
 }
 
 .mode-window {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -68,14 +69,36 @@
 }
 
 .mode-days {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+
   gap: var(--space-1);
 }
 
+.mode-presets {
+  display: flex;
+  flex-wrap: wrap;
+}
+.mode-presets button {
+  flex: 1 0 auto;
+  padding-inline: 8px;
+}
+@container (max-width: 319px) {
+  .mode-days:not(.mode-presets) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 320px) {
+  .mode-days:not(.mode-presets) button {
+    padding-inline: 0;
+    font-size: 12px;
+    min-width: 0;
+  }
+}
+
 .mode-days button {
-  min-width: 44px;
-  height: 36px;
+  min-width: 0;
+  min-height: 44px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background-color: var(--bg-surface);
@@ -99,6 +122,8 @@
 }
 
 .mode-times label {
+  flex: 1 1 116px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -106,6 +131,21 @@
   font-size: var(--text-sm);
 }
 
+.mode-times input[type='time'] {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 16px;
+}
+.mode-window .mode-zone {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mode-window [role='alert'] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .mode-zone {
   color: var(--text-muted);
   font-size: var(--text-sm);

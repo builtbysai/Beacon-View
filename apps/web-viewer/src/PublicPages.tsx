@@ -290,47 +290,28 @@ export function PublicTrustPage({
 
         <section className="section" id="faq">
           <div className="wrap">
-            <div className="section-head">
-              <div className="section-label">Questions</div>
-              <div>
-                <h2 className="big">The details should be easy to find.</h2>
-              </div>
-            </div>
-            <div className="faq">
-              <details>
-                <summary>Does Beacon record my live video?</summary>
-                <p>
-                  Not unless you turn on clips. Live viewing is not stored. If
-                  you record a clip, it is encrypted and saved to your own
-                  Google Drive, and Beacon's server can unlock it to play it
-                  back to you. Clips are not end-to-end encrypted.
-                </p>
-              </details>
-              <details>
-                <summary>Who can view a live camera?</summary>
-                <p>
-                  Beacon describes live media as available to authenticated
-                  viewers through encrypted WebRTC connections.
-                </p>
-              </details>
-              <details>
-                <summary>What information does Beacon retain?</summary>
-                <p>
-                  Account and camera settings, camera names, and motion-event
-                  metadata may be retained, along with a record of each clip and
-                  the keys that unlock it. Live video, audio, and facial
-                  identities are not retained; clip files and their thumbnails
-                  live in your Google Drive.
-                </p>
-              </details>
-              <details>
-                <summary>Can I ask a privacy question?</summary>
-                <p>
-                  Yes. Use the contact path below for privacy or deletion
-                  questions.
-                </p>
-              </details>
-            </div>
+            <h2 className="big">Camera privacy</h2>
+            <dl className="faq">
+              <dt>Who can watch?</dt>
+              <dd>
+                Authorized viewers connect over encrypted WebRTC. They must sign
+                in and have access to the camera.
+              </dd>
+              <dt>What gets recorded?</dt>
+              <dd>
+                Live viewing alone saves no video or audio. If you enable clips,
+                encrypted recordings and thumbnails go to your Google Drive.
+                Beacon can unlock clips for playback. Clips are not end-to-end
+                encrypted.
+              </dd>
+              <dt>What does Beacon keep?</dt>
+              <dd>
+                Beacon may retain account settings, camera names and settings,
+                motion event metadata, clip records and playback keys. It does
+                not store facial identities.{' '}
+                <a href="/privacy">Read the privacy policy</a>
+              </dd>
+            </dl>
           </div>
         </section>
 

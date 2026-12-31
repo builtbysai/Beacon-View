@@ -450,6 +450,20 @@ describe.skipIf(!app || !store)('recording routes', () => {
     expect(allowedPlayback.statusCode).toBe(200);
     expect(allowedPlayback.rawPayload).toEqual(ciphertext);
 
+    const removal = await app!.inject({
+      headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+      method: 'PUT',
+      payload: { grants: [] },
+      url: `/api/household/members/${memberId}/grants`,
+    });
+    expect(removal.statusCode).toBe(204);
+    const afterRemoval = await app!.inject({
+      headers: { cookie: viewer.cookie },
+      method: 'GET',
+      url: `/api/recordings/${grantedRecordingId}/playback`,
+    });
+    expect(afterRemoval.statusCode).toBe(404);
+    expect(drive.downloadDriveRecordingFile).toHaveBeenCalledTimes(1);
     grantedDevice.close();
     notGrantedDevice.close();
   });
@@ -882,6 +896,8 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/recordings/${recordingId}/share-links`,
     });
     expect(share.statusCode).toBe(201);
+    expect(share.headers['cache-control']).toBe('no-store, private');
+    expect(share.json<{ id: string }>().id).toEqual(expect.any(String));
     const { token, url } = share.json<{
       token: string;
       url: string;
@@ -962,6 +978,19 @@ describe.skipIf(!app || !store)('recording routes', () => {
     const currentLinkId = activeAfterReshare.json<{
       active: { id: string } | null;
     }>().active!.id;
+    await store!.pool.query(
+      "UPDATE recording_share_links SET expires_at=now()-interval '1 minute' WHERE id=$1",
+      [currentLinkId],
+    );
+    const expired = await app!.inject({
+      method: 'GET',
+      url: `/api/shared-recordings/${reshared.token}/playback`,
+    });
+    expect(expired.statusCode).toBe(404);
+    await store!.pool.query(
+      "UPDATE recording_share_links SET expires_at=now()+interval '1 hour' WHERE id=$1",
+      [currentLinkId],
+    );
     const revokeCurrent = await app!.inject({
       headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
       method: 'DELETE',

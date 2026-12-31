@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
+import { ModalDialog } from './ModalDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
 import { downloadBlob } from './browser-download';
@@ -116,9 +117,11 @@ export function RecordingLibrary({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [playback, setPlayback] = useState<{ id: string; url: string } | null>(
-    null,
-  );
+  const [playback, setPlayback] = useState<{
+    clip: RecordingSummary;
+    url?: string;
+    error?: string;
+  } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<RecordingSummary | null>(
     null,
   );
@@ -173,6 +176,8 @@ export function RecordingLibrary({
   const [timeFilter, setTimeFilter] = useState('all');
   const abortRef = useRef<AbortController | null>(null);
   const urlRef = useRef<string | null>(null);
+  // A disabled Play button loses focus before the dialog mounts.
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const highlightRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
@@ -193,6 +198,14 @@ export function RecordingLibrary({
       }>(`/api/recordings${next ? `?cursor=${encodeURIComponent(next)}` : ''}`);
       if (!Array.isArray(result.recordings))
         throw new Error('Invalid recording list');
+      if (
+        !append &&
+        playback &&
+        !result.recordings.some(
+          (item) => item.id === playback.clip.id && item.status === 'available',
+        )
+      )
+        closePlayback();
       setRecordings((current) =>
         append ? [...(current ?? []), ...result.recordings] : result.recordings,
       );
@@ -222,6 +235,14 @@ export function RecordingLibrary({
     void refresh(false);
   }, []);
 
+  useEffect(() => {
+    if (!playback && !shareTarget && !busyId && triggerRef.current) {
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    }
+  }, [playback, shareTarget, busyId]);
+
   function closePlayback() {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -235,6 +256,7 @@ export function RecordingLibrary({
     closePlayback();
     const controller = new AbortController();
     abortRef.current = controller;
+    setPlayback({ clip: recording });
     setBusyId(recording.id);
     setError('');
     try {
@@ -245,12 +267,16 @@ export function RecordingLibrary({
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
-      setPlayback({ id: recording.id, url });
+      setPlayback({ clip: recording, url });
     } catch (caught) {
       if (!controller.signal.aborted)
-        setError(
-          friendlyError(caught, 'The clip couldn’t be played. Try again.'),
-        );
+        setPlayback({
+          clip: recording,
+          error: friendlyError(
+            caught,
+            'The clip couldn’t be played. Try again.',
+          ),
+        });
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
@@ -287,7 +313,7 @@ export function RecordingLibrary({
       setRecordings((current) =>
         (current ?? []).filter((item) => item.id !== recording.id),
       );
-      if (playback?.id === recording.id) closePlayback();
+      if (playback?.clip.id === recording.id) closePlayback();
       if (bookmarks.includes(recording.id))
         saveBookmarks(bookmarks.filter((id) => id !== recording.id));
     } catch (caught) {
@@ -502,11 +528,14 @@ export function RecordingLibrary({
                           <button
                             className="btn secondary"
                             disabled={busyId !== null}
-                            onClick={() => void play(recording)}
+                            onClick={(event) => {
+                              triggerRef.current = event.currentTarget;
+                              void play(recording);
+                            }}
                             type="button"
                           >
                             {busyId === recording.id &&
-                            playback?.id !== recording.id
+                            playback?.clip.id !== recording.id
                               ? 'Opening…'
                               : 'Play clip'}
                           </button>
@@ -600,23 +629,89 @@ export function RecordingLibrary({
       )}
 
       {playback && (
-        <div className="recording-library-player">
-          <video
-            aria-label="Recorded clip"
-            controls
-            playsInline
-            src={playback.url}
-          />
-          <button
-            className="btn secondary"
-            onClick={closePlayback}
-            type="button"
-          >
-            Close clip
-          </button>
-        </div>
+        <ModalDialog labelledBy="clip-heading" onDismiss={closePlayback}>
+          <div className="recording-library-player">
+            <header>
+              <h2 id="clip-heading">{playback.clip.cameraName}</h2>
+              <button
+                className="btn secondary"
+                onClick={closePlayback}
+                type="button"
+              >
+                Close clip
+              </button>
+            </header>
+            <p>
+              {playback.clip.deviceName} ·{' '}
+              <time dateTime={playback.clip.createdAt}>
+                {recordingTime(playback.clip.createdAt)}
+              </time>
+              {playback.clip.durationMs && playback.clip.durationMs > 0
+                ? ' · ' + formatDuration(playback.clip.durationMs)
+                : null}
+            </p>
+            {playback.error ? (
+              <div>
+                <p role="alert">{playback.error}</p>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => void play(playback.clip)}
+                >
+                  Retry playback
+                </button>
+              </div>
+            ) : playback.url ? (
+              <video
+                key={playback.url}
+                aria-label="Recorded clip"
+                controls
+                playsInline
+                src={playback.url}
+                onError={() => {
+                  if (urlRef.current !== playback.url) return;
+                  if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+                  urlRef.current = null;
+                  setPlayback({
+                    clip: playback.clip,
+                    error:
+                      'This browser could not play the clip. Try another browser or download the file.',
+                  });
+                }}
+              />
+            ) : (
+              <p role="status">Loading and decrypting clip…</p>
+            )}
+            <div className="clip-player-actions">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busyId !== null}
+                onClick={() => {
+                  const target = playback.clip;
+                  closePlayback();
+                  void downloadRecording(target);
+                }}
+              >
+                Download clip
+              </button>
+              {canShare && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busyId !== null}
+                  onClick={() => {
+                    closePlayback();
+                    setShareTarget(playback.clip);
+                  }}
+                >
+                  Share clip
+                </button>
+              )}
+            </div>
+          </div>
+        </ModalDialog>
       )}
-
       {confirmDelete && (
         <ConfirmDialog
           title="Delete this clip?"

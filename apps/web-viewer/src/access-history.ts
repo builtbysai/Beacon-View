@@ -28,7 +28,7 @@ export function accessEventPresentation(
 ): AccessEventPresentation {
   switch (event.eventType) {
     case 'live_view_started':
-      return { detail: null, label: 'Live view started', tone: 'success' };
+      return { detail: null, label: 'Live view authorized', tone: 'success' };
     case 'live_view_rejected':
       return {
         detail: rejectionReasonLabel(event.reason),

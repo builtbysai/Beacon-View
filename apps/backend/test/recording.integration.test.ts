@@ -12,7 +12,7 @@ describe.skipIf(!store)('recording persistence', () => {
   beforeEach(async () => resetTestDatabase(store!.pool));
   afterAll(async () => store?.close());
 
-  it('creates, lists, and soft-deletes a household-scoped request', async () => {
+  async function setupRecording() {
     const owner = await store!.createAccount(
       'recordings@example.com',
       'irrelevant-test-hash',
@@ -46,15 +46,130 @@ describe.skipIf(!store)('recording persistence', () => {
       householdId: owner.householdId,
       userId: owner.id,
     });
+    if (!camera || !recording) throw new Error('Recording setup failed');
+    return { owner, camera, device, recording };
+  }
+
+  it('commits exactly one outcome when upload completion races timeout recovery', async () => {
+    const { owner, recording } = await setupRecording();
+    await store!.pool.query(
+      "UPDATE recordings SET status='uploading', updated_at=now()-interval '3 hours' WHERE id=$1",
+      [recording.id],
+    );
+    const [completed, recovered] = await Promise.all([
+      store!.completeRecordingUpload({
+        recordingId: recording.id,
+        providerFileId: randomUUID(),
+        userId: owner.id,
+        ipAddress: '127.0.0.1',
+      }),
+      store!.recoverStaleRecordings(new Date()),
+    ]);
+    expect(Number(completed) + recovered).toBe(1);
+    const result = await store!.pool.query(
+      `SELECT r.status, a.event_type FROM recordings r JOIN audit_events a ON a.metadata->>'recordingId'=r.id::text
+       WHERE r.id=$1 AND a.event_type IN ('recording_failed','recording_available')`,
+      [recording.id],
+    );
+    expect(result.rows).toEqual([
+      completed
+        ? { status: 'available', event_type: 'recording_available' }
+        : { status: 'failed', event_type: 'recording_failed' },
+    ]);
+  });
+
+  it('audits each expired phase once at the supplied cutoff under concurrent sweeps', async () => {
+    const { owner, camera, device, recording } = await setupRecording();
+    const sweep = new Date('2031-04-01T12:00:00.123Z');
+    const source = await store!.pool.query<{ display_name: string }>(
+      'SELECT display_name FROM camera_sources WHERE id=$1',
+      [camera.cameraId],
+    );
+    const cases = [
+      ['requested', 900001, true],
+      ['recording', 900001, true],
+      ['uploading', 7200001, true],
+      ['requested', 900000, false],
+      ['recording', 899999, false],
+      ['uploading', 7200000, false],
+      ['available', 9000000, false],
+      ['failed', 9000000, false],
+      ['deleted', 9000000, false],
+      ['requested', 9000000, false],
+    ] as const;
+    await store!.pool.query('UPDATE recordings SET updated_at=$1 WHERE id=$2', [
+      sweep,
+      recording.id,
+    ]);
+    const rows = [];
+    for (const [status, age, expires] of cases) {
+      const updated = new Date(sweep.getTime() - age);
+      const result = await store!.pool.query<{ id: string }>(
+        `INSERT INTO recordings (household_id,camera_source_id,created_by_user_id,status,updated_at,deleted_at)
+         VALUES ($1,$2,$3,$4,$5,CASE WHEN $4='deleted' OR $6 THEN $5::timestamptz END) RETURNING id`,
+        [
+          owner.householdId,
+          camera.cameraId,
+          owner.id,
+          status,
+          updated,
+          status === 'requested' && age === 9000000,
+        ],
+      );
+      rows.push({
+        id: result.rows[0]!.id,
+        status: expires ? 'failed' : status,
+        updated_at: expires ? sweep : updated,
+        expires,
+      });
+    }
+    const counts = await Promise.all([
+      store!.recoverStaleRecordings(sweep),
+      store!.recoverStaleRecordings(sweep),
+    ]);
+    expect(counts.sort()).toEqual([0, 3]);
+    const actual = await store!.pool.query(
+      'SELECT id,status,updated_at FROM recordings WHERE id <> $1',
+      [recording.id],
+    );
+    expect(actual.rows).toHaveLength(rows.length);
+    for (const row of rows) {
+      expect(actual.rows).toContainEqual({
+        id: row.id,
+        status: row.status,
+        updated_at: row.updated_at,
+      });
+    }
+    const events = await store!.pool.query(
+      "SELECT metadata, household_id FROM audit_events WHERE event_type='recording_failed'",
+    );
+    expect(events.rows).toHaveLength(3);
+    for (const row of rows.filter((r) => r.expires)) {
+      expect(events.rows).toContainEqual({
+        household_id: owner.householdId,
+        metadata: {
+          reason: 'timeout',
+          recordingId: row.id,
+          cameraId: device.publicCameraId,
+          cameraName: source.rows[0]!.display_name,
+          deviceId: device.publicDeviceId,
+          deviceName: 'Recording camera',
+        },
+      });
+    }
+  });
+
+  it('creates, lists, and soft-deletes a household-scoped request', async () => {
+    const { owner, camera, device, recording } = await setupRecording();
     expect(recording).toMatchObject({
       cameraId: device.publicCameraId,
       status: 'requested',
     });
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toHaveLength(1);
     expect(
-      await store!.listRecordings(randomUUID(), [camera!.cameraId]),
+      await store!.listRecordings(randomUUID(), [camera.cameraId]),
     ).toHaveLength(0);
 
     // If the Activity event cannot be written, the recording does not change.
@@ -67,7 +182,7 @@ describe.skipIf(!store)('recording persistence', () => {
         store!.markOwnerRecordingFailed(
           owner.householdId,
           owner.id,
-          recording!.id,
+          recording.id,
           'capture_failed',
           '127.0.0.1',
         ),
@@ -78,29 +193,54 @@ describe.skipIf(!store)('recording persistence', () => {
       );
     }
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toEqual([expect.objectContaining({ status: 'requested' })]);
 
     await store!.pool.query(`UPDATE recordings SET updated_at=$2 WHERE id=$1`, [
-      recording!.id,
+      recording.id,
       new Date(Date.now() - 16 * 60_000),
     ]);
+    await store!.pool.query(
+      `ALTER TABLE audit_events ADD CONSTRAINT refuse_timeouts
+       CHECK (event_type <> 'recording_failed') NOT VALID`,
+    );
+    try {
+      await expect(
+        store!.recoverStaleRecordings(new Date()),
+      ).rejects.toMatchObject({
+        code: '23514',
+        constraint: 'refuse_timeouts',
+      });
+    } finally {
+      await store!.pool.query(
+        'ALTER TABLE audit_events DROP CONSTRAINT refuse_timeouts',
+      );
+    }
     expect(await store!.recoverStaleRecordings(new Date())).toBe(1);
+    expect(await store!.recoverStaleRecordings(new Date())).toBe(0);
+    const events = await store!.pool.query(
+      `SELECT user_id, household_id, metadata->>'reason' AS reason FROM audit_events
+       WHERE event_type='recording_failed' AND metadata->>'recordingId'=$1`,
+      [recording.id],
+    );
+    expect(events.rows).toEqual([
+      { user_id: null, household_id: owner.householdId, reason: 'timeout' },
+    ]);
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toEqual([expect.objectContaining({ status: 'failed' })]);
 
     expect(
-      await store!.deleteRecording(owner.householdId, recording!.id, {
+      await store!.deleteRecording(owner.householdId, recording.id, {
         userId: owner.id,
       }),
     ).toBe(true);
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toHaveLength(0);
 
     const uploaded = await store!.createRecordingRequest({
-      cameraSourceId: camera!.cameraId,
+      cameraSourceId: camera.cameraId,
       householdId: owner.householdId,
       userId: owner.id,
     });
@@ -130,7 +270,7 @@ describe.skipIf(!store)('recording persistence', () => {
       }),
     ).toBe(true);
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toEqual([expect.objectContaining({ status: 'available' })]);
     const deletion = await store!.beginAvailableRecordingDeletion(
       owner.householdId,
@@ -146,7 +286,7 @@ describe.skipIf(!store)('recording persistence', () => {
       }),
     ).toBe(true);
     expect(
-      await store!.listRecordings(owner.householdId, [camera!.cameraId]),
+      await store!.listRecordings(owner.householdId, [camera.cameraId]),
     ).toHaveLength(0);
   });
 

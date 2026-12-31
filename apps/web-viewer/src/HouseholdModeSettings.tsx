@@ -82,6 +82,17 @@ function modeCaption(state: HouseholdModeState): string {
     : `Changed ${when}.`;
 }
 
+const presets = [
+  { label: 'Weekdays', days: [1, 2, 3, 4, 5] },
+  { label: 'Weekends', days: [0, 6] },
+  { label: 'Every day', days: [0, 1, 2, 3, 4, 5, 6] },
+];
+function timeIssue(window: ScheduleWindow) {
+  if (!window.start || !window.end) return 'Choose both times.';
+  if (window.start === window.end) return 'Choose a different end time.';
+  return '';
+}
+
 function ScheduleEditor({
   onSave,
   settings,
@@ -105,9 +116,7 @@ function ScheduleEditor({
   const valid =
     draft === null ||
     (draft.length > 0 &&
-      draft.every(
-        (window) => window.days.length > 0 && window.start !== window.end,
-      ));
+      draft.every((window) => window.days.length > 0 && !timeIssue(window)));
   const change = (index: number, patch: Partial<ScheduleWindow>) =>
     setDraft((windows) =>
       windows!.map((window, at) =>
@@ -135,12 +144,28 @@ function ScheduleEditor({
       </SettingsRow>
       {draft && (
         <div className="mode-schedule">
-          <p className="mode-schedule-summary">
-            Home: {draft.map(describeWindow).join(' · ')}
-          </p>
           {draft.map((window, index) => (
             <fieldset className="mode-window" key={index}>
               <legend>Home window {index + 1}</legend>
+              <div
+                className="mode-days mode-presets"
+                role="group"
+                aria-label="Repeat"
+              >
+                {presets.map(({ label, days }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={
+                      window.days.length === days.length &&
+                      days.every((day) => window.days.includes(day))
+                    }
+                    onClick={() => change(index, { days })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="mode-days" role="group" aria-label="Days">
                 {DAY_LABELS.map((day, dayIndex) => {
                   const on = window.days.includes(dayIndex);
@@ -171,6 +196,8 @@ function ScheduleEditor({
                       change(index, { start: event.target.value })
                     }
                     type="time"
+                    required
+                    aria-invalid={!!timeIssue(window)}
                     value={window.start}
                   />
                 </label>
@@ -181,10 +208,12 @@ function ScheduleEditor({
                       change(index, { end: event.target.value })
                     }
                     type="time"
+                    required
+                    aria-invalid={!!timeIssue(window)}
                     value={window.end}
                   />
                 </label>
-                <span className="mode-zone">{window.timeZone}</span>
+
                 {draft.length > 1 && (
                   <button
                     className="secondary"
@@ -197,6 +226,19 @@ function ScheduleEditor({
                   </button>
                 )}
               </div>
+              <p
+                className="mode-zone"
+                role={
+                  window.days.length === 0 || timeIssue(window)
+                    ? 'alert'
+                    : 'status'
+                }
+              >
+                {window.days.length === 0
+                  ? 'Select at least one day.'
+                  : timeIssue(window) || describeWindow(window)}{' '}
+                · {window.timeZone}
+              </p>
             </fieldset>
           ))}
           <div className="mode-schedule-actions">
@@ -218,11 +260,6 @@ function ScheduleEditor({
               Save schedule
             </button>
           </div>
-          {!valid && (
-            <p className="mode-hint" role="alert">
-              Pick at least one day, and different start and end times.
-            </p>
-          )}
         </div>
       )}
     </>

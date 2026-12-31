@@ -6,6 +6,7 @@ import { desktopBridge } from './desktop-shell';
 /** Whether this owner can save recordings to Google Drive right now. */
 export type DriveRecordingState =
   | 'checking'
+  | 'unknown'
   | 'ready'
   | 'not_connected'
   /** Google stopped accepting the connection; the owner must reconnect. */
@@ -82,6 +83,7 @@ export function useDriveRecording(
   const [state, setState] = useState<DriveRecordingState>('checking');
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState('');
+  const revision = useRef(0);
   const checkedAt = useRef(0);
   const poll = useRef<number | null>(null);
   const deadline = useRef(0);
@@ -94,10 +96,12 @@ export function useDriveRecording(
   }, []);
 
   const refresh = useCallback(async (): Promise<DriveRecordingState | null> => {
+    const check = ++revision.current;
     try {
       const next = driveRecordingState(
         await request<DriveStatus>('/api/drive/status'),
       );
+      if (check !== revision.current) return null;
       checkedAt.current = Date.now();
       setState(next);
       if (next === 'ready') {
@@ -106,9 +110,11 @@ export function useDriveRecording(
       }
       return next;
     } catch {
-      // Unknown is treated as ready: the server still checks Drive before a
-      // recording starts, so a blip here never blocks recording.
-      setState((current) => (current === 'checking' ? 'ready' : current));
+      if (check === revision.current) {
+        setState((current) =>
+          current === 'checking' || current === 'ready' ? 'unknown' : current,
+        );
+      }
       return null;
     }
   }, [stopWaiting]);
@@ -128,6 +134,7 @@ export function useDriveRecording(
     window.addEventListener('focus', recheck);
     document.addEventListener('visibilitychange', recheck);
     return () => {
+      revision.current++;
       window.clearTimeout(first);
       window.removeEventListener('focus', recheck);
       document.removeEventListener('visibilitychange', recheck);
@@ -190,6 +197,8 @@ export function useDriveRecording(
   }, [refresh, stopWaiting]);
 
   const report = useCallback((code: string | undefined) => {
+    if (!isDriveProblem(code)) return;
+    revision.current++;
     if (code === 'drive_reconnect_required') setState('expired');
     else if (code === 'drive_not_connected') setState('not_connected');
   }, []);

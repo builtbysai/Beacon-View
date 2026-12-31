@@ -42,6 +42,11 @@ function clientError(
   fastifyCode: string | undefined,
 ): { code: string; error: string } {
   switch (fastifyCode) {
+    case 'browser_installation_conflict':
+      return {
+        code: fastifyCode,
+        error: 'This browser registration cannot be reused.',
+      };
     case 'FST_ERR_CTP_BODY_TOO_LARGE':
       return { code: 'payload_too_large', error: 'That request is too large.' };
     case 'FST_ERR_CTP_INVALID_MEDIA_TYPE':

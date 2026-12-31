@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { pairingCodeFromScan } from './app-navigation';
 
 export function PairingCodeScanner({
+  parse = pairingCodeFromScan,
   onCode,
   onClose,
 }: {
+  parse?: (text: string) => string | null;
   onCode: (code: string) => void;
   onClose: () => void;
 }) {
+  // Opening the details panel also re-renders its parent. A new inline callback
+  // must not open a second stream while the first permission dialog is pending.
+  const accept = useRef(onCode);
+  useLayoutEffect(() => {
+    accept.current = onCode;
+  }, [onCode]);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [message, setMessage] = useState(
     'Point your camera at a Beacon pairing QR code.',
@@ -27,7 +35,7 @@ export function PairingCodeScanner({
           videoRef.current,
           (result, _error, scanner) => {
             if (!result || disposed) return;
-            const code = pairingCodeFromScan(result.getText());
+            const code = parse(result.getText());
             if (!code) {
               setMessage(
                 'This is not a Beacon pairing code. Try another QR code.',
@@ -35,7 +43,7 @@ export function PairingCodeScanner({
               return;
             }
             scanner.stop();
-            onCode(code);
+            accept.current(code);
           },
         );
         stop = () => controls.stop();
@@ -51,7 +59,7 @@ export function PairingCodeScanner({
       disposed = true;
       stop?.();
     };
-  }, [onCode]);
+  }, [parse]);
 
   return (
     <div className="pairing-scanner">

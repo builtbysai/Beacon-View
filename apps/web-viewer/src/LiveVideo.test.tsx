@@ -1001,8 +1001,29 @@ describe('LiveVideo', () => {
       screen.getByRole('menuitemcheckbox', { name: /Stream details/ }),
     ).toHaveAccessibleDescription(/TURN relay/);
     expect(screen.getByText('Starting secure video')).toBeVisible();
-    fireEvent.loadedData(container.querySelector('video')!);
+    const video = container.querySelector('video')!;
+    const callbacks: Array<() => void> = [];
+    Object.defineProperties(video, {
+      srcObject: { configurable: true, value: {}, writable: true },
+      paused: { configurable: true, value: false },
+      requestVideoFrameCallback: {
+        configurable: true,
+        value: (fn: () => void) => callbacks.push(fn),
+      },
+    });
+    fireEvent.loadedData(video);
+    fireEvent.playing(video);
+    expect(screen.getByText('Starting secure video')).toBeVisible();
+    fireEvent.waiting(video);
+    act(() => callbacks[0]!());
+    expect(screen.getByText('Starting secure video')).toBeVisible();
+    fireEvent.playing(video);
+    act(() => callbacks[1]!());
     expect(screen.queryByText('Starting secure video')).not.toBeInTheDocument();
+    fireEvent.waiting(video);
+    expect(screen.getByText('Starting secure video')).toBeVisible();
+    fireEvent.playing(video);
+    act(() => callbacks[2]!());
     openMore();
     fireEvent.click(
       screen.getByRole('menuitemcheckbox', { name: /Stream details/ }),

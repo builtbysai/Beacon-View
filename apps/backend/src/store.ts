@@ -1107,8 +1107,9 @@ export class PostgresStore implements MilestoneStore {
   async revokePairingCode(
     householdId: string,
     pairingCodeId: string,
+    creatorId?: string,
   ): Promise<boolean> {
-    return this.pairing.revokeCode(householdId, pairingCodeId);
+    return this.pairing.revokeCode(householdId, pairingCodeId, creatorId);
   }
 
   async redeemPairingCode(input: {

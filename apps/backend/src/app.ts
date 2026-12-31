@@ -1,3 +1,4 @@
+import { registerReverseRoutes } from './reverse-routes.js';
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -122,6 +123,9 @@ export function buildApp(
     signaling,
     store,
   });
+  if (store instanceof PostgresStore) {
+    registerReverseRoutes(app, store.pool, config, sessionAuth, limiter);
+  }
   registerEnrollmentRoutes(app, {
     auth: sessionAuth,
     config,

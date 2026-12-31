@@ -51,7 +51,16 @@ export function defaultWindow(): ScheduleWindow {
   return { days: [1, 2, 3, 4, 5], start: '18:00', end: '23:00', timeZone };
 }
 
-/** "Mon to Fri, 18:00 to 23:00" in plain words. */
+function clockLabel(value: string) {
+  const [hour, minute] = value.split(':').map(Number);
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  }).format(Date.UTC(2000, 0, 1, hour, minute));
+}
+
+/** Format wall-clock values without shifting them into the viewer's zone. */
 export function describeWindow(window: ScheduleWindow): string {
   const days = [...window.days].sort((a, b) => a - b);
   const consecutive = days.every(
@@ -64,7 +73,7 @@ export function describeWindow(window: ScheduleWindow): string {
       : consecutive && days.length > 2
         ? `${names[0]} to ${names[names.length - 1]}`
         : names.join(', ');
-  return `${text}, ${window.start} to ${window.end}`;
+  return `${text}, ${clockLabel(window.start)} to ${clockLabel(window.end)}${window.end < window.start ? ' the next day' : ''}`;
 }
 
 function isModeState(value: unknown): value is HouseholdModeState {

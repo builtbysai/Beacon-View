@@ -1,3 +1,4 @@
+import { lockInstallation } from './installation-lock.js';
 import type { Pool } from 'pg';
 import type {
   AccessibleCameraRecord,
@@ -143,6 +144,22 @@ export class PostgresDeviceRepository {
         await client.query('ROLLBACK');
         return null;
       }
+      // A reverse enrollment begins before camera permission. Bind its one
+      // placeholder to the first explicit source without changing the public ID.
+      const first = sources[0];
+      if (first?.sourceKey.startsWith('browser:')) {
+        await client.query(
+          `WITH bound AS (
+             UPDATE camera_sources SET source_key=$2, display_name=$3
+           WHERE device_id=$1 AND source_key='browser:default'
+           AND EXISTS (SELECT 1 FROM cameras WHERE id=$1 AND platform='browser')
+           AND NOT EXISTS (SELECT 1 FROM camera_sources WHERE device_id=$1 AND source_key=$2)
+           RETURNING device_id)
+           UPDATE reverse_claims SET source_key=$2 WHERE device_id IN (SELECT device_id FROM bound)
+           AND state='claimed' AND source_key='browser:default'`,
+          [deviceId, first.sourceKey, first.name],
+        );
+      }
       const rearSource = sources.find((source) => source.facing === 'rear');
       if (rearSource) {
         await client.query(
@@ -228,6 +245,7 @@ export class PostgresDeviceRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await lockInstallation(client, input.installationId);
       const device = await client.query<DeviceRecord>(
         `INSERT INTO cameras
            (household_id, installation_id, name, platform, device_type,
@@ -252,7 +270,11 @@ export class PostgresDeviceRepository {
         ],
       );
       const created = device.rows[0];
-      if (!created) throw new Error('Browser device ownership conflict');
+      if (!created)
+        throw Object.assign(new Error('Browser device ownership conflict'), {
+          statusCode: 409,
+          code: 'browser_installation_conflict',
+        });
       // Same default-on notification opt-in as native pairing (see
       // PostgresPairingRepository.redeem); ON CONFLICT DO NOTHING makes this
       // safe to run on every upsert, not only a device's first registration.
