@@ -1,4 +1,9 @@
 import {
+  startMediaAttempt,
+  describeAttempt,
+  type MediaAttempt,
+} from './live-video-attempt';
+import {
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -210,6 +215,7 @@ export function LiveVideo({
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [attempt, setAttempt] = useState(0);
   const [retryDisplay, setRetryDisplay] = useState(0);
+  const [attemptTrace, setAttemptTrace] = useState<MediaAttempt | null>(null);
   const [quality, setQuality] = useState<StreamQuality | null>(null);
   const [listening, setListening] = useState(false);
   // Whether the camera actually sends sound on this connection (null until
@@ -256,9 +262,15 @@ export function LiveVideo({
   const [switching, setSwitching] = useState(false);
   const switchInProgress = useRef(false);
   const [privacyBusy, setPrivacyBusy] = useState(false);
+  const fallback = useRef<(() => void) | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const playbackGeneration = useRef(0);
   const renderEpoch = useRef(0);
+  const shown = useRef(false);
+  const needsResumeFrame = useRef(false);
+  const rearm = useRef<(() => void) | null>(null);
+  const recoverStall = useRef<(() => void) | null>(null);
+  const pauseStallRecovery = useRef<((paused: boolean) => void) | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [statsOpen, setStatsOpen] = useState(false);
   const hideControlsTimer = useRef<number | null>(null);
@@ -269,6 +281,8 @@ export function LiveVideo({
   // "Rear camera") is secondary and only shown when it actually differs.
   const primaryName = deviceName || camera.name;
   function invalidateFrame() {
+    needsResumeFrame.current = true;
+    shown.current = false;
     renderEpoch.current += 1;
     setVideoReady(false);
   }
@@ -576,6 +590,8 @@ export function LiveVideo({
     setCameraSound(null);
     setPermissions({ canListen: true, canTalk: true });
     if (!enabled || privacyMode) {
+      setAttemptTrace(null);
+      setStatsOpen(false);
       setStatus(privacyMode ? 'privacy on' : 'stream unavailable');
       return;
     }
@@ -587,6 +603,8 @@ export function LiveVideo({
       previousCameraId.current = camera.id;
     }
     const currentGeneration = generation.current.next();
+    const trace = startMediaAttempt();
+    setAttemptTrace({ timing: {}, result: 'pending' });
     let active = true;
     let completed = false;
     let disconnectGraceTimer: number | null = null;
@@ -599,7 +617,73 @@ export function LiveVideo({
       15_000,
     );
 
+    let cancelFrame: (() => void) | undefined;
+    let streamRevision = 0;
+    let displayed = false;
+    let connected = false;
+    let recoveringStall = false;
+    let stallPaused = false;
+    let frameTimer: number | undefined;
+    function armDeadline() {
+      if (
+        !connected ||
+        displayed ||
+        frameTimer !== undefined ||
+        (recoveringStall &&
+          (stallPaused || document.visibilityState !== 'visible'))
+      )
+        return;
+      const revision = streamRevision;
+      frameTimer = window.setTimeout(() => {
+        frameTimer = undefined;
+        if (
+          revision === streamRevision &&
+          !displayed &&
+          (!recoveringStall ||
+            (!stallPaused && document.visibilityState === 'visible'))
+        )
+          fail('connection timed out');
+      }, 15000);
+    }
+
+    // A peer can remain ICE-connected after a once-playing stream stalls.
+    // Only time the recovery while this document is visible; a deliberate
+    // pause, privacy/sleep teardown, or background tab is not a network error.
+    recoverStall.current = () => {
+      if (!active || completed || (!displayed && !recoveringStall)) return;
+      displayed = false;
+      recoveringStall = true;
+      stallPaused = false;
+      armDeadline();
+    };
+    function onStallVisibility() {
+      if (!recoveringStall || !active || completed) return;
+      if (document.visibilityState !== 'visible') {
+        window.clearTimeout(frameTimer);
+        frameTimer = undefined;
+      } else armDeadline();
+    }
+    pauseStallRecovery.current = (paused) => {
+      if (!recoveringStall || !active || completed) return;
+      stallPaused = paused;
+      if (paused) {
+        window.clearTimeout(frameTimer);
+        frameTimer = undefined;
+      } else armDeadline();
+    };
+    document.addEventListener('visibilitychange', onStallVisibility);
+
     function cleanup() {
+      streamRevision++;
+      fallback.current = null;
+      rearm.current = null;
+      recoverStall.current = null;
+      pauseStallRecovery.current = null;
+      document.removeEventListener('visibilitychange', onStallVisibility);
+      needsResumeFrame.current = false;
+      shown.current = false;
+      cancelFrame?.();
+      window.clearTimeout(frameTimer);
       active = false;
       renderEpoch.current += 1;
       playbackGeneration.current += 1;
@@ -636,6 +720,11 @@ export function LiveVideo({
         !generation.current.isCurrent(currentGeneration)
       )
         return;
+      if (reason === 'authorization lost') {
+        setAttemptTrace(null);
+        setQuality(null);
+        setStatsOpen(false);
+      } else setAttemptTrace(trace.finish(mayRetry(reason)));
       completed = true;
       cleanup();
       const nextRetry = retryCount.current;
@@ -672,6 +761,8 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'ready') {
+        setAttemptTrace(trace.mark('signaling'));
+        if (peerRef.current) return;
         setPermissions({
           canListen: message.canListen !== false,
           canTalk: message.canTalk !== false,
@@ -699,7 +790,14 @@ export function LiveVideo({
           setTalkState,
         );
         peer.ontrack = (trackEvent) => {
-          if (!active || completed || peerRef.current !== peer) return;
+          if (
+            !active ||
+            completed ||
+            !generation.current.isCurrent(currentGeneration) ||
+            peerRef.current !== peer ||
+            connectionIdRef.current !== message.connectionId
+          )
+            return;
           const lowLatencyReceiver = trackEvent.receiver as RTCRtpReceiver & {
             jitterBufferTarget?: number;
             playoutDelayHint?: number;
@@ -709,10 +807,82 @@ export function LiveVideo({
           if ('jitterBufferTarget' in lowLatencyReceiver)
             lowLatencyReceiver.jitterBufferTarget = 0;
           if (videoRef.current) {
-            videoRef.current.srcObject = trackEvent.streams[0] ?? null;
+            const video = videoRef.current;
+            const stream = trackEvent.streams[0];
+            if (!stream || trackEvent.track?.kind === 'audio') return;
+            if (video.srcObject === stream && !trackEvent.track) return;
+            cancelFrame?.();
+            if (streamRevision > 0) {
+              setAttemptTrace(trace.replaceStream());
+              setQuality(null);
+              previousBytes.current = null;
+            }
+            const revision = ++streamRevision;
+            displayed = false;
+            recoveringStall = false;
+            stallPaused = false;
+            window.clearTimeout(frameTimer);
+            frameTimer = undefined;
+            armDeadline();
+            setVideoReady(false);
+            video.srcObject = stream;
+            shown.current = false;
+            needsResumeFrame.current = false;
+            const observe = () => {
+              const epoch = ++renderEpoch.current;
+              const present = () => {
+                if (
+                  !active ||
+                  completed ||
+                  epoch !== renderEpoch.current ||
+                  shown.current ||
+                  revision !== streamRevision ||
+                  !generation.current.isCurrent(currentGeneration) ||
+                  peerRef.current !== peer ||
+                  videoRef.current !== video ||
+                  video.srcObject !== stream
+                )
+                  return;
+                setAttemptTrace(
+                  trace.mark(
+                    typeof video.requestVideoFrameCallback === 'function'
+                      ? 'presented'
+                      : 'playback',
+                  ),
+                );
+                shown.current = true;
+                needsResumeFrame.current = false;
+                displayed = true;
+                recoveringStall = false;
+                stallPaused = false;
+                window.clearTimeout(frameTimer);
+                frameTimer = undefined;
+                retryCount.current = 0;
+                setRetryDisplay(0);
+                setVideoReady(true);
+              };
+              if (typeof video.requestVideoFrameCallback === 'function') {
+                const token = video.requestVideoFrameCallback(present);
+                cancelFrame = () => video.cancelVideoFrameCallback?.(token);
+              } else {
+                fallback.current = present;
+              }
+            };
+            rearm.current = () => {
+              cancelFrame?.();
+              observe();
+              if (!video.requestVideoFrameCallback) fallback.current?.();
+            };
+            observe();
           }
         };
         peer.onicecandidate = (candidateEvent) => {
+          if (
+            peerRef.current !== peer ||
+            !active ||
+            !generation.current.isCurrent(currentGeneration)
+          )
+            return;
           if (!candidateEvent.candidate || socket.readyState !== WebSocket.OPEN)
             return;
           socket.send(
@@ -723,29 +893,35 @@ export function LiveVideo({
             }),
           );
         };
+        function networkProgress() {
+          if (
+            !active ||
+            completed ||
+            peerRef.current !== peer ||
+            !generation.current.isCurrent(currentGeneration)
+          )
+            return;
+          setAttemptTrace(
+            trace.network(peer.iceConnectionState, peer.iceGatheringState),
+          );
+        }
+        peer.oniceconnectionstatechange = networkProgress;
+        peer.onicegatheringstatechange = networkProgress;
         peer.onconnectionstatechange = () => {
+          networkProgress();
           if (!active || !generation.current.isCurrent(currentGeneration))
             return;
           if (peer.connectionState === 'connected') {
             window.clearTimeout(timeout);
+            connected = true;
+            armDeadline();
             if (disconnectGraceTimer !== null)
               window.clearTimeout(disconnectGraceTimer);
             disconnectGraceTimer = null;
-            retryCount.current = 0;
-            setRetryDisplay(0);
+
+            if (!compact) sampleQuality(peer);
+            setAttemptTrace(trace.mark('transport'));
             setStatus('connected');
-            if (!compact) {
-              if (qualityTimer.current !== null)
-                window.clearInterval(qualityTimer.current);
-              qualityTimer.current = window.setInterval(() => {
-                void updateStreamQuality(peer).catch(() => {
-                  if (active) setQuality(null);
-                });
-              }, 2_000);
-              void updateStreamQuality(peer).catch(() => {
-                if (active) setQuality(null);
-              });
-            }
             socket.send(
               JSON.stringify({
                 connectionId: connectionIdRef.current,
@@ -784,7 +960,12 @@ export function LiveVideo({
         return;
       }
       const peer = peerRef.current;
-      if (!peer) return;
+      if (
+        !peer ||
+        !('connectionId' in message) ||
+        message.connectionId !== connectionIdRef.current
+      )
+        return;
       if (message.type === 'ice-config') {
         peer.setConfiguration({
           ...peer.getConfiguration(),
@@ -793,6 +974,7 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'offer') {
+        setAttemptTrace(trace.mark('offer'));
         await peer.setRemoteDescription({
           sdp: message.sdp,
           type: 'offer',
@@ -816,6 +998,13 @@ export function LiveVideo({
           ? limitVideoBitrate(created.sdp, cap)
           : created.sdp;
         await peer.setLocalDescription({ sdp: answerSdp, type: 'answer' });
+        if (
+          !active ||
+          !generation.current.isCurrent(currentGeneration) ||
+          peerRef.current !== peer ||
+          connectionIdRef.current !== message.connectionId
+        )
+          return;
         setCameraSound(
           peer
             .getTransceivers()
@@ -834,6 +1023,14 @@ export function LiveVideo({
             type: 'answer',
           }),
         );
+        setAttemptTrace(trace.mark('answer'));
+        if (!compact && qualityTimer.current === null) {
+          qualityTimer.current = window.setInterval(
+            () => sampleQuality(peer),
+            2000,
+          );
+          sampleQuality(peer);
+        }
       } else if (message.type === 'ice') {
         if (peer.remoteDescription) {
           await peer.addIceCandidate(message.candidate);
@@ -843,9 +1040,29 @@ export function LiveVideo({
       }
     }
 
-    async function updateStreamQuality(peer: RTCPeerConnection) {
+    function sampleQuality(peer: RTCPeerConnection) {
+      const revision = streamRevision;
+      void updateStreamQuality(peer, revision).catch(() => {
+        if (
+          active &&
+          !completed &&
+          peerRef.current === peer &&
+          generation.current.isCurrent(currentGeneration) &&
+          streamRevision === revision
+        )
+          setQuality(null);
+      });
+    }
+    async function updateStreamQuality(
+      peer: RTCPeerConnection,
+      revision: number,
+    ) {
       const report = await peer.getStats();
+      if (peerRef.current !== peer) return;
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
+      if (completed || revision !== streamRevision) return;
+      setAttemptTrace(trace.sample(report));
+      if (!connected) return;
       const sample = readStreamQuality(report, previousBytes.current);
       if (!sample) return;
       previousBytes.current = sample.previous;
@@ -1033,7 +1250,7 @@ export function LiveVideo({
           writeFill(!fill);
         },
       },
-      ...(quality || othersWatching > 0
+      ...(attemptTrace || quality || othersWatching > 0
         ? [
             {
               id: 'details',
@@ -1077,6 +1294,10 @@ export function LiveVideo({
     status !== 'connecting' &&
     status !== 'reconnecting';
 
+  function markFallback() {
+    fallback.current?.();
+  }
+
   const content = (
     <>
       <div
@@ -1091,31 +1312,23 @@ export function LiveVideo({
           autoPlay
           playsInline
           muted={!listening}
-          onLoadedData={(event) => {
-            if (!event.currentTarget.requestVideoFrameCallback)
-              setVideoReady(true);
+          onLoadedData={markFallback}
+          onPlaying={() => {
+            pauseStallRecovery.current?.(false);
+            if (needsResumeFrame.current) {
+              needsResumeFrame.current = false;
+              rearm.current?.();
+            } else markFallback();
           }}
-          onPlaying={(event) => {
-            const video = event.currentTarget;
-            if (!video.requestVideoFrameCallback) {
-              setVideoReady(true);
-              return;
-            }
-            const stream = video.srcObject;
-            const epoch = ++renderEpoch.current;
-            video.requestVideoFrameCallback(() => {
-              if (
-                epoch === renderEpoch.current &&
-                stream &&
-                video.srcObject === stream &&
-                !video.paused
-              )
-                setVideoReady(true);
-            });
+          onWaiting={() => {
+            invalidateFrame();
+            recoverStall.current?.();
           }}
-          onWaiting={invalidateFrame}
           onEmptied={invalidateFrame}
-          onPause={invalidateFrame}
+          onPause={() => {
+            invalidateFrame();
+            pauseStallRecovery.current?.(true);
+          }}
         />
         {!compact && (
           <div className="video-top-scrim">
@@ -1342,6 +1555,23 @@ export function LiveVideo({
               ))}
               <small>Viewer names stay private in this live view.</small>
             </div>
+            {attemptTrace && (
+              <p role="status">{describeAttempt(attemptTrace)}</p>
+            )}
+            {attemptTrace?.ice && !videoReady && (
+              <p>
+                ICE: {attemptTrace.ice} · Gathering: {attemptTrace.gathering}
+              </p>
+            )}
+            {attemptTrace?.path && !quality && (
+              <p>Network path: {attemptTrace.path}</p>
+            )}
+            {attemptTrace?.received !== undefined && (
+              <p>
+                Received {attemptTrace.received} · Decoded{' '}
+                {attemptTrace.decoded ?? 'unknown'}
+              </p>
+            )}
             {quality && (
               <dl className="stream-quality" aria-label="Live stream quality">
                 <div>
