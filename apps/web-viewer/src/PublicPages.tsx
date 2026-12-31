@@ -366,8 +366,10 @@ export function PublicTrustPage({
               <dt>What does Beacon keep?</dt>
               <dd>
                 Beacon may retain account settings, camera names and settings,
-                motion event metadata, clip records and playback keys. It does
-                not store facial identities.{' '}
+                motion event metadata, security activity, clip records and
+                playback keys. Security settings show signed-in browsers and
+                camera access without displaying device fingerprints. Beacon
+                does not store facial identities.{' '}
                 <a href="/privacy">Read the privacy policy</a>
               </dd>
             </dl>

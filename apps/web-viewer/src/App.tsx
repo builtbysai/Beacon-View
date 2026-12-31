@@ -1264,13 +1264,17 @@ function AppShell() {
     return <VerifyEmailPage />;
   if (window.location.pathname === '/account/reset-password')
     return <ResetPasswordPage />;
-  if (page === 'trust')
+  if (page === 'trust') {
+    const fromSettings =
+      Boolean(user) ||
+      new URLSearchParams(window.location.search).get('from') === 'settings';
     return (
       <PublicTrustPage
-        returnHref={user ? '/settings' : '/'}
-        returnLabel={user ? 'Back to Settings' : 'Return to Beacon'}
+        returnHref={fromSettings ? '/settings?section=privacy' : '/'}
+        returnLabel={fromSettings ? 'Back to Settings' : 'Return to Beacon'}
       />
     );
+  }
   if (page === 'contact')
     return <ContactPage available={capabilities?.contact !== false} />;
   if (page === 'account deletion')
