@@ -26,6 +26,7 @@ import { registerServiceRoutes } from './service-routes.js';
 import { registerHouseholdModeRoutes } from './home-away-routes.js';
 import { registerNotificationRoutes } from './notification-routes.js';
 import { registerRecordingRoutes } from './recording-routes.js';
+import { serializeRequestForLog } from './request-log.js';
 import { registerSharingRoutes } from './sharing-routes.js';
 import { PostgresStore, type MilestoneStore } from './store.js';
 
@@ -54,6 +55,11 @@ export function buildApp(
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
+      // The default request serializer includes the entire path. Public
+      // recording links and other capability URLs must never enter logs.
+      serializers: {
+        req: serializeRequestForLog,
+      },
       redact: {
         paths: [
           'req.headers.authorization',

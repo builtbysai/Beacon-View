@@ -896,6 +896,8 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/recordings/${recordingId}/share-links`,
     });
     expect(share.statusCode).toBe(201);
+    expect(share.headers['cache-control']).toBe('no-store, private');
+    expect(share.json<{ id: string }>().id).toEqual(expect.any(String));
     const { token, url } = share.json<{
       token: string;
       url: string;
@@ -919,6 +921,7 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/shared-recordings/${token}`,
     });
     expect(metadata.statusCode).toBe(200);
+    expect(metadata.headers['cache-control']).toBe('no-store, private');
     expect(metadata.json<{ expiresAt: string }>().expiresAt).toBeTruthy();
 
     const ciphertext = Buffer.alloc(2048, 9);

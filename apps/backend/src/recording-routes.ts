@@ -371,11 +371,15 @@ export function registerRecordingRoutes(
         return reply
           .code(409)
           .send({ error: 'Only an available clip can be shared' });
-      return reply.code(201).send({
-        expiresAt: link.expiresAt.toISOString(),
-        token,
-        url: `${config.WEB_ORIGIN}/shared/${token}`,
-      });
+      return reply
+        .header('Cache-Control', 'no-store, private')
+        .code(201)
+        .send({
+          id: link.id,
+          expiresAt: link.expiresAt.toISOString(),
+          token,
+          url: `${config.WEB_ORIGIN}/shared/${token}`,
+        });
     },
   );
 
@@ -427,6 +431,7 @@ export function registerRecordingRoutes(
   // they all fail the same way, so a guess can't learn anything from the
   // response.
   app.get('/api/shared-recordings/:token', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, private');
     const parameters = shareTokenParametersSchema.safeParse(request.params);
     if (!parameters.success)
       return reply.code(404).send({ error: 'Link unavailable' });
@@ -440,6 +445,7 @@ export function registerRecordingRoutes(
   });
 
   app.get('/api/shared-recordings/:token/playback', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store, private');
     const parameters = shareTokenParametersSchema.safeParse(request.params);
     if (!parameters.success)
       return reply.code(404).send({ error: 'Link unavailable' });
