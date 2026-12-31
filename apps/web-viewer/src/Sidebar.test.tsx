@@ -214,7 +214,7 @@ describe('mobile sidebar', () => {
 });
 
 describe('account menu', () => {
-  it('opens Downloads from the account menu and dismisses the menu before routing', () => {
+  it('opens Downloads from the account menu and dismisses the menu', () => {
     const openDownloads = vi.fn();
     render(
       <SidebarProvider>

@@ -8,6 +8,11 @@ import {
   pairingCodeFromScan,
 } from './app-navigation';
 
+it('recognizes the downloads page without treating a published file as navigation', () => {
+  expect(pageFromPath('/downloads')).toBe('downloads');
+  expect(pageFromPath('/downloads/manifest.json')).not.toBe('downloads');
+});
+
 describe('application navigation', () => {
   it('maps known routes and falls back to the dashboard', () => {
     expect(pageFromPath('/settings')).toBe('settings');

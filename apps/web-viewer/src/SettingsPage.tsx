@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { IconName } from './Icon';
 
 import { AccessHistory } from './AccessHistory';
-import { AppDownloads } from './AppDownloads';
 import { UpdateStatusCard } from './UpdateStatusCard';
 import { Avatar } from './Avatar';
 import { AudioSettings } from './AudioSettings';
@@ -122,10 +121,7 @@ const sectionText: Record<SettingsSection, [string, string]> = {
     : ['This computer', 'How the Beacon desktop app runs on this computer.'],
   audio: ['Audio', 'Choose the microphone you use to talk through cameras.'],
   viewing: ['Viewing', 'How this device watches your cameras.'],
-  apps: [
-    'Apps & updates',
-    'Get Beacon on your other devices and keep this one up to date.',
-  ],
+  apps: ['Apps & updates', 'Check this device for updates.'],
   account: ['Account', 'Manage how you sign in and your Beacon account.'],
   security: [
     'Security',
@@ -354,7 +350,6 @@ export function SettingsPage({
     apps: (
       <>
         <UpdateStatusCard />
-        {!isAndroidApp() && <AppDownloads variant="app" />}
       </>
     ),
     account: (
