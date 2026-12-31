@@ -1,9 +1,13 @@
-import { type ComponentProps, useState } from 'react';
+import { type ComponentProps, useEffect, useState } from 'react';
 
 import { CameraFlipButton } from './CameraFlipButton';
 import { CameraTile } from './CameraTile';
 import { deviceGuidance } from './device-guidance';
-import { capabilitySummary, relativeLastSeen } from './device-presentation';
+import {
+  capabilitySummary,
+  deviceHealth,
+  relativeLastSeen,
+} from './device-presentation';
 import type { Camera, Device } from './domain';
 import { Icon } from './Icon';
 import { InlineRename } from './InlineRename';
@@ -52,6 +56,18 @@ export function CameraSettings({
   const [motionRevision, setMotionRevision] = useState(0);
   const [renamingDevice, setRenamingDevice] = useState(false);
 
+  const [tick, refreshTime] = useState(0);
+  useEffect(() => {
+    if (!device?.healthReportedAt) return;
+    const age = Date.now() - Date.parse(device.healthReportedAt);
+    if (!Number.isFinite(age) || age < 0) return;
+    const timer = window.setTimeout(
+      () => refreshTime(Date.now()),
+      60_000 - (age % 60_000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [device?.healthReportedAt, tick]);
+
   if (!device) {
     return (
       <div className="camera-settings-missing">
@@ -79,21 +95,9 @@ export function CameraSettings({
         : device.online
           ? 'Online'
           : 'Offline';
-  const batteryLabel =
-    device.platform !== 'android'
-      ? 'Not applicable'
-      : device.batteryPercent === null || device.batteryPercent === undefined
-        ? 'Not reported'
-        : `${device.batteryPercent}%${device.batteryCharging ? ' · charging' : ''}`;
+  const health = deviceHealth(device, Date.now());
   const warning =
-    device.online &&
-    device.enabled &&
-    !device.revoked &&
-    !device.privacyMode &&
-    device.batteryPercent !== null &&
-    device.batteryPercent !== undefined &&
-    device.batteryPercent <= 15 &&
-    !device.batteryCharging
+    healthy && health.low
       ? 'Battery is low. Connect this camera to power to keep it available.'
       : null;
   const needsReconnect =
@@ -353,12 +357,12 @@ export function CameraSettings({
             </div>
             <div>
               <dt>Power</dt>
-              <dd>{batteryLabel}</dd>
+              <dd>{health.power}</dd>
             </div>
             {device.platform === 'android' && (
               <div>
                 <dt>Health updated</dt>
-                <dd>{relativeLastSeen(device.healthReportedAt ?? null)}</dd>
+                <dd>{health.updated}</dd>
               </div>
             )}
             <div>
