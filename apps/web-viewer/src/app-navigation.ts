@@ -8,6 +8,7 @@ export type Page =
   | 'camera mode'
   | 'wall'
   | 'settings'
+  | 'downloads'
   | 'diagnostics'
   | 'events'
   | 'trust'
@@ -22,6 +23,7 @@ export const pagePaths: Record<Page, string> = {
   diagnostics: '/diagnostics',
   events: '/events',
   settings: '/settings',
+  downloads: '/downloads',
   trust: '/trust',
   contact: '/contact',
   'account deletion': '/account-deletion',
@@ -34,6 +36,7 @@ export const pageLabels: Record<Page, string> = {
   'camera mode': 'Add a device',
   wall: 'Camera wall',
   settings: 'Settings',
+  downloads: 'Downloads',
   trust: 'Trust and privacy',
   contact: 'Contact Beacon',
   'account deletion': 'Account deletion',
@@ -58,6 +61,7 @@ const pageContentWidth: Partial<Record<Page, 'medium' | 'wide'>> = {
   events: 'wide',
   wall: 'wide',
   settings: 'wide',
+  downloads: 'medium',
   'camera mode': 'medium',
 };
 

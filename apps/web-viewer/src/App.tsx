@@ -1,3 +1,4 @@
+import { AppDownloads } from './AppDownloads';
 import { pendingScan } from './claim-intent';
 import './App.css';
 import { AddDevicePage } from './AddDevicePage';
@@ -1414,15 +1415,7 @@ function AppShell() {
         <Sidebar
           email={user.email}
           avatarUrl={user.avatarUrl}
-          onDownloads={() => {
-            if (page === 'settings' && settingsSection === 'apps') {
-              const target = document.getElementById('apps');
-              target?.scrollIntoView({ block: 'start' });
-              target?.focus({ preventScroll: true });
-              return;
-            }
-            navigate('settings', '?section=apps');
-          }}
+          onDownloads={() => navigate('downloads')}
           onLogout={() => void logout()}
           items={(['dashboard', 'cameras', 'events', 'settings'] as const).map(
             (item) => ({
@@ -1930,6 +1923,7 @@ function AppShell() {
                 key={`diagnostics_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}`}
               />
             )}
+            {page === 'downloads' && <AppDownloads variant="app" />}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}
