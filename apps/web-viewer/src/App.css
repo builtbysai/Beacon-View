@@ -1,16 +1,17 @@
 .skip-link {
   position: absolute;
-  top: -40px;
+  top: 0;
   left: 0;
+  transform: translateY(-110%);
   background: var(--bg-surface);
   color: var(--text-primary);
   padding: 8px;
   z-index: 100;
-  transition: top 0.2s;
+  transition: transform 0.2s;
 }
 
 .skip-link:focus {
-  top: 0;
+  transform: translateY(0);
 }
 
 /* Buttons */

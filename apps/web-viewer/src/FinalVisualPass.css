@@ -797,3 +797,51 @@
   max-width: 360px;
   margin: 0;
 }
+
+/* On narrow screens and enlarged text, the navigation target must never
+   collapse to zero width. Let the action wrap to a second line if needed. */
+@media (max-width: 680px) {
+  .app-topbar {
+    height: auto;
+    min-height: 54px;
+    padding-block: 5px;
+  }
+  .app-topbar .page-header-row {
+    width: calc(100% - 24px);
+    padding-inline: 0;
+    min-height: 44px;
+    height: auto;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .app-topbar-left {
+    flex: 0 1 auto;
+    gap: 8px;
+  }
+  .app-topbar-left .sidebar-trigger {
+    margin-right: 0;
+  }
+  .app-topbar-actions {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+  .app-topbar-actions .btn {
+    min-height: 40px;
+    height: auto;
+    padding-block: 7px;
+    white-space: normal;
+  }
+  .mobile-brand-header .mark {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 360px) {
+  .mobile-brand-header .mark {
+    display: none;
+  }
+  .app-topbar-actions .btn {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+}
