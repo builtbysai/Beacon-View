@@ -110,6 +110,14 @@ describe('rejectionReasonLabel', () => {
 });
 
 describe('accessEventPresentation', () => {
+  it('distinguishes admission from a picture on screen', () => {
+    expect(accessEventPresentation(event({})).label).toBe(
+      'Live view authorized',
+    );
+    expect(accessEventPresentation(event({ success: false })).label).toBe(
+      'Access rejected',
+    );
+  });
   it('uses clear labels for camera management and privacy events', () => {
     expect(
       accessEventPresentation(event({ eventType: 'privacy_enabled' })),
