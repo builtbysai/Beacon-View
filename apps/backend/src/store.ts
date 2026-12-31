@@ -1242,6 +1242,23 @@ export class PostgresStore implements MilestoneStore {
     return this.devices.rotateCredential(input);
   }
 
+  async prepareDeviceCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'> {
+    return this.devices.prepareCredentialRotation(input);
+  }
+
+  async commitDeviceCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean> {
+    return this.devices.commitCredentialRotation(input);
+  }
+
   async findCameraForDeviceCredential(
     credentialHash: string,
     publicCameraId: string,

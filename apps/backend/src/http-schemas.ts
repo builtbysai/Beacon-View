@@ -11,6 +11,16 @@ export const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(320),
   password: z.string().min(12).max(128),
 });
+export const prepareCredentialRotationSchema = z.strictObject({
+  nextCredential: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/u)
+    .refine(
+      (value) =>
+        Buffer.from(value, 'base64url').toString('base64url') === value,
+      { message: 'Invalid replacement credential' },
+    ),
+});
 export const registerDeviceSchema = z.object({
   installationId: z.string().uuid(),
   name: z.string().trim().min(1).max(100),

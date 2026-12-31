@@ -1032,6 +1032,17 @@ export interface MilestoneStore {
     newHash: string;
     now: Date;
   }): Promise<{ publicDeviceId: string; householdId: string } | null>;
+  prepareDeviceCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'>;
+  commitDeviceCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean>;
   findCameraForDeviceCredential(
     credentialHash: string,
     publicCameraId: string,
