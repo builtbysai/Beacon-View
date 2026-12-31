@@ -48,16 +48,13 @@ it('copies only the reviewed sanitized report and refreshes the snapshot', async
   expect(
     await screen.findByText(/Check the camera device’s internet connection/),
   ).toBeVisible();
-  fireEvent.click(screen.getByText('Preview report'));
-  const preview = screen.getByRole('textbox', {
-    name: 'Troubleshooting report',
-  });
-  expect((preview as HTMLTextAreaElement).value).not.toContain('private');
+  fireEvent.click(screen.getByText('View report'));
+  const preview = screen.getByLabelText('Report contents');
+  expect(preview.textContent).not.toContain('private');
   fireEvent.click(screen.getByRole('button', { name: 'Copy report' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Report copied');
-  expect(writeText).toHaveBeenCalledWith(
-    (preview as HTMLTextAreaElement).value,
-  );
+  expect(writeText).toHaveBeenCalledWith(preview.textContent);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
   expect(
     await screen.findByRole('button', { name: 'Copy report' }),
@@ -78,10 +75,10 @@ it('keeps report text available when clipboard access fails', async () => {
   expect(await screen.findByRole('status')).toHaveTextContent(
     'copy it manually',
   );
-  fireEvent.click(screen.getByText('Preview report'));
-  expect(
-    screen.getByRole('textbox', { name: 'Troubleshooting report' }),
-  ).toHaveAttribute('readonly');
+  fireEvent.click(screen.getByText('View report'));
+  expect(screen.getByLabelText('Report contents')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('recovers from a rejected diagnostics request without staying in loading state', async () => {
