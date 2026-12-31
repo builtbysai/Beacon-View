@@ -40,4 +40,26 @@ internal class LocalDiagnostics(private val allowed: Boolean, private val clockM
     @Synchronized fun optedIn() = enabled
 }
 
+// A peer can change state on a different thread while the camera closes.
+// Serialize only bookkeeping. Never hold this lock across peer or UI calls.
+internal class PeerTiming(private val metrics: LocalDiagnostics) {
+    private var pending: LocalDiagnostics.Attempt? = null
+    private var retired = false
+
+    @Synchronized fun begin(phase: LocalDiagnostics.Phase) {
+        if (!retired) pending = metrics.begin(phase)
+    }
+
+    @Synchronized fun finish(success: Boolean) {
+        val attempt = pending ?: return
+        pending = null
+        metrics.finish(attempt, success)
+    }
+
+    @Synchronized fun close() {
+        retired = true
+        pending = null
+    }
+}
+
 internal val localDiagnostics = LocalDiagnostics(BuildConfig.DEBUG) { android.os.SystemClock.elapsedRealtime() }

@@ -38,4 +38,27 @@ class LocalDiagnosticsTest {
         assertEquals(listOf(1, 2, 1, 0), metrics.snapshot(join))
         assertEquals(listOf(0, 0, 0, 999), metrics.snapshot(LocalDiagnostics.Phase.Reconnect))
     }
+
+    @Test
+    fun closeRevocationAndDuplicateCallbacksCannotResurrectTiming() {
+        val metrics = LocalDiagnostics(true) { 100L }
+        val peer = PeerTiming(metrics)
+        val join = LocalDiagnostics.Phase.Join
+        val reconnect = LocalDiagnostics.Phase.Reconnect
+        metrics.consent(true)
+        peer.begin(join)
+        metrics.consent(false)
+        metrics.consent(true)
+        peer.finish(true)
+        peer.begin(reconnect)
+        peer.finish(false)
+        peer.finish(true)
+        peer.begin(join)
+        peer.close()
+        peer.finish(true)
+        peer.begin(join)
+        peer.finish(false)
+        assertEquals(listOf(0, 0, 0, 0), metrics.snapshot(join))
+        assertEquals(listOf(0, 0, 0, 1), metrics.snapshot(reconnect))
+    }
 }

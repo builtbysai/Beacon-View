@@ -25,8 +25,8 @@ class WebRtcCameraSession(
     private var acquired = false
     private var remoteTalkTrack: AudioTrack? = null
     private var talkEnabled = false
-    private var closed = false
-    @Volatile private var timing: LocalDiagnostics.Attempt? = null
+    @Volatile private var closed = false
+    private val timing = PeerTiming(localDiagnostics)
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
 
     init {
@@ -63,7 +63,7 @@ class WebRtcCameraSession(
     }
 
     fun start() {
-        timing = localDiagnostics.begin(LocalDiagnostics.Phase.Join)
+        timing.begin(LocalDiagnostics.Phase.Join)
         onState(StreamingState.Connecting)
         media.acquire()
         acquired = true
@@ -76,7 +76,7 @@ class WebRtcCameraSession(
      */
     fun restartIce(servers: List<SignalingIceServer>) {
         if (closed) return
-        timing = localDiagnostics.begin(LocalDiagnostics.Phase.Reconnect)
+        timing.begin(LocalDiagnostics.Phase.Reconnect)
         peer.setConfiguration(configuration(servers))
         offer(
             MediaConstraints().apply {
@@ -155,7 +155,7 @@ class WebRtcCameraSession(
     fun close() {
         if (closed) return
         closed = true
-        timing = null
+        timing.close()
         setTalkEnabled(false)
         remoteTalkTrack = null
         peer.close()
@@ -173,10 +173,11 @@ class WebRtcCameraSession(
         }
 
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) {
-            if (state == PeerConnection.PeerConnectionState.FAILED) localDiagnostics.finish(timing, false)
+            if (closed) return
+            if (state == PeerConnection.PeerConnectionState.FAILED) timing.finish(false)
             when (state) {
                 PeerConnection.PeerConnectionState.CONNECTED -> {
-                    localDiagnostics.finish(timing, true)
+                    timing.finish(true)
                     signaling.sendConnected(connectionId)
                     onState(stateAfterPeerConnection(connected = true))
                 }
