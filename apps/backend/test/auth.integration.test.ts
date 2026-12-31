@@ -1546,6 +1546,47 @@ describe.skipIf(!app || !store)('authentication API with PostgreSQL', () => {
         )
       ).rows[0]?.thermalStatus,
     ).toBe('severe');
+    const storedHealth = async () =>
+      (
+        await store!.pool.query<{
+          batteryPercent: number | null;
+          batteryCharging: boolean | null;
+          thermalStatus: string | null;
+          healthReportedAt: Date;
+        }>(
+          'SELECT battery_percent AS "batteryPercent", battery_charging AS "batteryCharging", thermal_status AS "thermalStatus", health_reported_at AS "healthReportedAt" FROM cameras WHERE public_device_id = $1',
+          [device.publicDeviceId],
+        )
+      ).rows[0];
+    const report = async (payload: object) =>
+      app!.inject({
+        method: 'POST',
+        url: '/api/device/heartbeat',
+        headers: { authorization: `Bearer ${credential}` },
+        payload,
+      });
+    // An empty heartbeat refreshes only presence. A partial fresh report
+    // must not make a retained value for another sensor look current.
+    const complete = await storedHealth();
+    expect((await report({})).statusCode).toBe(204);
+    expect(await storedHealth()).toEqual(complete);
+    expect((await report({ thermalStatus: 'moderate' })).statusCode).toBe(204);
+    expect(await storedHealth()).toMatchObject({
+      batteryPercent: null,
+      batteryCharging: null,
+      thermalStatus: 'moderate',
+    });
+    const partial = await storedHealth();
+    expect((await report({})).statusCode).toBe(204);
+    expect(await storedHealth()).toEqual(partial);
+    expect(
+      (await report({ batteryPercent: 82, batteryCharging: true })).statusCode,
+    ).toBe(204);
+    expect(await storedHealth()).toMatchObject({
+      batteryPercent: 82,
+      batteryCharging: true,
+      thermalStatus: null,
+    });
     expect(
       (
         await app!.inject({

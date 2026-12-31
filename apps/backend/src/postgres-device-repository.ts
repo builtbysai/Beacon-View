@@ -383,8 +383,9 @@ export class PostgresDeviceRepository {
   ): Promise<string | null> {
     const result = await this.pool.query<{ id: string }>(
       `UPDATE cameras c SET last_seen_at = $2, updated_at = $2,
-         battery_percent = COALESCE($3::int, battery_percent), battery_charging = COALESCE($4::boolean, battery_charging),
-         thermal_status = COALESCE($5::text, thermal_status),
+         battery_percent = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN battery_percent ELSE $3::int END,
+         battery_charging = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN battery_charging ELSE $4::boolean END,
+         thermal_status = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN thermal_status ELSE $5::text END,
          health_reported_at = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN health_reported_at ELSE $2 END
        FROM device_credentials dc
        WHERE dc.camera_id = c.id AND $1 IN (dc.credential_hash, dc.previous_credential_hash)

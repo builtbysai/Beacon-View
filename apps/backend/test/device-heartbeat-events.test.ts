@@ -81,3 +81,23 @@ it('broadcasts a device health change', async () => {
   expect((await heartbeat()).statusCode).toBe(204);
   expect(publish).toHaveBeenCalledTimes(1);
 });
+
+it('broadcasts when a reported snapshot stops reporting a sensor', async () => {
+  findDeviceByCredential.mockResolvedValueOnce({
+    ...identity,
+    thermalStatus: 'severe',
+  });
+  expect((await heartbeat()).statusCode).toBe(204);
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+it('does not treat an empty presence heartbeat as a new health snapshot', async () => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/device/heartbeat',
+    headers: { authorization: 'Bearer device-test-token' },
+    payload: {},
+  });
+  expect(response.statusCode).toBe(204);
+  expect(publish).not.toHaveBeenCalled();
+});
