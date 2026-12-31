@@ -646,6 +646,57 @@ export function BrowserCameraMode({
     }, STANDBY_RELEASE_DELAY_MS);
   }
 
+  function applyInputs(devices: VideoInput[]) {
+    setInputs(devices);
+    setSourceNames(
+      Object.fromEntries(
+        devices.map((device) => [device.deviceId, device.label]),
+      ),
+    );
+    setSelectedKey((current) => current || devices[0]?.deviceId || '');
+  }
+
+  useEffect(() => {
+    if (pairingPending || reload || autoStart || !window.isSecureContext)
+      return;
+    const generation = startGeneration.current;
+    let cancelled = false;
+    const current = () => !cancelled && generation === startGeneration.current;
+
+    async function listGrantedCameras() {
+      try {
+        const permission = await navigator.permissions.query({
+          name: 'camera',
+        });
+        if (!current() || permission.state !== 'granted') return;
+        const devices = (await navigator.mediaDevices.enumerateDevices())
+          .filter((device) => device.kind === 'videoinput')
+          .map(({ deviceId, label }) => ({
+            deviceId,
+            label: friendlyDeviceLabel(label),
+          }));
+        if (
+          current() &&
+          permission.state === 'granted' &&
+          devices.length &&
+          devices.every(
+            ({ deviceId, label }) => deviceId.trim() && label.trim(),
+          )
+        )
+          applyInputs(devices);
+      } catch {
+        // Unsupported queries and incomplete device lists keep the Allow action.
+      }
+    }
+
+    void Promise.resolve().then(() => {
+      if (current()) void listGrantedCameras();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pairingPending, reload, autoStart]);
+
   async function discover() {
     startGeneration.current += 1;
     reloadPending.current = false;
@@ -671,14 +722,8 @@ export function BrowserCameraMode({
             ? friendlyDeviceLabel(device.label)
             : `Camera ${index + 1}`,
         }));
-      setInputs(devices);
+      applyInputs(devices);
       if (microphoneRef.current) void refreshMicrophones();
-      setSourceNames(
-        Object.fromEntries(
-          devices.map((device) => [device.deviceId, device.label]),
-        ),
-      );
-      setSelectedKey((current) => current || devices[0]?.deviceId || '');
     } catch (caught) {
       setError(mediaErrorMessage(caught, 'camera'));
     }

@@ -1,3 +1,37 @@
+import type { Device } from './domain';
+
+export function deviceHealth(device: Device, now: number) {
+  const { healthReportedAt, batteryPercent, batteryCharging } = device;
+  const reported = healthReportedAt ? Date.parse(healthReportedAt) : NaN;
+  const valid = Number.isFinite(reported) && reported <= now;
+  const updated = valid
+    ? relativeLastSeen(healthReportedAt ?? null, now)
+    : 'Not reported';
+  const stale = valid && now - reported >= 10 * 60_000;
+
+  if (device.platform !== 'android') {
+    return { power: 'Not applicable', updated, low: false };
+  }
+  if (!valid || stale || batteryPercent == null) {
+    return {
+      power: stale ? 'Out of date' : 'Not reported',
+      updated,
+      low: false,
+    };
+  }
+  const charging =
+    batteryCharging === true
+      ? 'charging'
+      : batteryCharging === false
+        ? 'not charging'
+        : 'charging unknown';
+  return {
+    power: `${batteryPercent}% \u00b7 ${charging}`,
+    updated,
+    low: batteryPercent <= 15 && batteryCharging === false,
+  };
+}
+
 export function relativeLastSeen(
   value: string | null,
   now = Date.now(),

@@ -75,6 +75,101 @@ afterEach(() => {
 });
 
 describe('BrowserCameraMode', () => {
+  it('ignores a granted list overtaken by explicit discovery', async () => {
+    let resolveList!: (devices: unknown[]) => void;
+    const enumerateDevices = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    const getUserMedia = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('navigator', {
+      permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) },
+      mediaDevices: { enumerateDevices, getUserMedia },
+    });
+    await act(async () => {
+      render(<BrowserCameraMode onBack={() => undefined} />);
+      await Promise.resolve();
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Allow camera access' }),
+    );
+    await act(async () => {
+      resolveList([{ kind: 'videoinput', deviceId: 'old', label: 'Old' }]);
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByRole('button', { name: 'Allow camera access' }),
+    ).toBeVisible();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    'granted',
+    'denied',
+    'prompt',
+    'error',
+    'empty',
+    'unlabeled',
+    'revoked',
+  ])(
+    'checks setup permission without starting capture (%s)',
+    async (scenario) => {
+      const status = {
+        state: ['denied', 'prompt'].includes(scenario) ? scenario : 'granted',
+      };
+      const query = vi.fn(() => {
+        if (scenario === 'error') return Promise.reject(new Error());
+        return Promise.resolve(status);
+      });
+      const getUserMedia = vi.fn(() => new Promise(() => {}));
+      const enumerateDevices = vi.fn(() => {
+        if (scenario === 'revoked') status.state = 'denied';
+        return Promise.resolve(
+          scenario === 'empty'
+            ? []
+            : [
+                {
+                  kind: 'videoinput',
+                  deviceId: 'local',
+                  label: scenario === 'unlabeled' ? '' : 'Desk',
+                },
+              ],
+        );
+      });
+      const fetch = vi.fn();
+      vi.stubGlobal('fetch', fetch);
+      vi.stubGlobal('isSecureContext', true);
+      vi.stubGlobal('navigator', {
+        permissions: { query },
+        mediaDevices: { getUserMedia, enumerateDevices },
+      });
+      await act(async () => {
+        render(<BrowserCameraMode onBack={() => undefined} />);
+        await Promise.resolve();
+      });
+      expect(query).toHaveBeenCalledWith({ name: 'camera' });
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      const allow = screen.queryByRole('button', {
+        name: 'Allow camera access',
+      });
+      if (scenario === 'granted') {
+        expect(allow).toBeNull();
+        expect(
+          screen.getByRole('button', { name: 'Start camera' }),
+        ).toBeVisible();
+        expect(enumerateDevices).toHaveBeenCalledTimes(1);
+      } else {
+        expect(allow).toBeVisible();
+        if (['denied', 'prompt', 'error'].includes(scenario))
+          expect(enumerateDevices).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('offers browser pairing before permission without requesting media', () => {
     const getUserMedia = vi.fn();
     const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
