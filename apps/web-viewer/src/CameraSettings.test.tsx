@@ -186,3 +186,51 @@ it('expires power in open settings and warns only on confirmed low battery', asy
     vi.useRealTimers();
   }
 });
+
+it('shows fresh thermal health only for a manager, without treating unknown heat as safe', () => {
+  const now = Date.now();
+  const settings = (changes: Partial<Device>, manager = true) => (
+    <CameraSettings
+      cameras={[]}
+      device={{
+        id: 'heat-phone',
+        name: 'Pixel',
+        platform: 'android',
+        deviceType: 'phone',
+        online: true,
+        enabled: true,
+        revoked: false,
+        lastSeenAt: null,
+        batteryPercent: null,
+        thermalStatus: 'severe',
+        healthReportedAt: new Date(now).toISOString(),
+        ...changes,
+      }}
+      canManageSettings={manager}
+      onBack={vi.fn()}
+      onLive={vi.fn()}
+      onDelete={vi.fn()}
+      onPrivacy={vi.fn()}
+      onRename={vi.fn()}
+      onCameraRename={vi.fn()}
+      onCameraDelete={vi.fn()}
+      onSwitchSource={vi.fn()}
+    />
+  );
+  const { rerender } = render(settings({}));
+  expect(screen.getByText('High')).toBeVisible();
+  expect(screen.getByText('Device overheating')).toBeVisible();
+  rerender(settings({}, false));
+  expect(screen.queryByText('Heat')).toBeNull();
+  expect(screen.queryByText('Device overheating')).toBeNull();
+  rerender(settings({ thermalStatus: null }));
+  expect(screen.queryByText('Device overheating')).toBeNull();
+  expect(screen.queryByText('Normal')).toBeNull();
+  rerender(
+    settings({ healthReportedAt: new Date(now - 600_001).toISOString() }),
+  );
+  expect(screen.queryByText('High')).toBeNull();
+  expect(screen.queryByText('Device overheating')).toBeNull();
+  rerender(settings({ thermalStatus: 'none' }));
+  expect(screen.getByText('Normal')).toBeVisible();
+});
