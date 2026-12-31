@@ -5,6 +5,8 @@ export type MediaMilestone =
 export interface MediaAttempt {
   timing: Partial<Record<MediaMilestone, number>>;
   path?: 'Relay' | 'Direct' | undefined;
+  ice?: RTCIceConnectionState;
+  gathering?: RTCIceGatheringState;
   decoded?: number | undefined;
   received?: number | undefined;
   result: 'pending' | 'retrying' | 'ended' | 'rendered' | 'fallback';
@@ -63,6 +65,10 @@ export function startMediaAttempt(now = performance.now()) {
       });
       return current;
     },
+    network(ice: RTCIceConnectionState, gathering: RTCIceGatheringState) {
+      current = { ...current, ice, gathering };
+      return current;
+    },
     finish(retry: boolean) {
       current = { ...current, result: retry ? 'retrying' : 'ended' };
       return current;
@@ -114,15 +120,34 @@ function counter(value: number | undefined) {
     ? value
     : undefined;
 }
-export function describeAttempt({ timing, result }: MediaAttempt) {
+// Counters are cumulative for a receiver. Never infer a displayed picture
+// or a particular network policy from inbound traffic alone.
+function waitingStage({ received, decoded, timing, ice }: MediaAttempt) {
+  if (decoded !== undefined && decoded > 0)
+    return 'decoded video without frame presentation';
+  if (received !== undefined && received > 0)
+    return decoded === 0
+      ? 'received video without decoding'
+      : 'received video without a confirmed frame';
+  if (timing.transport !== undefined)
+    return received === 0
+      ? 'connection without a frame received'
+      : 'connection without a frame';
+  if (ice === 'failed') return 'failed network checks';
+  if (ice === 'checking') return 'network checks';
+  return undefined;
+}
+export function describeAttempt(attempt: MediaAttempt) {
+  const { timing, result } = attempt;
+  const stage = waitingStage(attempt);
   if (result === 'retrying' || result === 'ended') {
     const last =
       timing.presented !== undefined
         ? 'video'
         : timing.playback !== undefined
           ? 'playback'
-          : timing.transport !== undefined
-            ? 'connection without a frame'
+          : stage !== undefined
+            ? stage
             : timing.answer !== undefined
               ? 'answer'
               : timing.offer !== undefined
@@ -138,6 +163,10 @@ export function describeAttempt({ timing, result }: MediaAttempt) {
     return 'First frame submitted in ' + timing.presented + ' ms';
   if (timing.playback !== undefined)
     return 'Playback event after ' + timing.playback + ' ms (estimated)';
+  if (attempt.decoded && timing.transport !== undefined)
+    return 'Video decoded. Waiting for display.';
+  if (attempt.received && attempt.decoded === 0)
+    return 'Video received. Waiting for decoding.';
   if (timing.transport !== undefined) return 'Connected. Waiting for picture.';
   if (timing.answer !== undefined) return 'Answer sent. Checking network.';
   if (timing.offer !== undefined) return 'Processing offer';

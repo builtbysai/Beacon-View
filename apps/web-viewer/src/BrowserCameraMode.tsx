@@ -884,6 +884,8 @@ export function BrowserCameraMode({
   registerAndStartRef.current = registerAndStart;
 
   function stop() {
+    if (clip.state.status === 'starting' || clip.state.status === 'recording')
+      clip.abort('Camera Mode stopped.');
     intent.current = null;
     restored.current = null;
     reloadPending.current = false;
@@ -913,8 +915,16 @@ export function BrowserCameraMode({
     // once it ends and nobody is watching.
     const deviceId = activeSourceKey.current;
     if (!deviceId) return;
+    const generation = startGeneration.current;
     void acquireStream(deviceId).then(
-      (stream) => clip.start(stream),
+      (stream) => {
+        if (
+          generation === startGeneration.current &&
+          streamRef.current === stream &&
+          activeSourceKey.current === deviceId
+        )
+          clip.start(stream);
+      },
       (error: unknown) =>
         setError(
           `The camera couldn’t turn on to record. ${mediaErrorMessage(error, 'camera')}`,

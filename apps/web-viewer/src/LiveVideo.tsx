@@ -3,7 +3,13 @@ import {
   describeAttempt,
   type MediaAttempt,
 } from './live-video-attempt';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { markBusy } from './busy';
 import { useCastToTv } from './cast-sender';
 import { Icon, type IconName } from './Icon';
@@ -477,14 +483,19 @@ export function LiveVideo({
   // WebRTC. If that connection drops mid-recording, finishing it would
   // just upload a broken clip -- abort it as a real, explained failure
   // instead of silently continuing against a dead stream.
-  useEffect(() => {
-    if (clip.state.status !== 'recording' || status === 'connected') return;
+  useLayoutEffect(() => {
+    if (clip.state.status !== 'recording' && clip.state.status !== 'starting')
+      return;
+    if (status === 'connected' && !sleep.expired && !privacyMode && canRecord)
+      return;
     clip.abort(
-      sleep.expired
-        ? 'Recording stopped because the sleep timer finished.'
-        : 'Recording stopped because the connection to the camera was lost.',
+      !canRecord || privacyMode
+        ? 'Recording canceled because camera access changed.'
+        : sleep.expired
+          ? 'Recording stopped because the sleep timer finished.'
+          : 'Recording stopped because the connection to the camera was lost.',
     );
-  }, [clip, status, sleep.expired]);
+  }, [clip, status, sleep.expired, privacyMode, canRecord]);
 
   const castRef = useRef(cast);
   castRef.current = cast;
@@ -826,7 +837,22 @@ export function LiveVideo({
             }),
           );
         };
+        function networkProgress() {
+          if (
+            !active ||
+            completed ||
+            peerRef.current !== peer ||
+            !generation.current.isCurrent(currentGeneration)
+          )
+            return;
+          setAttemptTrace(
+            trace.network(peer.iceConnectionState, peer.iceGatheringState),
+          );
+        }
+        peer.oniceconnectionstatechange = networkProgress;
+        peer.onicegatheringstatechange = networkProgress;
         peer.onconnectionstatechange = () => {
+          networkProgress();
           if (!active || !generation.current.isCurrent(currentGeneration))
             return;
           if (peer.connectionState === 'connected') {
@@ -980,6 +1006,7 @@ export function LiveVideo({
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
       if (completed || revision !== streamRevision) return;
       setAttemptTrace(trace.sample(report));
+      if (!connected) return;
       const sample = readStreamQuality(report, previousBytes.current);
       if (!sample) return;
       previousBytes.current = sample.previous;
@@ -1467,6 +1494,11 @@ export function LiveVideo({
             </div>
             {attemptTrace && (
               <p role="status">{describeAttempt(attemptTrace)}</p>
+            )}
+            {attemptTrace?.ice && !videoReady && (
+              <p>
+                ICE: {attemptTrace.ice} · Gathering: {attemptTrace.gathering}
+              </p>
             )}
             {attemptTrace?.path && !quality && (
               <p>Network path: {attemptTrace.path}</p>

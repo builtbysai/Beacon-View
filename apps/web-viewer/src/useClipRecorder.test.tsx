@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useClipRecorder } from './useClipRecorder';
 
 const mocks = vi.hoisted(() => ({
+  started: vi.fn(),
   request: vi.fn(),
   upload: vi.fn(),
 }));
@@ -16,7 +17,7 @@ vi.mock('./api', () => ({
 vi.mock('./recording-capture', () => ({
   ClipRecorder: class ClipRecorder {
     mimeType = 'video/webm';
-    start = vi.fn();
+    start = mocks.started;
     stop = vi.fn().mockResolvedValue({
       blob: new Blob(['clip']),
       durationMs: 2_000,
@@ -117,3 +118,45 @@ it('aborts (without uploading) when the source stream ends unexpectedly', async 
   act(() => fireEnded());
   expect(mocks.request).not.toHaveBeenCalled();
 });
+
+it.each(['unmount', 'abort', 'replaced', 'ended'])(
+  'does not capture or upload after a delayed start is invalidated: %s',
+  async (reason) => {
+    let release!: () => void;
+    mocks.request
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ recording: { id: 'late' } });
+        }),
+      )
+      .mockResolvedValue(undefined);
+    const { result, unmount, rerender } = renderHook(
+      (id: string) => useClipRecorder(id),
+      { initialProps: 'first' },
+    );
+    const stream = {
+      getVideoTracks: () => [
+        { readyState: reason === 'ended' ? 'ended' : 'live' },
+      ],
+    } as unknown as MediaStream;
+    act(() => {
+      result.current.start(stream);
+      result.current.start(stream);
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+    if (reason === 'abort') act(() => result.current.abort('Privacy mode'));
+    if (reason === 'unmount') unmount();
+    if (reason === 'replaced') rerender('second');
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(mocks.started).not.toHaveBeenCalled();
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+    expect(mocks.request).toHaveBeenLastCalledWith(
+      '/api/recordings/late/fail',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  },
+);

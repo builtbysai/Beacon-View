@@ -96,3 +96,27 @@ it('does not report a previous picture when replacement gets no frames', () => {
   );
   expect(describeAttempt(run.finish(true))).toContain('without a frame');
 });
+
+it('distinguishes an ICE failure from decoding and submission without inventing a cause', () => {
+  const run = startMediaAttempt(0);
+  run.mark('answer', 2);
+  run.network('failed', 'complete');
+  expect(describeAttempt(run.finish(true))).toMatch(/failed network checks/);
+  const media = startMediaAttempt(0);
+  media.mark('transport', 5);
+  function sample(framesReceived: number, framesDecoded: number) {
+    return media.sample(
+      new Map([
+        [
+          'v',
+          { type: 'inbound-rtp', kind: 'video', framesReceived, framesDecoded },
+        ],
+      ]),
+    );
+  }
+  expect(describeAttempt(sample(4, 0))).toMatch(/Waiting for decoding/);
+  expect(describeAttempt(sample(4, 3))).toMatch(/Waiting for display/);
+  expect(describeAttempt(media.finish(false))).toContain(
+    'without frame presentation',
+  );
+});
