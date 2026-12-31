@@ -221,3 +221,20 @@ it('shows a blocked popup before capture without showing a discard action', () =
   expect(screen.getByRole('alert')).toHaveTextContent('Allow pop-ups');
   expect(screen.queryByText('Discard clip')).toBeNull();
 });
+
+it('allows cancellation while waiting for admission, including when the source is disabled', () => {
+  const starting = clip({ status: 'starting' });
+  render(
+    <RecordClipControl
+      className="video-control"
+      disabled
+      clip={starting}
+      drive={drive({ state: 'expired' })}
+      onStart={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Cancel recording request' }),
+  );
+  expect(starting.abort).toHaveBeenCalledOnce();
+});
