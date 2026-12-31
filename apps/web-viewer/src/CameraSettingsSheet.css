@@ -187,8 +187,7 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.camera-settings-inline-actions > button,
-.camera-settings-troubleshoot > summary {
+.camera-settings-inline-actions > button {
   min-height: 30px;
   border: 1px solid var(--border-default);
   border-radius: 7px;
@@ -201,30 +200,11 @@
   align-items: center;
   cursor: pointer;
 }
-.camera-settings-troubleshoot {
-  position: relative;
-}
-.camera-settings-troubleshoot > summary {
-  list-style: none;
-}
-.camera-settings-troubleshoot > summary::-webkit-details-marker {
-  display: none;
-}
-.camera-settings-troubleshoot > div {
-  margin-top: 8px;
-  padding: 9px 10px;
-  border-radius: 8px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  font-size: 10px;
-  line-height: 1.45;
-}
-.camera-settings-troubleshoot ol {
-  margin: 0;
-  padding-left: 17px;
-}
-.camera-settings-troubleshoot p {
-  margin: 7px 0 0;
+.camera-recovery-steps {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 0.875rem;
+  line-height: 1.55;
 }
 .camera-settings-group {
   border-top: 1px solid var(--border-default);
