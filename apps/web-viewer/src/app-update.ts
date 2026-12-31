@@ -68,7 +68,7 @@ export function useAppUpdate(): {
   /** An update is waiting and has not been put off. */
   available: boolean;
   /** Checks now, ignoring the usual spacing; resolves true when an update is waiting. */
-  checkNow: () => Promise<boolean>;
+  checkNow: () => Promise<boolean | null>;
   later: () => void;
   /** An update is waiting, even if it was put off. */
   pending: boolean;
@@ -80,10 +80,11 @@ export function useAppUpdate(): {
   const entry = useRef(currentEntry());
 
   const check = useCallback(async (force = false) => {
-    if (entry.current === null) return false;
+    if (entry.current === null) return null;
     if (!force && Date.now() - checkedAt.current < MIN_GAP_MS) return false;
     checkedAt.current = Date.now();
     const latest = await latestEntry();
+    if (latest === null) return null;
     const newer = isUpdateAvailable(entry.current, latest);
     if (newer) setAvailable(true);
     return newer;

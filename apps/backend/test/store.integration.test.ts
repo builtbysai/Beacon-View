@@ -533,6 +533,47 @@ describe.skipIf(!store)('PostgreSQL security invariants', () => {
       cameraSourceId: null,
       deviceName: 'Device snapshot',
     });
+    const cameraPage = {
+      cameraSourceId: front.publicCameraId,
+      eventTypes: ['camera_updated' as const],
+      limit: 1,
+    };
+    const addUpdate = () =>
+      store!.audit({
+        cameraId: paired.id,
+        eventType: 'camera_updated',
+        householdId: owner.householdId,
+        success: true,
+        metadata: { cameraId: front.publicCameraId },
+      });
+    await addUpdate();
+    const matching = await store!.listHouseholdActivity(owner.householdId, {
+      ...cameraPage,
+      limit: 10,
+    });
+    const ids = matching.events
+      .map((event) => event.id)
+      .sort()
+      .reverse();
+    await store!.pool.query(
+      "UPDATE audit_events SET occurred_at=date_trunc('second', now()) - interval '876544 microseconds' WHERE id=ANY($1::uuid[])",
+      [ids],
+    );
+    const first = await store!.listHouseholdActivity(
+      owner.householdId,
+      cameraPage,
+    );
+    expect(first.events[0]!.id).toBe(ids[0]);
+    await addUpdate();
+    const second = await store!.listHouseholdActivity(owner.householdId, {
+      ...cameraPage,
+      before: JSON.parse(
+        Buffer.from(first.nextCursor!, 'base64url').toString('utf8'),
+      ) as { time: string; id: string },
+    });
+    expect(second.events.map((event) => event.id)).toEqual([ids[1]]);
+    expect(second.nextCursor).toBeNull();
+
     const filteredActivity = await store!.listHouseholdActivity(
       owner.householdId,
       {
@@ -540,7 +581,7 @@ describe.skipIf(!store)('PostgreSQL security invariants', () => {
         eventTypes: ['camera_updated', 'device_updated'],
       },
     );
-    expect(filteredActivity.total).toBe(1);
+    expect(filteredActivity.total).toBe(3);
     expect(filteredActivity.events[0]?.cameraSourceId).toBe(
       front.publicCameraId,
     );
@@ -617,6 +658,22 @@ describe.skipIf(!store)('PostgreSQL security invariants', () => {
         name: 'My office camera',
       },
     );
+    await expect(
+      store!.registerBrowserDevice({
+        householdId: other.householdId,
+        installationId,
+        name: 'Other browser',
+        now: new Date(),
+        sources: [
+          { facing: 'external', name: 'USB', sourceKey: 'browser:usb' },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'browser_installation_conflict',
+    });
+    expect(await store!.listCameras(other.householdId)).toEqual([]);
+
     const registeredAgain = await store!.registerBrowserDevice({
       householdId: owner.householdId,
       installationId,

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { fireEvent, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { AppDownloads } from './AppDownloads';
@@ -12,7 +12,7 @@ const files = [
   file,
   kind,
   platform,
-  sha256: 'b'.repeat(64),
+  sha256: (platform === 'android' ? 'b' : 'a').repeat(64),
 }));
 
 beforeEach(() => {
@@ -47,8 +47,11 @@ it('leads with the download for this device and lists the other ways', async () 
   expect(
     screen.getByText(/Version 0\.4\.1 · installer · 111 MB/),
   ).toBeVisible();
-  expect(screen.getByText('Verify this download')).toBeVisible();
-  const android = screen.getByRole('link', { name: 'Download' });
+  expect(document.querySelector('details')).toBeNull();
+  expect(screen.queryByRole('img', { name: /QR/ })).toBeNull();
+  expect(screen.queryByText('Show pairing code')).toBeNull();
+  expect(screen.getByText(/Android asks you to allow/)).toBeVisible();
+  const android = screen.getByRole('link', { name: 'Download for Android' });
   expect(android).toHaveAttribute(
     'href',
     '/downloads/Beacon-android-0.1.0-alpha10.apk',
@@ -61,4 +64,22 @@ it('inside the app there is no "any browser" row, because you are already in one
   render(<AppDownloads variant="app" />);
   await screen.findByRole('link', { name: 'Download for Windows' });
   expect(screen.queryByText('Any browser')).toBeNull();
+});
+
+it('copies only the selected package checksum and restores focus', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
+  render(<AppDownloads variant="app" />);
+  const trigger = await screen.findByRole('button', {
+    name: 'Verify downloads',
+  });
+  trigger.focus();
+  fireEvent.click(trigger);
+  fireEvent.click(
+    screen.getByRole('button', { name: /Copy SHA-256 for Beacon-android/ }),
+  );
+  expect(await screen.findByText('Copied')).toBeVisible();
+  expect(writeText).toHaveBeenCalledWith(files[1]?.sha256);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(trigger).toHaveFocus();
 });

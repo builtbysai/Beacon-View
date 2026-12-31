@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { markBusy } from './busy';
 import { ApiError, request } from './api';
 import { encryptClipChunked } from './clip-crypto';
@@ -132,6 +138,8 @@ export function useClipRecorder(cameraId: string): {
   const tickRef = useRef<number | null>(null);
   const autoStopRef = useRef<number | null>(null);
   const pendingRef = useRef<PendingUpload | null>(null);
+  // Admission may arrive after Stop, unmount or a camera change.
+  const pendingStart = useRef<symbol | null>(null);
   const attemptingRef = useRef(false);
   // The recording's own video track, watched for an unexpected 'ended'
   // event (permission revoked, camera closed by the OS, connection torn
@@ -232,6 +240,11 @@ export function useClipRecorder(cameraId: string): {
     (message: string) => {
       const recorder = recorderRef.current;
       const recordingId = recordingIdRef.current;
+      if (pendingStart.current) {
+        pendingStart.current = null;
+        setState({ elapsedMs: 0, error: message, status: 'failed' });
+        return;
+      }
       if (!recorder) return;
       clearTimers();
       detachTrackWatch();
@@ -291,7 +304,17 @@ export function useClipRecorder(cameraId: string): {
 
   const start = useCallback(
     (stream: MediaStream) => {
-      if (state.status === 'recording' || state.status === 'uploading') return;
+      if (
+        pendingStart.current ||
+        recorderRef.current ||
+        pendingRef.current ||
+        state.status === 'recording' ||
+        state.status === 'uploading' ||
+        state.status === 'starting'
+      )
+        return;
+      const ticket = Symbol();
+      pendingStart.current = ticket;
       setState({ elapsedMs: 0, error: '', status: 'starting' });
       void (async () => {
         try {
@@ -301,11 +324,18 @@ export function useClipRecorder(cameraId: string): {
             '/api/recordings',
             { body: JSON.stringify({ cameraId }), method: 'POST' },
           );
+          if (pendingStart.current !== ticket) {
+            void reportRecordingFailure(created.recording.id, 'abandoned');
+            return;
+          }
           recordingIdRef.current = created.recording.id;
-          void uploadThumbnail(created.recording.id, stream);
+          if (stream.getVideoTracks?.()[0]?.readyState === 'ended')
+            throw new Error('The camera stream ended before recording began.');
           const recorder = new ClipRecorder(stream, mimeType);
           recorderRef.current = recorder;
           recorder.start();
+          pendingStart.current = null;
+          void uploadThumbnail(created.recording.id, stream);
           const track =
             typeof stream.getVideoTracks === 'function'
               ? stream.getVideoTracks()[0]
@@ -329,9 +359,12 @@ export function useClipRecorder(cameraId: string): {
           }, 500);
           autoStopRef.current = window.setTimeout(stop, MAX_CLIP_DURATION_MS);
         } catch (error) {
+          if (pendingStart.current !== ticket) return;
+          pendingStart.current = null;
           const recordingId = recordingIdRef.current;
           if (recordingId)
-            await reportRecordingFailure(recordingId, 'capture_failed');
+            void reportRecordingFailure(recordingId, 'capture_failed');
+          recorderRef.current?.discard();
           detachTrackWatch();
           recorderRef.current = null;
           recordingIdRef.current = null;
@@ -366,7 +399,18 @@ export function useClipRecorder(cameraId: string): {
     void attemptUpload(pending);
   }, [attemptUpload]);
 
-  useEffect(
+  useLayoutEffect(() => {
+    setState((current) =>
+      current.status === 'starting' && !pendingStart.current
+        ? { status: 'idle', elapsedMs: 0, error: '' }
+        : current,
+    );
+    return () => {
+      pendingStart.current = null;
+    };
+  }, [cameraId]);
+
+  useLayoutEffect(
     () => () => {
       clearTimers();
       detachTrackWatch();

@@ -1,5 +1,6 @@
 interface BeaconHistoryState {
   beaconDepth?: number;
+  beaconScroll?: number;
 }
 
 // How deep the current entry sits in *this tab's* in-app navigation --
@@ -11,10 +12,70 @@ function currentDepth(): number {
   return (window.history.state as BeaconHistoryState | null)?.beaconDepth ?? 0;
 }
 
+// Store a position on the exact history entry. Never persist user, camera,
+// recording or search data in a global preference.
+export function rememberOffset() {
+  const host = document.getElementById('main-content');
+  if (!host || !Number.isFinite(host.scrollTop)) return;
+  const state = window.history.state as BeaconHistoryState | null;
+  try {
+    window.history.replaceState(
+      { ...state, beaconScroll: Math.max(0, Math.round(host.scrollTop)) },
+      '',
+    );
+  } catch {
+    /* Restricted webviews may reject history updates. Navigation still works. */
+  }
+}
+
+export function currentOffset() {
+  const value = (window.history.state as BeaconHistoryState | null)
+    ?.beaconScroll;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : 0;
+}
+
+export function restoreOffset(
+  host: HTMLElement,
+  value: unknown = currentOffset(),
+) {
+  const offset =
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+      ? value
+      : 0;
+  let closed = false;
+  const apply = () => {
+    if (closed) return;
+    host.scrollTop = offset;
+    if (host.scrollTop >= offset - 1) stop();
+  };
+  function stop() {
+    closed = true;
+    resize?.disconnect();
+    window.clearTimeout(deadline);
+    host.removeEventListener('pointerdown', stop);
+    host.removeEventListener('wheel', stop);
+    host.removeEventListener('keydown', stop);
+    host.removeEventListener('touchstart', stop);
+  }
+  const resize =
+    typeof ResizeObserver === 'function' ? new ResizeObserver(apply) : null;
+  const deadline = window.setTimeout(stop, 2000);
+  for (const child of Array.from(host.children)) resize?.observe(child);
+  host.addEventListener('pointerdown', stop);
+  host.addEventListener('wheel', stop, { passive: true });
+  host.addEventListener('keydown', stop);
+  host.addEventListener('touchstart', stop, { passive: true });
+  apply();
+  return stop;
+}
+
 /** Pushes a new in-app route, one step deeper than the current one. Use for
  * any navigation that should be a distinct "place" the user can return to
  * (opening a camera, switching pages, switching a settings section). */
 export function pushRoute(url: string): void {
+  rememberOffset();
   window.history.pushState({ beaconDepth: currentDepth() + 1 }, '', url);
 }
 

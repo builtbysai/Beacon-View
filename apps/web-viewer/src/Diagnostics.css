@@ -173,37 +173,36 @@
   line-height: 1.5;
   color: var(--text-secondary);
 }
-.diagnostics-report > p,
-.diagnostics-report details {
+.diagnostics-report > p {
   margin: 14px;
   font-size: 13px;
   line-height: 1.5;
 }
-.diagnostics-report > button {
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   margin: 0 14px 14px;
   min-height: 44px;
 }
 .diagnostics-actions button,
-.diagnostics-report summary {
+.report-actions button {
   min-height: 44px;
 }
-.diagnostics-report summary {
-  cursor: pointer;
+.report-reader .report-actions {
+  margin: 8px 0;
 }
-.diagnostics-report textarea {
-  display: block;
-  width: 100%;
-  min-height: 260px;
-  margin-top: 8px;
-  padding: 10px;
-  box-sizing: border-box;
-  resize: vertical;
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  background: var(--bg-base);
-  color: var(--text-primary);
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
+.report-reader h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.report-reader pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.6;
+  font-size: 0.85rem;
 }
 .setup-health-check > p,
 .setup-health-check > button,

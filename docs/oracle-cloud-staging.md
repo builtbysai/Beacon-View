@@ -97,6 +97,14 @@ separate owner-readable configuration and systemd timers are installed.
    sudo docker compose --env-file /etc/beacon/production.env --env-file /etc/beacon/backup.env run --rm backup run
    ```
 
+The two oneshot jobs save a separate completion timestamp only after a
+successful backup plus retention or repository check. Keep the executable
+`mark-backup-success.sh` under the current release before installing or
+reloading the units. An old release missing the file requires restoring the
+previous unit definitions before moving the symlink back. A daily run has one
+hour and an integrity check four hours to finish. A stale verified timestamp
+still alerts during a new run. Never refresh timestamps to silence an alert.
+
 4. Copy the four `beacon-backup*` unit files from this directory to
    `/etc/systemd/system/`, reload systemd, and enable the two timers. The backup runs
    daily at a randomized time after 03:15 UTC; integrity validation runs weekly.

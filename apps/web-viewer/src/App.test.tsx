@@ -151,6 +151,10 @@ describe('App', () => {
         name: 'Privacy is part of how Beacon works.',
       }),
     ).toBeVisible();
+    expect(
+      screen.getByText(/Clips are not end-to-end encrypted/),
+    ).toBeVisible();
+    expect(document.querySelector('#faq details')).toBeNull();
     expect(screen.getByText('Beacon does not keep')).toBeVisible();
     expect(
       screen.getAllByRole('link', { name: 'Return to Beacon' })[0],
@@ -518,6 +522,9 @@ describe('App', () => {
         { name: /Phone or tablet/i },
         { timeout: 8_000 },
       ),
+    );
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Show pairing code' }),
     );
     expect(await screen.findByText('ABCD2345')).toBeVisible();
     vi.useFakeTimers();

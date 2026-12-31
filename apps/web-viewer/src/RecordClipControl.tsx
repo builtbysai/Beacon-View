@@ -27,32 +27,56 @@ export function RecordClipControl({
   onStart: () => void;
 }) {
   const { status } = clip.state;
-  const busy = status === 'recording' || status === 'uploading';
-  const driveBlocked =
-    (drive.state === 'not_connected' || drive.state === 'expired') &&
-    !busy &&
-    !clip.hasPendingUpload;
-  if (drive.state === 'unavailable' || !clip.supported) return null;
-
-  if (driveBlocked) {
-    const label =
-      drive.state === 'expired'
-        ? 'Reconnect Google Drive to record'
-        : 'Connect Google Drive to record';
+  // Losing provider access must never remove Stop or discard a held upload.
+  const idle =
+    (status === 'idle' || status === 'failed') && !clip.hasPendingUpload;
+  if (idle && (drive.state === 'unavailable' || !clip.supported)) return null;
+  if (status === 'starting')
     return (
       <button
-        className={className}
-        disabled={drive.connecting}
-        onClick={drive.connect}
-        title={drive.connecting ? 'Waiting for Google Drive…' : label}
         type="button"
+        className={className}
+        title="Cancel recording request"
+        onClick={() => clip.abort('Recording canceled.')}
       >
         <Icon name="record" />
-        <span className="visually-hidden">{label}</span>
+        <span className="visually-hidden">Cancel recording request</span>
+      </button>
+    );
+  if (idle && drive.state !== 'ready') {
+    const checking = drive.state === 'checking';
+    const unknown = drive.state === 'unknown';
+    const label = checking
+      ? 'Checking Google Drive…'
+      : unknown
+        ? 'Retry Google Drive check'
+        : drive.state === 'expired'
+          ? 'Reconnect Google Drive to record'
+          : 'Connect Google Drive to record';
+    return (
+      <button
+        type="button"
+        className={className}
+        disabled={checking || drive.connecting}
+        onClick={unknown ? drive.refresh : drive.connect}
+        title={drive.connecting ? 'Waiting for Google Drive…' : label}
+        aria-label={label}
+      >
+        <Icon name={checking || unknown ? 'refresh' : 'cloud'} />
+        <span className="drive-action-text" aria-hidden="true">
+          {drive.connecting
+            ? 'Waiting…'
+            : checking
+              ? 'Checking…'
+              : unknown
+                ? 'Retry Drive'
+                : drive.state === 'expired'
+                  ? 'Reconnect Drive'
+                  : 'Connect Drive'}
+        </span>
       </button>
     );
   }
-
   return (
     <button
       aria-pressed={status === 'recording'}
@@ -66,7 +90,6 @@ export function RecordClipControl({
       }
       disabled={
         (disabled && status !== 'recording') ||
-        status === 'starting' ||
         status === 'uploading' ||
         status === 'available'
       }
@@ -84,17 +107,15 @@ export function RecordClipControl({
     >
       <Icon name="record" />
       <span className="visually-hidden">
-        {status === 'starting'
-          ? 'Starting recording…'
-          : status === 'recording'
-            ? `Recording, ${formatClipTimer(clip.state.elapsedMs)} elapsed. Tap to stop.`
-            : status === 'uploading'
-              ? 'Uploading recording'
-              : status === 'available'
-                ? 'Recording saved'
-                : status === 'failed' && clip.hasPendingUpload
-                  ? 'Retry encrypted recording upload'
-                  : 'Record a short clip'}
+        {status === 'recording'
+          ? `Recording, ${formatClipTimer(clip.state.elapsedMs)} elapsed. Tap to stop.`
+          : status === 'uploading'
+            ? 'Uploading recording'
+            : status === 'available'
+              ? 'Recording saved'
+              : status === 'failed' && clip.hasPendingUpload
+                ? 'Retry encrypted recording upload'
+                : 'Record a short clip'}
       </span>
     </button>
   );
@@ -118,7 +139,20 @@ export function DriveReconnectNotice({
   const failedOnDrive =
     clip.state.status === 'failed' && isDriveProblem(clip.state.errorCode);
   useClipDriveRecovery(clip, drive);
-  if (!failedOnDrive) return null;
+  if (!failedOnDrive) {
+    if (
+      !drive.connectError ||
+      drive.connecting ||
+      clip.state.status !== 'idle' ||
+      !clip.supported
+    )
+      return null;
+    return (
+      <p role="alert" className={`drive-reconnect-notice ${className}`}>
+        {drive.connectError}
+      </p>
+    );
+  }
 
   const expired = clip.state.errorCode === 'drive_reconnect_required';
   return (

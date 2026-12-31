@@ -100,7 +100,8 @@ export function CameraSettings({
     Boolean(onReconnect) &&
     device.canRemove &&
     device.platform === 'android' &&
-    (!device.online || device.revoked);
+    (!device.online || device.revoked) &&
+    (!device.privacyMode || device.revoked);
   const switchableCameras = cameras.filter(
     (camera) => camera.canFlip && camera.enabled && !camera.credentialRevoked,
   );
@@ -201,20 +202,17 @@ export function CameraSettings({
               <Icon name="alert" />
             </span>
             <div>
-              <strong>
-                {needsReconnect
-                  ? 'This camera needs to reconnect'
-                  : warning
-                    ? 'Camera needs attention'
-                    : guidance.title}
-              </strong>
-              <p>
-                {needsReconnect
-                  ? 'Beacon cannot currently reach this phone. Reconnect it without deleting its settings.'
-                  : (warning ?? guidance.summary)}
-              </p>
-              <div className="camera-settings-inline-actions">
-                {needsReconnect && onReconnect && (
+              <strong>{warning ? 'Low battery' : guidance.title}</strong>
+              <p>{warning ?? guidance.summary}</p>
+              {guidance.attention && (
+                <ol className="camera-recovery-steps">
+                  {guidance.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              )}
+              {needsReconnect && onReconnect && (
+                <div className="camera-settings-inline-actions">
                   <button
                     type="button"
                     className="secondary"
@@ -222,21 +220,8 @@ export function CameraSettings({
                   >
                     Reconnect
                   </button>
-                )}
-                <details className="camera-settings-troubleshoot">
-                  <summary>
-                    {guidance.attention ? 'Troubleshoot' : 'Readiness tips'}
-                  </summary>
-                  <div>
-                    <ol>
-                      {guidance.steps.map((step) => (
-                        <li key={step}>{step}</li>
-                      ))}
-                    </ol>
-                    <p>{guidance.summary}</p>
-                  </div>
-                </details>
-              </div>
+                </div>
+              )}
             </div>
           </section>
         )}

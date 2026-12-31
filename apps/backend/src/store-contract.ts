@@ -373,6 +373,7 @@ export interface HouseholdActivityRecord {
 }
 
 export interface HouseholdActivityOptions {
+  before?: { time: string; id: string };
   limit?: number;
   offset?: number;
   eventTypes?: HouseholdActivityEventType[];
@@ -381,6 +382,7 @@ export interface HouseholdActivityOptions {
 }
 
 export interface HouseholdActivityPage {
+  nextCursor: string | null;
   events: HouseholdActivityRecord[];
   total: number;
 }
@@ -948,6 +950,7 @@ export interface MilestoneStore {
   revokePairingCode(
     householdId: string,
     pairingCodeId: string,
+    creatorId?: string,
   ): Promise<boolean>;
   redeemPairingCode(input: {
     codeHash: string;

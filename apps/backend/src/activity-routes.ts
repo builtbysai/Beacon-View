@@ -120,11 +120,19 @@ export function registerActivityRoutes(
     const query = request.query as {
       limit?: string;
       offset?: string;
+      cursor?: string;
       eventType?: string | string[];
       cameraId?: string;
       since?: string;
     };
     const limit = query.limit ? Number(query.limit) : undefined;
+    const boundary = parseMotionHistoryQuery({ cursor: query.cursor });
+    if (
+      !boundary ||
+      (query.cursor !== undefined && query.offset !== undefined)
+    ) {
+      return reply.code(400).send({ error: 'Invalid activity cursor' });
+    }
     const offset = query.offset ? Number(query.offset) : undefined;
     if (
       (limit !== undefined &&
@@ -167,6 +175,7 @@ export function registerActivityRoutes(
     const page = await store.listHouseholdActivity(session.householdId, {
       ...(limit !== undefined ? { limit } : {}),
       ...(offset !== undefined ? { offset } : {}),
+      ...(boundary.before ? { before: boundary.before } : {}),
       // An explicit ?eventType= is honored as-is (including a recording
       // lifecycle type, if ever requested deliberately). With no filter, the
       // timeline defaults to excluding recording lifecycle noise -- a clip
@@ -191,6 +200,7 @@ export function registerActivityRoutes(
         metadata: event.metadata,
       })),
       total: page.total,
+      nextCursor: page.nextCursor,
     };
   });
 

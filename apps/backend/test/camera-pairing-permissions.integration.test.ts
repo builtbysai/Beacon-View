@@ -173,6 +173,191 @@ describe.skipIf(!app || !store)(
       await app?.close();
     });
 
+    it('requires separate local confirmation and issues only a browser cookie', async () => {
+      const owner = await registerAndSignIn('reverse@example.com', '127.0.0.2');
+      const post = (
+        payload: Record<string, unknown>,
+        headers: Record<string, string> = {},
+      ) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/claims',
+          headers: { origin: config!.WEB_ORIGIN, ...headers },
+          payload,
+        });
+      const installationId = randomUUID();
+      const start = { action: 'create', installationId };
+      expect(
+        (await post(start, { origin: 'https://invalid.example' })).statusCode,
+      ).toBe(403);
+      const created = await post(start);
+      expect(created.statusCode).toBe(201);
+      const { id, code, proof } = created.json<{
+        id: string;
+        code: string;
+        proof: string;
+      }>();
+      const local = { id, installationId, proof };
+      const request = { action: 'request', code, name: 'Test camera' };
+      expect((await post(request, { cookie: owner.cookie })).statusCode).toBe(
+        403,
+      );
+      const headers = { cookie: owner.cookie, 'x-csrf-token': owner.csrf };
+      const requested = await post(request, headers);
+      expect(requested.json()).toEqual({ id });
+      expect(requested.headers['set-cookie']).toBeUndefined();
+      const status = await post({ ...local, action: 'status' });
+      const account = await post({ action: 'account-status', id }, headers);
+      expect(status.json()).toEqual(account.json());
+      const approve = {
+        ...local,
+        action: 'approve',
+        match: status.json<{ match: string }>().match,
+      };
+      expect(
+        (
+          await post({
+            ...approve,
+            proof: randomBytes(32).toString('base64url'),
+          })
+        ).statusCode,
+      ).toBe(404);
+      const paired = await post(approve);
+      expect(paired.statusCode).toBe(200);
+      expect(Object.keys(paired.json()).sort()).toEqual([
+        'cameraId',
+        'deviceId',
+      ]);
+      expect(
+        paired.cookies.some(
+          (c) =>
+            c.name === 'beacon_browser_camera' &&
+            c.httpOnly &&
+            c.sameSite === 'Strict',
+        ),
+      ).toBe(true);
+      expect((await post(approve)).json()).toEqual(paired.json());
+      const restored = await app!.inject({
+        method: 'POST',
+        url: '/api/browser-devices/restore',
+        headers: {
+          origin: config!.WEB_ORIGIN,
+          cookie: paired.cookies.map((c) => c.name + '=' + c.value).join('; '),
+        },
+        payload: {
+          installationId,
+          name: 'Test camera',
+          sources: [
+            {
+              sourceKey: 'browser:synthetic',
+              name: 'Synthetic',
+              facing: 'external',
+            },
+          ],
+        },
+      });
+      expect(restored.statusCode).toBe(200);
+      expect(restored.json<{ cameras: unknown[] }>().cameras).toMatchObject([
+        {
+          id: paired.json<{ cameraId: string }>().cameraId,
+          sourceKey: 'browser:synthetic',
+        },
+      ]);
+      expect((await post(approve)).json()).toEqual(paired.json());
+    });
+
+    it('rejects a foreign browser ID and allows a fresh registration without transferring ownership', async () => {
+      const owner = await registerAndSignIn(
+        'camera-one@example.com',
+        '10.0.9.1',
+      );
+      const other = await registerAndSignIn(
+        'camera-two@example.com',
+        '10.0.9.2',
+      );
+      const register = (user: typeof owner, installationId: string) =>
+        app!.inject({
+          method: 'POST',
+          headers: { cookie: user.cookie, 'x-csrf-token': user.csrf },
+          payload: {
+            installationId,
+            name: 'Synthetic browser',
+            sources: [
+              { facing: 'external', name: 'Test', sourceKey: 'browser:fake' },
+            ],
+          },
+          url: '/api/browser-devices',
+        });
+      const id = randomUUID();
+      const first = await register(owner, id);
+      expect(first.statusCode).toBe(201);
+      const resume = (user: typeof owner) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/resume',
+          headers: { cookie: user.cookie, 'x-csrf-token': user.csrf },
+          payload: {
+            cameraId: first.json<{ cameras: { id: string }[] }>().cameras[0]!
+              .id,
+          },
+        });
+      expect((await resume(owner)).statusCode).toBe(200);
+      expect((await resume(other)).statusCode).toBe(401);
+      const denied = await register(other, id);
+      expect(denied.statusCode).toBe(409);
+      expect(denied.json()).toEqual({
+        code: 'browser_installation_conflict',
+        error: 'This browser registration cannot be reused.',
+      });
+      const fresh = await register(other, randomUUID());
+      expect(fresh.statusCode).toBe(201);
+      type Registration = { device: { id: string } };
+      expect(fresh.json<Registration>().device.id).not.toBe(
+        first.json<Registration>().device.id,
+      );
+      expect((await register(owner, id)).json<Registration>().device.id).toBe(
+        first.json<Registration>().device.id,
+      );
+    });
+
+    it('lets a viewer cancel only their own unused code', async () => {
+      const owner = await registerAndSignIn(
+        'cancel-owner@example.com',
+        '10.0.1.1',
+      );
+      const viewer = await inviteAndAccept(
+        owner,
+        'viewer',
+        'cancel-viewer@example.com',
+        '10.0.1.2',
+      );
+      const headers = (member: { cookie: string; csrf: string }) => ({
+        cookie: member.cookie,
+        'x-csrf-token': member.csrf,
+      });
+      async function issue(member: typeof viewer | typeof owner) {
+        const response = await app!.inject({
+          headers: headers(member),
+          method: 'POST',
+          url: '/api/pairing-codes',
+        });
+        expect(response.statusCode).toBe(201);
+        return response.json<{ id: string; code: string }>();
+      }
+      const own = await issue(viewer);
+      const foreign = await issue(owner);
+      const cancel = (id: string, member: typeof viewer | typeof owner) =>
+        app!.inject({
+          headers: headers(member),
+          method: 'DELETE',
+          url: '/api/pairing-codes/' + id,
+        });
+      expect((await cancel(foreign.id, viewer)).statusCode).toBe(404);
+      expect((await cancel(own.id, viewer)).statusCode).toBe(204);
+      expect((await cancel(own.id, viewer)).statusCode).toBe(404);
+      expect((await cancel(foreign.id, owner)).statusCode).toBe(204);
+    });
+
     it('lets a viewer pair a camera, see it immediately, and remove only it', async () => {
       const owner = await registerAndSignIn(
         'pair-owner@example.com',
@@ -318,6 +503,24 @@ describe.skipIf(!app || !store)(
       expect(cookie).toContain('HttpOnly');
       expect(cookie).toContain('SameSite=Strict');
       const cookiePair = cookie!.split(';')[0]!;
+      const resume = (id = installationId) =>
+        app!.inject({
+          method: 'POST',
+          url: '/api/browser-devices/restore',
+          headers: { origin: config!.WEB_ORIGIN, cookie: cookiePair },
+          payload: { installationId: id, cameraId: body.cameras[0]!.id },
+        });
+      expect((await resume()).statusCode).toBe(200);
+      expect((await resume(randomUUID())).statusCode).toBe(401);
+      for (const enabled of [true, false]) {
+        // The remote privacy UI only toggles Android devices. Exercise the
+        // stored privacy gate directly on this disposable browser fixture.
+        await store!.pool.query(
+          'UPDATE cameras SET privacy_mode=$1 WHERE public_device_id=$2',
+          [enabled, body.device.id],
+        );
+        expect((await resume()).statusCode).toBe(enabled ? 401 : 200);
+      }
       const restored = await app!.inject({
         method: 'POST',
         url: '/api/browser-devices/restore',
@@ -377,6 +580,7 @@ describe.skipIf(!app || !store)(
         headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
       });
       expect(deleted.statusCode).toBe(204);
+      expect((await resume()).statusCode).toBe(401);
       const revoked = await app!.inject({
         method: 'POST',
         url: '/api/browser-devices/restore',

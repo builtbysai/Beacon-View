@@ -513,12 +513,29 @@ export class PostgresRecordingRepository {
   }
 
   async recoverStale(now: Date): Promise<number> {
+    // UPDATE rechecks eligibility after a concurrent completion or sweep.
+    // The event insert and transition share one statement and one rollback.
     const result = await this.pool.query(
-      `UPDATE recordings SET status='failed', updated_at=$1::timestamptz
-       WHERE deleted_at IS NULL AND (
-         (status IN ('requested', 'recording') AND updated_at < $1::timestamptz - interval '15 minutes')
-         OR (status='uploading' AND updated_at < $1::timestamptz - interval '2 hours')
-       )`,
+      `WITH failed AS (
+         UPDATE recordings SET status='failed', updated_at=$1::timestamptz
+         WHERE deleted_at IS NULL AND (
+           (status IN ('requested', 'recording') AND updated_at < $1::timestamptz - interval '15 minutes')
+           OR (status='uploading' AND updated_at < $1::timestamptz - interval '2 hours')
+         )
+         RETURNING id, household_id, camera_source_id
+       )
+       INSERT INTO audit_events (household_id, camera_id, event_type, success, metadata)
+       SELECT f.household_id, d.id, 'recording_failed', true,
+              jsonb_build_object(
+                'reason', 'timeout',
+                'recordingId', f.id::text,
+                'cameraId', cs.public_camera_id::text,
+                'cameraName', cs.display_name,
+                'deviceId', d.public_device_id::text,
+                'deviceName', d.name)
+       FROM failed f
+       JOIN camera_sources cs ON cs.id = f.camera_source_id
+       JOIN cameras d ON d.id = cs.device_id`,
       [now],
     );
     return result.rowCount ?? 0;

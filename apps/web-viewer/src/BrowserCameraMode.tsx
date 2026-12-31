@@ -1,4 +1,12 @@
+import { CameraClaim, savedBrowserClaim } from './ReversePairing';
 import { useEffect, useRef, useState } from 'react';
+import {
+  prepareCameraHandoff,
+  cameraReload,
+  leaveCamera,
+  hasCaptureConsent,
+  type CameraIntent,
+} from './camera-reload';
 import { markBusy } from './busy';
 
 import { ApiError, request } from './api';
@@ -38,6 +46,11 @@ interface RegisteredSource {
   id: string;
   name: string;
   sourceKey: string;
+}
+
+interface BrowserRegistration {
+  cameras: RegisteredSource[];
+  device?: { id: string; name: string };
 }
 
 interface VideoInput {
@@ -156,6 +169,7 @@ export function BrowserCameraMode({
   const streamRef = useRef<MediaStream | null>(null);
   const activeSourceKey = useRef<string | null>(null);
   const startGeneration = useRef(0);
+  const pendingSource = useRef<string | null>(null);
   const wakeLockRef = useRef<{ release(): Promise<void> } | null>(null);
   const [inputs, setInputs] = useState<VideoInput[]>([]);
   const [sourceNames, setSourceNames] = useState<Record<string, string>>({});
@@ -164,6 +178,7 @@ export function BrowserCameraMode({
   const [state, setState] = useState('offline');
   const [viewerCount, setViewerCount] = useState(0);
   const [retryCount, setRetryCount] = useState(0);
+  const [registrationConflict, setRegistrationConflict] = useState(false);
   const [error, setError] = useState('');
   const [backgrounded, setBackgrounded] = useState(document.hidden);
   const [wakeLockEnabled, setWakeLockEnabled] = useState(
@@ -173,7 +188,14 @@ export function BrowserCameraMode({
   wakeLockEnabledRef.current = wakeLockEnabled;
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Read once: the URL is cleaned up after the first render.
+  const [pairingPending, setPairingPending] = useState(
+    () =>
+      standalone &&
+      !new URLSearchParams(window.location.search).get('code') &&
+      !!savedBrowserClaim(),
+  );
   const [autoStart] = useState(() => {
+    if (pairingPending) return null;
     const request = readAutoStartRequest(window.location.search);
     // A link carrying a pairing code would join someone else's household with
     // no one agreeing (V19). The desktop app asks first, before it opens this
@@ -181,25 +203,40 @@ export function BrowserCameraMode({
     const carriesCode = new URLSearchParams(window.location.search).has('code');
     return request && carriesCode && !desktopBridge() ? null : request;
   });
+  const [reload] = useState(() =>
+    pairingPending ||
+    autoStart ||
+    new URLSearchParams(window.location.search).has('code') ||
+    desktopBridge()
+      ? null
+      : cameraReload(standalone),
+  );
+  const [resumeNeeded, setResumeNeeded] = useState(false);
+  const intent = useRef<CameraIntent | null>(null);
+  const reloadPending = useRef(false);
+  const unattended = useRef(false);
   const autoStartPending = useRef(autoStart !== null);
   const [power, setPower] = useState<CameraPower>(
-    () => autoStart?.power ?? loadCameraPower(),
+    () => autoStart?.power ?? reload?.power ?? loadCameraPower(),
   );
   const powerRef = useRef(power);
   powerRef.current = power;
   const [microphone, setMicrophone] = useState(
-    () => autoStart?.microphone ?? loadMicrophoneEnabled(),
+    () => autoStart?.microphone ?? reload?.mic ?? loadMicrophoneEnabled(),
   );
   const microphoneRef = useRef(microphone);
   microphoneRef.current = microphone;
   const [streamOpen, setStreamOpen] = useState(false);
   const [talking, setTalking] = useState(false);
   const [microphones, setMicrophones] = useState<VideoInput[]>([]);
-  const [microphoneId, setMicrophoneId] = useState(loadMicrophoneDevice);
+  const [microphoneId, setMicrophoneId] = useState(
+    () => reload?.micId ?? loadMicrophoneDevice(),
+  );
   const microphoneIdRef = useRef(microphoneId);
   microphoneIdRef.current = microphoneId;
   const pendingStream = useRef<Promise<MediaStream> | null>(null);
   const releaseTimer = useRef<number | null>(null);
+  const [pairedHere, setPairedHere] = useState(false);
   const [pairingCode, setPairingCode] = useState(
     () =>
       new URLSearchParams(window.location.search).get('code')?.toUpperCase() ??
@@ -276,6 +313,128 @@ export function BrowserCameraMode({
     );
   }, [registered, standalone, power, microphone]);
 
+  useEffect(() => {
+    // The desktop shell owns its existing persisted resume path.
+    if (desktopBridge()) return;
+    function hide() {
+      const active = intent.current;
+      try {
+        stop();
+      } finally {
+        leaveCamera(active ?? undefined);
+      }
+    }
+    window.addEventListener('pagehide', hide);
+    return () => {
+      window.removeEventListener('pagehide', hide);
+      intent.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    // Defer consumption until after the strict-mode effect rehearsal.
+    const generation = startGeneration.current;
+    void Promise.resolve().then(async () => {
+      if (generation !== startGeneration.current) return;
+      leaveCamera();
+      if (!reload) return;
+      if (document.hidden) {
+        setResumeNeeded(true);
+        return;
+      }
+      await resumeTab(reload, false);
+    });
+  }, []);
+
+  async function resumeTab(saved: CameraIntent, explicit: boolean) {
+    const generation = ++startGeneration.current;
+    const current = () => generation === startGeneration.current;
+    setError('');
+    setResumeNeeded(false);
+    try {
+      if (!explicit && !(await hasCaptureConsent(saved.mic))) throw new Error();
+      if (!current()) return;
+      const result = await request<BrowserRegistration>(
+        standalone
+          ? '/api/browser-devices/restore'
+          : '/api/browser-devices/resume',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            cameraId: saved.cameraId,
+            ...(standalone ? { installationId: installationId() } : {}),
+          }),
+        },
+      );
+      if (!current()) return;
+      if (
+        result.device?.id !== saved.deviceId ||
+        !result.cameras.some(
+          (camera) =>
+            camera.id === saved.cameraId &&
+            camera.sourceKey === 'browser:' + saved.source,
+        )
+      )
+        throw new Error();
+      if (explicit && !(await hasCaptureConsent(saved.mic))) {
+        if (saved.power === 'standby') throw new Error();
+        if (!current()) return;
+        // Only this user gesture may request a fresh permission.
+        const probe = await navigator.mediaDevices.getUserMedia({
+          video: { deviceId: { exact: saved.source } },
+          audio: saved.mic ? microphoneConstraints(saved.micId) : false,
+        });
+        probe.getTracks().forEach((track) => track.stop());
+      }
+      if (!current()) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (!current()) return;
+      const available = devices.filter(
+        (device) =>
+          device.kind === 'videoinput' &&
+          result.cameras.some(
+            (camera) => camera.sourceKey === 'browser:' + device.deviceId,
+          ),
+      );
+      if (
+        !available.some((device) => device.deviceId === saved.source) ||
+        (saved.mic &&
+          saved.micId &&
+          !devices.some(
+            (device) =>
+              device.kind === 'audioinput' && device.deviceId === saved.micId,
+          ))
+      )
+        throw new Error();
+      if (!explicit && !(await hasCaptureConsent(saved.mic))) throw new Error();
+      if (!current()) return;
+      if (document.hidden) throw new Error();
+      setInputs(
+        available.map((device) => ({
+          deviceId: device.deviceId,
+          label: friendlyDeviceLabel(device.label) || 'Camera',
+        })),
+      );
+      setSelectedKey(saved.source);
+      unattended.current = !explicit || saved.power === 'standby';
+      reloadPending.current = true;
+      restored.current = result;
+    } catch {
+      if (current()) {
+        setResumeNeeded(true);
+        setError(
+          'Camera Mode paused. Check this camera’s registration, source and site permissions before resuming.',
+        );
+      }
+    }
+  }
+  const restored = useRef<BrowserRegistration | null>(null);
+  useEffect(() => {
+    if (!reloadPending.current || !reload || !restored.current) return;
+    reloadPending.current = false;
+    void registerAndStart(reload.source, restored.current);
+  }, [inputs]);
+
   // Auto-start: run both setup steps without clicks once cameras are found.
   useEffect(() => {
     if (!autoStartPending.current) return;
@@ -306,6 +465,7 @@ export function BrowserCameraMode({
 
   /** A camera another app is just letting go of reports "busy" for a moment; one short retry covers it. */
   async function openCameraWithRetry(deviceId: string): Promise<MediaStream> {
+    const generation = startGeneration.current;
     try {
       return await openCamera(deviceId);
     } catch (error) {
@@ -314,6 +474,7 @@ export function BrowserCameraMode({
         (error.name === 'NotReadableError' || error.name === 'AbortError');
       if (!transient) throw error;
       await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+      if (generation !== startGeneration.current) throw error;
       return openCamera(deviceId);
     }
   }
@@ -326,6 +487,14 @@ export function BrowserCameraMode({
       width: { ideal: 1280, max: 1920 },
     };
     const chosenMicrophone = microphoneIdRef.current;
+    const generation = startGeneration.current;
+    if (
+      unattended.current &&
+      (!(await hasCaptureConsent(microphoneRef.current)) ||
+        generation !== startGeneration.current ||
+        (document.hidden && !activeSourceKey.current))
+    )
+      throw new Error('Resume Camera Mode to allow access.');
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: microphoneRef.current
@@ -338,6 +507,7 @@ export function BrowserCameraMode({
       // rather than failing the whole camera.
       if (
         microphoneRef.current &&
+        !unattended.current &&
         chosenMicrophone &&
         error instanceof DOMException &&
         (error.name === 'OverconstrainedError' ||
@@ -477,6 +647,9 @@ export function BrowserCameraMode({
   }
 
   async function discover() {
+    startGeneration.current += 1;
+    reloadPending.current = false;
+    setResumeNeeded(false);
     setError('');
     if (!window.isSecureContext || !navigator.mediaDevices) {
       setError(
@@ -511,11 +684,14 @@ export function BrowserCameraMode({
     }
   }
 
-  const registerAndStartRef = useRef<(key?: string) => Promise<void>>(() =>
-    Promise.resolve(),
-  );
+  const registerAndStartRef = useRef<
+    (key?: string, registered?: BrowserRegistration) => Promise<void>
+  >(() => Promise.resolve());
 
-  async function registerAndStart(requestedKey = selectedKey) {
+  async function registerAndStart(
+    requestedKey = selectedKey,
+    registered?: BrowserRegistration,
+  ) {
     setScannerOpen(false);
     if (streamRef.current && clipBusyRef.current) {
       setError('Finish the current recording before switching cameras.');
@@ -529,6 +705,8 @@ export function BrowserCameraMode({
       return;
     }
     const generation = ++startGeneration.current;
+    pendingSource.current = selected.deviceId;
+    setRegistrationConflict(false);
     setError('');
     try {
       const path = standalone
@@ -536,24 +714,28 @@ export function BrowserCameraMode({
           ? '/api/browser-devices/pair'
           : '/api/browser-devices/restore'
         : '/api/browser-devices';
-      const result = await request<{
-        cameras: RegisteredSource[];
-        device?: { id: string; name: string };
-      }>(path, {
-        body: JSON.stringify({
-          installationId: installationId(),
-          name: normalizedDeviceName,
-          ...(standalone && pairingCode.trim()
-            ? { pairingCode: pairingCode.trim() }
-            : {}),
-          sources: inputs.map((input) => ({
-            facing: 'external',
-            name: sourceNames[input.deviceId] || input.label,
-            sourceKey: `browser:${input.deviceId}`,
-          })),
-        }),
-        method: 'POST',
-      });
+      // An authorized switch already identifies a registered sibling.
+      // Reuse this producer's mapping rather than re-registering every device.
+      const result =
+        registered ??
+        (await request<BrowserRegistration>(path, {
+          body: JSON.stringify({
+            installationId: installationId(),
+            name: normalizedDeviceName,
+            ...(standalone && pairingCode.trim()
+              ? { pairingCode: pairingCode.trim() }
+              : {}),
+            sources: [
+              selected,
+              ...inputs.filter((input) => input.deviceId !== selected.deviceId),
+            ].map((input) => ({
+              facing: 'external',
+              name: sourceNames[input.deviceId] || input.label,
+              sourceKey: `browser:${input.deviceId}`,
+            })),
+          }),
+          method: 'POST',
+        }));
       if (generation !== startGeneration.current) return;
       const registeredName = result.device?.name ?? normalizedDeviceName;
       if (result.device?.id) rememberLocalBrowserDevice(result.device.id);
@@ -581,7 +763,10 @@ export function BrowserCameraMode({
       // a failed switch leaves the working camera running. Standby opens
       // nothing until a viewer arrives.
       const fresh = power === 'always' ? await openCamera(deviceId) : null;
-      if (generation !== startGeneration.current) {
+      if (
+        generation !== startGeneration.current ||
+        (unattended.current && document.hidden && !activeSourceKey.current)
+      ) {
         fresh?.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -597,6 +782,7 @@ export function BrowserCameraMode({
         camera.id,
         fresh ?? (() => acquireStream(deviceId)),
         (next, viewers, retries) => {
+          if (activeSourceKey.current !== deviceId) return;
           if (next === 'error') {
             stop();
             setError(
@@ -612,9 +798,19 @@ export function BrowserCameraMode({
         (cameraId) => {
           const source = result.cameras.find((item) => item.id === cameraId);
           const nextKey = source?.sourceKey.replace(/^browser:/, '');
-          if (!nextKey || nextKey === selected.deviceId) return;
+          if (!nextKey || nextKey === pendingSource.current) return;
+          // A return to the still-active camera cancels an in-flight switch.
+          // Keep its producer and stop the late stream when it resolves.
+          if (nextKey === activeSourceKey.current) {
+            if (pendingSource.current) {
+              startGeneration.current += 1;
+              pendingSource.current = null;
+              setSelectedKey(nextKey);
+            }
+            return;
+          }
           setSelectedKey(nextKey);
-          void registerAndStart(nextKey);
+          void registerAndStartRef.current(nextKey, result);
         },
         (wakeError) =>
           setError(
@@ -626,11 +822,37 @@ export function BrowserCameraMode({
         setTalking,
       );
       producerRef.current.start();
+      if (!desktopBridge() && result.device?.id && prepareCameraHandoff()) {
+        intent.current = {
+          deviceId: result.device.id,
+          cameraId: camera.id,
+          source: deviceId,
+          mic: microphone,
+          micId: microphoneId,
+          power,
+          standalone,
+        };
+      }
       if (wakeLockEnabled) await acquireWakeLock();
     } catch (caught) {
       if (generation !== startGeneration.current) return;
+      if (reload && unattended.current && !activeSourceKey.current)
+        setResumeNeeded(true);
       if (!streamRef.current) setState('offline');
       else if (activeSourceKey.current) setSelectedKey(activeSourceKey.current);
+      if (
+        !standalone &&
+        !streamRef.current &&
+        caught instanceof ApiError &&
+        caught.status === 409 &&
+        caught.code === 'browser_installation_conflict'
+      ) {
+        setRegistrationConflict(true);
+        setError(
+          'This browser registration belongs to another setup. Check your account before registering a new camera.',
+        );
+        return;
+      }
       setError(
         standalone && caught instanceof ApiError && caught.status === 401
           ? 'Enter a fresh pairing code from a signed-in Beacon account.'
@@ -641,13 +863,22 @@ export function BrowserCameraMode({
               )
             : friendlyError(caught, 'The camera couldn’t start. Try again.'),
       );
+    } finally {
+      if (generation === startGeneration.current) pendingSource.current = null;
     }
   }
 
   registerAndStartRef.current = registerAndStart;
 
   function stop() {
+    if (clip.state.status === 'starting' || clip.state.status === 'recording')
+      clip.abort('Camera Mode stopped.');
+    intent.current = null;
+    restored.current = null;
+    reloadPending.current = false;
+    leaveCamera();
     startGeneration.current += 1;
+    pendingSource.current = null;
     producerRef.current?.stop();
     producerRef.current = null;
     releaseStream();
@@ -670,8 +901,16 @@ export function BrowserCameraMode({
     // once it ends and nobody is watching.
     const deviceId = activeSourceKey.current;
     if (!deviceId) return;
+    const generation = startGeneration.current;
     void acquireStream(deviceId).then(
-      (stream) => clip.start(stream),
+      (stream) => {
+        if (
+          generation === startGeneration.current &&
+          streamRef.current === stream &&
+          activeSourceKey.current === deviceId
+        )
+          clip.start(stream);
+      },
       (error: unknown) =>
         setError(
           `The camera couldn’t turn on to record. ${mediaErrorMessage(error, 'camera')}`,
@@ -1004,7 +1243,40 @@ export function BrowserCameraMode({
         </p>
       )}
 
-      {inputs.length === 0 ? (
+      {registrationConflict && error && (
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => {
+            try {
+              localStorage.setItem(INSTALLATION_KEY, randomUuid());
+            } catch {
+              setError('Enable browser storage to register a new camera.');
+              return;
+            }
+            void registerAndStart();
+          }}
+        >
+          Register as a new camera
+        </button>
+      )}
+      {standalone && !pairingCode && !pairedHere && (
+        <CameraClaim
+          installationId={installationId}
+          onPending={setPairingPending}
+          onPaired={(name) => {
+            setPairedHere(true);
+            setPower('standby');
+            setMicrophone(false);
+            setDeviceName(name);
+            setError('');
+          }}
+        />
+      )}
+      {pairedHere && (
+        <p role="status">Paired. Choose a camera and start when ready.</p>
+      )}
+      {pairingPending ? null : inputs.length === 0 ? (
         <div id="permission">
           <div className="local-permission">
             <div className="local-permission-icon">
@@ -1023,7 +1295,22 @@ export function BrowserCameraMode({
             <button className="btn secondary" onClick={onBack}>
               Cancel
             </button>
-            <button className="btn primary" onClick={() => void discover()}>
+            {resumeNeeded && reload && (
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => void resumeTab(reload, true)}
+              >
+                Resume camera
+              </button>
+            )}
+            <button
+              className="btn primary"
+              onClick={() => {
+                unattended.current = false;
+                void discover();
+              }}
+            >
               Allow camera access
             </button>
           </div>

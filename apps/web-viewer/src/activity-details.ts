@@ -6,6 +6,7 @@ interface ActivityDetails {
 }
 
 const recordingFailures = new Map([
+  ['timeout', 'The recording did not finish within the time limit.'],
   ['capture_failed', 'The camera could not capture the clip.'],
   ['encryption_failed', 'The clip could not be encrypted.'],
   ['upload_failed', 'The clip could not be uploaded.'],

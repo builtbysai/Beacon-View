@@ -59,7 +59,13 @@ class FakePeer {
       kind: typeof trackOrKind === 'string' ? trackOrKind : trackOrKind.kind,
     });
   }
-  addIceCandidate() {
+  received: RTCIceCandidateInit[] = [];
+  addIceCandidate(candidate: RTCIceCandidateInit) {
+    if (!this.remoteDescription)
+      return Promise.reject(
+        new DOMException('Remote description missing', 'InvalidStateError'),
+      );
+    this.received.push(candidate);
     return Promise.resolve();
   }
   close() {
@@ -81,7 +87,9 @@ class FakePeer {
   setLocalDescription() {
     return Promise.resolve();
   }
-  setRemoteDescription() {
+  remoteDescription: RTCSessionDescriptionInit | null = null;
+  setRemoteDescription(answer: RTCSessionDescriptionInit) {
+    this.remoteDescription = answer;
     return Promise.resolve();
   }
 }
@@ -99,6 +107,48 @@ afterEach(() => {
 });
 
 describe('BrowserProducer', () => {
+  it('retains viewer ICE until the answer is installed without retiring the camera socket', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const producer = new BrowserProducer('camera', stream, vi.fn());
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    const connectionId = '00000000-0000-4000-8000-000000000011';
+    socket.emit({
+      connectionId,
+      iceServers: [],
+      iceTransportPolicy: 'all',
+      type: 'viewer-ready',
+    });
+    await vi.waitFor(() =>
+      expect(socket.sent).toContainEqual(
+        expect.objectContaining({ type: 'offer' }),
+      ),
+    );
+    const peer = FakePeer.instances[0]!;
+    const candidate = {
+      candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ relay',
+      sdpMid: '0',
+    };
+    socket.emit({ connectionId, type: 'ice', candidate });
+    await Promise.resolve();
+    await Promise.resolve();
+    socket.emit({ connectionId, type: 'answer', sdp: 'synthetic-answer' });
+    await vi.waitFor(() => expect(peer.received).toEqual([candidate]));
+    expect(peer.closed).toBe(false);
+    socket.emit({ connectionId, iceServers: [], type: 'ice-restart' });
+    await vi.waitFor(() => expect(peer.offerOptions).toHaveLength(2));
+    const restarted = { ...candidate, sdpMid: '1' };
+    socket.emit({ connectionId, type: 'ice', candidate: restarted });
+    expect(peer.received).toEqual([candidate]);
+    socket.emit({ connectionId, type: 'answer', sdp: 'next-answer' });
+    await vi.waitFor(() =>
+      expect(peer.received).toEqual([candidate, restarted]),
+    );
+    producer.stop();
+  });
+
   it('keeps independent peers for simultaneous viewers', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeer);

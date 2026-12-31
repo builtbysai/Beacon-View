@@ -67,12 +67,44 @@ afterEach(() => {
   cleanup();
   CameraSocket.instances = [];
   localStorage.clear();
+  sessionStorage.clear();
+  Reflect.deleteProperty(navigator, 'permissions');
   Reflect.deleteProperty(navigator, 'wakeLock');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe('BrowserCameraMode', () => {
+  it('offers browser pairing before permission without requesting media', () => {
+    const getUserMedia = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    try {
+      window.history.replaceState(null, '', '/camera-mode/setup');
+      render(<BrowserCameraMode standalone onBack={() => undefined} />);
+      expect(
+        screen.getByRole('button', { name: 'Show pairing code' }),
+      ).toBeVisible();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise(() => {})),
+      );
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Show pairing code' }),
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Allow camera access' }),
+      ).toBeNull();
+      expect(getUserMedia).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(navigator, 'mediaDevices', original);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
   it('pairs a signed-out browser with a one-time code and then restores it without a code', async () => {
     Object.defineProperty(window, 'isSecureContext', {
       configurable: true,
@@ -143,6 +175,229 @@ describe('BrowserCameraMode', () => {
     expect(fetch.mock.calls[1]![0]).toBe('/api/browser-devices/restore');
     window.history.replaceState(null, '', '/');
   });
+  it.each([
+    ['paired', true, 'granted', 'reload', 'always', true],
+    ['manual permission', true, 'prompt', 'reload', 'always', false],
+    ['late restore', true, 'granted', 'reload', 'always', false],
+    ['source changed', true, 'granted', 'reload', 'always', true],
+    ['signed-in', false, 'granted', 'reload', 'always', true],
+    ['standby', true, 'granted', 'reload', 'standby', true],
+    ['fresh tab', true, 'granted', 'navigate', 'always', false],
+    ['permission prompt', true, 'prompt', 'reload', 'always', false],
+    ['permission denied', true, 'denied', 'reload', 'always', false],
+    ['stop', true, 'granted', 'reload', 'always', false],
+    ['revoked', true, 'granted', 'reload', 'always', false],
+    ['storage blocked', true, 'granted', 'reload', 'always', false],
+    ['back', true, 'granted', 'reload', 'always', false],
+    ['missing source', true, 'granted', 'reload', 'always', false],
+    ['duplicate', true, 'granted', 'reload', 'always', false],
+    ['no permission API', true, 'granted', 'reload', 'always', false],
+    ['expired', true, 'granted', 'reload', 'always', false],
+    ['changed registration', true, 'granted', 'reload', 'always', false],
+    ['audio denied', true, 'granted', 'reload', 'always', false],
+  ] as const)(
+    'respects camera reload intent: %s',
+    async (scenario, standalone, state, navigation, power, resumes) => {
+      Object.defineProperty(window, 'isSecureContext', {
+        configurable: true,
+        value: true,
+      });
+      const stream = {
+        getTracks: () => [{ stop: vi.fn() }],
+        getVideoTracks: () => [{ id: 'track', contentHint: '' }],
+      } as unknown as MediaStream;
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: {
+          enumerateDevices: vi
+            .fn()
+            .mockResolvedValue([
+              { deviceId: 'built-in', kind: 'videoinput', label: 'Webcam' },
+            ]),
+          getUserMedia: vi.fn().mockResolvedValue(stream),
+        },
+      });
+      const fetch = vi.fn().mockResolvedValue({
+        json: () =>
+          Promise.resolve({
+            device: { id: 'local-device', name: 'Webcam host' },
+            cameras: [
+              {
+                id: 'camera-one',
+                name: 'Webcam',
+                sourceKey: 'browser:built-in',
+              },
+            ],
+          }),
+        ok: true,
+        status: 201,
+      });
+      vi.stubGlobal('fetch', fetch);
+      vi.stubGlobal('WebSocket', CameraSocket);
+      window.history.replaceState(
+        null,
+        '',
+        '/camera-mode/setup?code=ABCDEFGH23',
+      );
+      sessionStorage.clear();
+      if (!standalone) window.history.replaceState(null, '', '/camera-mode');
+      localStorage.setItem('beacon_browser_camera_power', power);
+      if (scenario === 'audio denied')
+        localStorage.setItem('beacon_browser_camera_microphone', 'true');
+      const mode = () => (
+        <BrowserCameraMode standalone={standalone} onBack={() => undefined} />
+      );
+      const view = render(mode());
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Allow camera access' }),
+      );
+      await screen.findByText('Webcam');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: standalone ? 'Pair and start camera' : 'Start camera',
+        }),
+      );
+      await screen.findByRole('button', { name: 'Stop Camera Mode' });
+      if (scenario === 'stop')
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Stop Camera Mode' }),
+        );
+      if (scenario === 'storage blocked')
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new Error('blocked');
+        });
+      if (scenario !== 'back')
+        act(() => {
+          window.dispatchEvent(new Event('pagehide'));
+        });
+      view.unmount();
+      vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+        { type: navigation } as PerformanceNavigationTiming,
+      ]);
+      Object.defineProperty(navigator, 'permissions', {
+        configurable: true,
+        value: { query: vi.fn().mockResolvedValue({ state }) },
+      });
+      if (scenario === 'duplicate')
+        window.history.replaceState(null, '', '/camera-mode/setup');
+      if (scenario === 'expired')
+        vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
+      if (scenario === 'no permission API')
+        Reflect.deleteProperty(navigator, 'permissions');
+      if (scenario === 'audio denied')
+        Object.defineProperty(navigator, 'permissions', {
+          configurable: true,
+          value: {
+            query: ({ name }: { name: string }) =>
+              Promise.resolve({
+                state: name === 'microphone' ? 'denied' : 'granted',
+              }),
+          },
+        });
+      if (scenario === 'source changed') {
+        vi.spyOn(navigator.mediaDevices, 'enumerateDevices').mockResolvedValue([
+          { kind: 'videoinput', label: 'Other', deviceId: 'other' },
+          { kind: 'videoinput', label: 'Webcam', deviceId: 'built-in' },
+        ] as MediaDeviceInfo[]);
+      }
+      if (scenario === 'missing source')
+        vi.spyOn(
+          navigator.mediaDevices,
+          'enumerateDevices',
+        ).mockResolvedValueOnce([]);
+      if (scenario === 'changed registration')
+        fetch.mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({ device: { id: 'different' }, cameras: [] }),
+        });
+      const media = vi.spyOn(navigator.mediaDevices, 'getUserMedia');
+      media.mockClear();
+      if (scenario === 'revoked')
+        fetch.mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({}),
+        });
+      let resolveRestore!: (response: Response) => void;
+      if (scenario === 'late restore')
+        fetch.mockReturnValueOnce(
+          new Promise<Response>((resolve) => {
+            resolveRestore = resolve;
+          }),
+        );
+      const newView = render(mode());
+      if (scenario === 'late restore') {
+        await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+        newView.unmount();
+        await act(async () => {
+          resolveRestore(
+            new Response(
+              JSON.stringify({
+                device: { id: 'local-device' },
+                cameras: [
+                  {
+                    id: 'camera-one',
+                    name: 'Webcam',
+                    sourceKey: 'browser:built-in',
+                  },
+                ],
+              }),
+            ),
+          );
+          await Promise.resolve();
+        });
+        expect(media).not.toHaveBeenCalled();
+        return;
+      }
+      const refused = [
+        'revoked',
+        'missing source',
+        'changed registration',
+      ].includes(scenario);
+      if (resumes) {
+        await screen.findByRole('button', { name: 'Stop Camera Mode' });
+        expect(fetch.mock.calls[1]![0]).toBe(
+          standalone
+            ? '/api/browser-devices/restore'
+            : '/api/browser-devices/resume',
+        );
+        expect(
+          JSON.parse((fetch.mock.calls[1]![1] as RequestInit).body as string),
+        ).not.toHaveProperty('pairingCode');
+        if (power === 'standby') expect(media).not.toHaveBeenCalled();
+        else {
+          expect(media).toHaveBeenCalledTimes(1);
+          expect(media.mock.calls[0]![0]).toMatchObject({
+            audio: false,
+            video: { deviceId: { exact: 'built-in' } },
+          });
+        }
+      } else {
+        if (
+          state !== 'granted' ||
+          refused ||
+          scenario === 'no permission API' ||
+          scenario === 'audio denied'
+        )
+          await screen.findByRole('button', { name: 'Resume camera' });
+        await act(() => Promise.resolve());
+        expect(media).not.toHaveBeenCalled();
+        expect(fetch).toHaveBeenCalledTimes(refused ? 2 : 1);
+        if (scenario === 'manual permission') {
+          fireEvent.click(
+            screen.getByRole('button', { name: 'Resume camera' }),
+          );
+          await screen.findByRole('button', { name: 'Stop Camera Mode' });
+          expect(media).toHaveBeenCalled();
+        }
+      }
+      sessionStorage.clear();
+      window.history.replaceState(null, '', '/');
+    },
+  );
+
   it('stops a camera stream that resolves after the page closes', async () => {
     Object.defineProperty(window, 'isSecureContext', {
       configurable: true,
@@ -207,6 +462,101 @@ describe('BrowserCameraMode', () => {
       await capture;
     });
     expect(stopLateTrack).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a pending virtual camera when the viewer returns to the active C920', async () => {
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: true,
+    });
+    const stopCurrentTrack = vi.fn();
+    const permissionStream = {
+      getTracks: () => [{ stop: vi.fn() }],
+    } as unknown as MediaStream;
+    const currentStream = {
+      getTracks: () => [{ stop: stopCurrentTrack }],
+      getVideoTracks: () => [{ id: 'track', contentHint: '' }],
+    } as unknown as MediaStream;
+    let finishVirtual!: (value: MediaStream) => void;
+    const virtual = new Promise<MediaStream>((resolve) => {
+      finishVirtual = resolve;
+    });
+    const getUserMedia = vi
+      .fn()
+      .mockResolvedValueOnce(permissionStream)
+      .mockResolvedValueOnce(currentStream)
+      .mockReturnValueOnce(virtual);
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices: vi.fn().mockResolvedValue([
+          { deviceId: 'built-in', kind: 'videoinput', label: 'C920' },
+          { deviceId: 'usb', kind: 'videoinput', label: 'Pixel virtual' },
+        ]),
+        getUserMedia,
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        json: () =>
+          Promise.resolve({
+            cameras: [
+              {
+                id: 'camera-one',
+                name: 'C920',
+                sourceKey: 'browser:built-in',
+              },
+              {
+                id: 'camera-two',
+                name: 'Pixel virtual',
+                sourceKey: 'browser:usb',
+              },
+            ],
+          }),
+        ok: true,
+        status: 201,
+      }),
+    );
+    vi.stubGlobal('WebSocket', CameraSocket);
+
+    render(<BrowserCameraMode onBack={() => undefined} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Allow camera access' }),
+    );
+    await screen.findByText('Pixel virtual');
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    await screen.findByText('Camera Mode ready');
+    const socket = CameraSocket.instances.at(-1)!;
+    const choose = (cameraId: string) =>
+      socket.onmessage?.(
+        new MessageEvent('message', {
+          data: JSON.stringify({ type: 'switch-source', cameraId }),
+        }),
+      );
+    act(() => {
+      choose('camera-two');
+    });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(3));
+    act(() => {
+      choose('camera-one');
+    });
+    const stopVirtual = vi.fn();
+    await act(async () => {
+      finishVirtual({
+        getTracks: () => [{ stop: stopVirtual }],
+        getVideoTracks: () => [{ id: 'virtual' }],
+      } as unknown as MediaStream);
+      await Promise.resolve();
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stopVirtual).toHaveBeenCalled();
+    expect(stopCurrentTrack).not.toHaveBeenCalled();
+    expect(CameraSocket.instances.at(-1)).toBe(socket);
+    fireEvent.click(screen.getByRole('button', { name: 'Camera settings' }));
+    expect(screen.getByRole('combobox', { name: 'Camera' })).toHaveValue(
+      'built-in',
+    );
   });
 
   it('keeps the current camera active when a source switch cannot capture', async () => {
@@ -281,6 +631,85 @@ describe('BrowserCameraMode', () => {
     expect(screen.getByRole('combobox', { name: 'Camera' })).toHaveValue(
       'built-in',
     );
+  });
+
+  it('requires explicit fresh registration after an ownership conflict', async () => {
+    Object.defineProperty(window, 'isSecureContext', {
+      configurable: true,
+      value: true,
+    });
+    const permissionStream = {
+      getTracks: () => [{ stop: vi.fn() }],
+    } as unknown as MediaStream;
+    const captureStream = {
+      getTracks: () => [{ stop: vi.fn() }],
+      getVideoTracks: () => [{ id: 'track', contentHint: '' }],
+    } as unknown as MediaStream;
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        enumerateDevices: vi
+          .fn()
+          .mockResolvedValue([
+            { deviceId: 'built-in', kind: 'videoinput', label: 'Webcam' },
+          ]),
+        getUserMedia: vi
+          .fn()
+          .mockResolvedValueOnce(permissionStream)
+          .mockResolvedValue(captureStream),
+      },
+    });
+    const fetchMock = vi.fn<
+      (input: string | URL, init?: RequestInit) => Promise<Response>
+    >(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            cameras: [
+              {
+                id: 'camera-one',
+                name: 'Webcam',
+                sourceKey: 'browser:built-in',
+              },
+            ],
+            device: { id: 'device-one', name: 'Living room' },
+          }),
+          { status: 201 },
+        ),
+      ),
+    );
+    localStorage.setItem('beacon_browser_device_id', 'old-id');
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: 'browser_installation_conflict',
+          error: 'Registration conflict',
+        }),
+        { status: 409 },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('WebSocket', CameraSocket);
+
+    render(<BrowserCameraMode onBack={() => undefined} />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Allow camera access' }),
+    );
+    await screen.findByText('Webcam');
+    fireEvent.click(screen.getByRole('button', { name: 'Start camera' }));
+    const retry = await screen.findByRole('button', {
+      name: 'Register as a new camera',
+    });
+    expect(localStorage.getItem('beacon_browser_device_id')).toBe('old-id');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    await screen.findByText('Camera Mode ready');
+    const id = localStorage.getItem('beacon_browser_device_id');
+    expect(id).not.toBe('old-id');
+    const body = fetchMock.mock.calls[1]![1]?.body;
+    if (typeof body !== 'string')
+      throw new Error('Expected a JSON registration');
+    expect(JSON.parse(body)).toMatchObject({ installationId: id });
   });
 
   it('renames the device and camera from the active settings panel, and Escape closes it', async () => {
@@ -1074,6 +1503,12 @@ describe('BrowserCameraMode standby (wake on view)', () => {
         expect(setCameraActivity).toHaveBeenLastCalledWith('standby');
       });
       expect(screen.getByText(/Runs in the background/)).toBeVisible();
+      // Desktop persists its own resume path across page unload. Only an
+      // explicit stop (below) should clear that persisted intent.
+      await act(() => window.dispatchEvent(new Event('pagehide')));
+      expect(setCameraResume).toHaveBeenLastCalledWith(
+        '/camera-mode?autostart=1&mic=1&power=standby',
+      );
 
       fireEvent.click(screen.getByRole('button', { name: 'Stop Camera Mode' }));
       await waitFor(() =>
