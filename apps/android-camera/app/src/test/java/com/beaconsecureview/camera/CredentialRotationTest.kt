@@ -146,4 +146,60 @@ class CredentialRotationTest {
         assertEquals("old", journal.current)
         assertEquals("candidate", journal.candidate)
     }
+
+    @Test fun `pending ambiguity blocks retirement even across repeated current rejection`() {
+        var now = 0L
+        val gate = CredentialRecoveryGate(RejectedCredentialTracker(clock = { now }))
+        repeat(6) {
+            assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Deferred))
+            now += 30_000
+        }
+        assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+        now += 30_000
+        assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+        now += 30_000
+        assertEquals(RecoveryDecision.Retire, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+    }
+
+    @Test fun `successful current authentication resets retirement even if pending remains`() {
+        var now = 0L
+        val gate = CredentialRecoveryGate(RejectedCredentialTracker(clock = { now }))
+        repeat(2) {
+            assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+            now += 30_000
+        }
+        assertEquals(RecoveryDecision.Activate, gate.decide(StartupAuthorization.Accepted, true, RotationResult.Deferred))
+        assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, false, RotationResult.Unchanged))
+    }
+
+    @Test fun `connection failure resets explicit rejection streak`() {
+        var now = 0L
+        val gate = CredentialRecoveryGate(RejectedCredentialTracker(clock = { now }))
+        repeat(2) {
+            assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+            now += 30_000
+        }
+        assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Unavailable, true, RotationResult.Rejected))
+        assertEquals(RecoveryDecision.Retry, gate.decide(StartupAuthorization.Denied, true, RotationResult.Rejected))
+    }
+
+    @Test fun `disconnect revokes current without attempting pending when successful`() {
+        val attempted = mutableListOf<String>()
+        assertTrue(DisconnectCredentials("old", "candidate").revoke { attempted += it })
+        assertEquals(listOf("old"), attempted)
+    }
+
+    @Test fun `disconnect resolves a lost server commit with the durable candidate`() {
+        val attempted = mutableListOf<String>()
+        assertTrue(DisconnectCredentials("old", "candidate").revoke {
+            attempted += it
+            if (it == "old") error("synthetic stale credential")
+        })
+        assertEquals(listOf("old", "candidate"), attempted)
+    }
+
+    @Test fun `failed disconnect never claims remote removal`() {
+        assertEquals(false, DisconnectCredentials("old", "candidate").revoke { error("offline") })
+        assertEquals("DisconnectCredentials", DisconnectCredentials("old", "candidate").toString())
+    }
 }

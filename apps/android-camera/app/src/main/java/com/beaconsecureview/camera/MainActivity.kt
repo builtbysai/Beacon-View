@@ -190,7 +190,7 @@ private fun BeaconCameraApp(
         }
         busy = true
         pairingState = PairingLifecycle.Waiting
-        message = "Securely pairing…"
+        message = "Securely pairingâ€¦"
         scope.launch {
             val result =
                 withContext(Dispatchers.IO) {
@@ -264,8 +264,10 @@ private fun BeaconCameraApp(
 
     LaunchedEffect(runtime.pairingRequired) {
         if (runtime.pairingRequired) {
-            credentialStore.clear()
-            credential = null
+            // The service already retired the verified old credential. Do not
+            // clear again here: a new pairing may have completed meanwhile.
+            credential = credentialStore.read()
+            if (credential != null) return@LaunchedEffect
             pairingState = PairingLifecycle.Pending
             message = "This device was removed. Scan a new code to reconnect it."
         }
@@ -323,24 +325,29 @@ private fun BeaconCameraApp(
                         onPrivacy = { CameraForegroundService.setPrivacyMode(context, !runtime.privacyMode) },
                         onSelectCamera = { CameraForegroundService.selectCamera(context, it) },
                         onDisconnect = {
-                            val currentCredential = credential
-                            if (currentCredential != null && !disconnecting) {
+                            if (credential != null && !disconnecting) {
                                 disconnecting = true
-                                beginLocalDisconnect(credentialStore) { CameraForegroundService.stop(context) }
-                                credential = null
-                                pairingState = PairingLifecycle.Pending
-                                message = "Disconnecting this camera from your account…"
-                                CameraRuntime.update { it.copy(diagnostic = "Removing this device securely…") }
-                                scope.launch {
-                                    val removed =
-                                        withContext(Dispatchers.IO) {
-                                            runCatching { api.removeRegistration(currentCredential) }
+                                val removal = runCatching { credentialStore.takeForDisconnect() }
+                                CameraForegroundService.stop(context)
+                                removal.onSuccess { credentials ->
+                                    credential = null
+                                    pairingState = PairingLifecycle.Pending
+                                    message = "Disconnecting this camera from your account."
+                                    CameraRuntime.update { it.copy(diagnostic = "Removing this device securely.") }
+                                    scope.launch {
+                                        val removed = withContext(Dispatchers.IO) {
+                                            credentials.revoke(api::removeRegistration)
                                         }
-                                    removed.onSuccess {
-                                        message = "Device removed. Set it up again from Add a device in Beacon."
-                                    }.onFailure {
-                                        message =
+                                        message = if (removed) {
+                                            "Device removed. Set it up again from Add a device in Beacon."
+                                        } else {
                                             "Disconnected on this phone. Beacon could not remove the offline entry from your account; remove it from Cameras in Beacon."
+                                        }
+                                        disconnecting = false
+                                    }
+                                }.onFailure {
+                                    CameraRuntime.update {
+                                        it.copy(cameraEnabled = false, diagnostic = "Camera stopped; unable to clear pairing. Try Disconnect again.")
                                     }
                                     disconnecting = false
                                 }

@@ -106,6 +106,21 @@ internal class CredentialStore(private val context: Context) : DeviceCredentialR
         preferences.contains(PENDING_CIPHERTEXT) || preferences.contains(PENDING_IV)
     }
 
+    fun takeForDisconnect(): DisconnectCredentials = synchronized(storageLock) {
+        val current = decrypt(CIPHERTEXT, IV)
+        val pending = current?.let { decrypt(PENDING_CIPHERTEXT, PENDING_IV, pendingContext(it)) }
+        check(preferences.edit().clear().commit()) { "Could not clear device credential" }
+        EventLabelConsent(context).enabled = false
+        DisconnectCredentials(current, pending)
+    }
+
+    fun clearIfCurrent(expected: String): Boolean = synchronized(storageLock) {
+        if (decrypt(CIPHERTEXT, IV) != expected) return@synchronized false
+        val cleared = preferences.edit().clear().commit()
+        if (cleared) EventLabelConsent(context).enabled = false
+        cleared
+    }
+
     override fun clear() {
         EventLabelConsent(context).enabled = false
         synchronized(storageLock) {

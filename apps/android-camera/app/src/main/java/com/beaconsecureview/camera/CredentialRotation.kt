@@ -75,3 +75,45 @@ internal class CredentialRotationCoordinator(
     private fun promote(current: String, candidate: String): RotationResult =
         if (journal.promote(current, candidate)) RotationResult.Changed(candidate) else RotationResult.Deferred
 }
+
+internal enum class StartupAuthorization {
+    Accepted, Denied, Unavailable,
+}
+
+internal enum class RecoveryDecision {
+    Activate, Retry, Retire,
+}
+
+/** Transient failures and ambiguous pending rotations never retire a pairing. */
+internal class CredentialRecoveryGate(
+    private val strikes: RejectedCredentialTracker = RejectedCredentialTracker(),
+) {
+    fun decide(
+        authorization: StartupAuthorization,
+        hasPending: Boolean,
+        rotation: RotationResult,
+    ): RecoveryDecision {
+        if (authorization == StartupAuthorization.Accepted) {
+            strikes.accept()
+            return RecoveryDecision.Activate
+        }
+        if (authorization == StartupAuthorization.Denied &&
+            (!hasPending || rotation == RotationResult.Rejected)
+        ) {
+            return if (strikes.reject()) RecoveryDecision.Retire else RecoveryDecision.Retry
+        }
+        strikes.accept()
+        return RecoveryDecision.Retry
+    }
+}
+
+/** A disconnect may race a server commit whose local reply never arrived. */
+internal class DisconnectCredentials(
+    val current: String?,
+    val pending: String?,
+) {
+    override fun toString() = "DisconnectCredentials"
+
+    fun revoke(remove: (String) -> Unit): Boolean =
+        listOfNotNull(current, pending).distinct().any { runCatching { remove(it) }.isSuccess }
+}

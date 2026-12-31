@@ -164,10 +164,7 @@ class BeaconApi(private val baseUrl: String) {
                 ).toString()
         connection.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
         val body = responseBody(connection)
-        if (
-            connection.responseCode == HttpURLConnection.HTTP_UNAUTHORIZED ||
-                connection.responseCode == HttpURLConnection.HTTP_FORBIDDEN
-        ) {
+        if (connection.responseCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
             throw AuthorizationLostException()
         }
         if (connection.responseCode != HttpURLConnection.HTTP_OK) {
