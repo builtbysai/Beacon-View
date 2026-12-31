@@ -1,12 +1,17 @@
 # Beacon View active roadmap
 
-The live web release is `49b4041bd911cddc46de95fc596b231ca2800380`
-(#182, main CI 52919240700, `assets/index-Dl--rdxv.js`). The API remains
-`06427b6ec3de23798ee67ae74c13122b1c7b898f` (#181, main CI 52917776611,
-ws 8.23.4). The second rollout changed only the web container. Both swaps
-passed the idle gate, pinned rollback images, verified public asset hashes,
-and preserved PostgreSQL, TURN and the staging network. Schema verification
-passed without migrations. Readiness and health returned 200.
+The verified web release is `9d31480bf7d06860d82275c40d556d207e632c28`
+(#187, main CI 52926482389). The API remains
+`06427b6ec3de23798ee67ae74c13122b1c7b898f` (#181). The public entry
+checksum and readiness were verified. PostgreSQL and TURN were not replaced.
+
+- #184 added weekday, weekend and daily selections with explicit next-day
+  summaries. Chromium exercised keyboard input and midnight at 320, 390,
+  768 and 1280 pixels in both themes. #185 labels viewer admission accurately.
+- #186 distinguishes a failed readiness check from an available Drive and
+  preserves Stop. #187 cancels delayed recording requests on privacy, source
+  change or removal. Synthetic tests cannot establish real offline access,
+  quota or restore. Provider acceptance remains open.
 
 - #175 restored Clips navigation and scroll history. #178 exposed platform
   packages directly. Synthetic Chromium checked landing and account downloads
@@ -39,12 +44,15 @@ Each row ends with its release gate.
   proof remain open. Downloads and Add a device have separate routes.
   Physical scan and native parity remain open.
 
-- **Switch and recover.** Draft #156 at af5e06b passed 90 focused tests,
-  viewer typecheck and changed-file lint. Generated-color Chromium loopback
-  reached the first correct picture in 407 ms and switched A to B and back
-  in 264 and 67 ms. Privacy closed all routes. These single-run timings do
-  not establish physical or WAN performance. The Windows no-frame incident
-  remains unresolved.
+- **Switch and recover.** Draft #156 at 4bd8083 includes #187 and separates
+  signaling, ICE, receipt, decoding and video callback progress. 118 tests
+  across eight viewer suites passed, with the final two suites rerun after
+  lint cleanup. Chromium loopback measured 443 ms to the first synthetic
+  picture and 230/150 ms for A → B → A. With a withheld media track or
+  relay-only policy and no candidates the viewer did not claim Live and
+  retired the peer. A failed transport initially hid Stream details when
+  statistics were absent. The new pre-media menu passed that negative case.
+  Keep the Windows no-frame incident open. No physical or WAN result inferred.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
