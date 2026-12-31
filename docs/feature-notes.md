@@ -16,7 +16,8 @@ filters with a reset action. Camera/date filters query saved history; text searc
 event kinds, counts, and sorting cover loaded pages. Load more extends those
 results. Preferences stay local to the account and household.
 
-Connection details provides manual refresh, device connection guidance, and a
+Household owners and admins can open Connection details from **Settings → Viewing → Check connection**.
+It provides manual refresh, device connection guidance, and a
 local troubleshooting report you can preview and copy. The report omits names,
 identifiers, credentials, and raw connection data. It describes a backend status
 snapshot; video, audio, and notification delivery require separate checks.

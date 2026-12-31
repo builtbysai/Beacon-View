@@ -2020,11 +2020,26 @@ function AppShell() {
                 </div>
               </>
             )}
-            {page === 'diagnostics' && (
-              <Diagnostics
-                key={`diagnostics_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}`}
-              />
-            )}
+            {page === 'diagnostics' &&
+              (household.role === 'owner' || household.role === 'admin' ? (
+                <Diagnostics
+                  key={`diagnostics_${user.id}_${household.id}_${household.role}`}
+                />
+              ) : (
+                <div className="view-body">
+                  <p role="status">
+                    Connection details are available to household owners and
+                    admins.
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => navigate('settings', '?section=viewing')}
+                    type="button"
+                  >
+                    Back to settings
+                  </button>
+                </div>
+              ))}
             {page === 'downloads' && <AppDownloads variant="app" />}
             {page === 'settings' && (
               <SettingsPage
@@ -2041,6 +2056,7 @@ function AppShell() {
                 }}
                 onDeleteAccount={requestDeleteAccount}
                 onSetUpThisDevice={() => navigate('camera mode')}
+                onOpenDiagnostics={() => navigate('diagnostics')}
                 onCurrentSessionRevoked={clearLocalSession}
                 onUserChanged={() => {
                   void request<{ household: HouseholdSession; user: User }>(
