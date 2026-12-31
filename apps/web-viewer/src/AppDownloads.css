@@ -1,102 +1,45 @@
-/* Where to get Beacon (ADR 0118): this device's option large, everything else as a short list. */
 .app-downloads {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
+  max-width: 860px;
+  margin-inline: auto;
   text-align: left;
+  overflow-wrap: anywhere;
 }
-.app-downloads-primary,
-.app-downloads-others {
-  min-width: 0;
-  padding: clamp(18px, 3vw, 26px);
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 16px;
+.app-downloads > button {
+  display: block;
+  margin-left: auto;
 }
-.app-downloads-primary {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  border-color: var(--accent-base);
-  box-shadow: 0 0 0 1px var(--accent-base);
-}
-.app-downloads-head {
+.app-downloads-toolbar,
+.app-downloads-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
 }
-.app-downloads-head svg {
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+.app-downloads section {
+  padding-block: 14px;
+  border-top: 1px solid var(--border-default);
+}
+.app-downloads section span {
+  margin-left: 8px;
+}
+.app-downloads .app-downloads-hash {
+  margin-block: 10px;
+  user-select: all;
+}
+.app-downloads .btn {
+  min-height: 44px;
+  white-space: normal;
+}
+.app-downloads .app-downloads-row-copy .app-downloads-tag {
   color: var(--accent-base);
-}
-.app-downloads-head h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 1.15rem;
-  font-weight: 720;
-  letter-spacing: -0.02em;
-}
-.app-downloads-tag {
-  margin-left: auto;
-  color: var(--accent-base);
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
+  font-weight: 700;
 }
 .app-downloads p {
-  margin: 0;
+  margin: 4px 0;
   color: var(--text-secondary);
-  font-size: 0.9rem;
-  line-height: 1.55;
-}
-.app-downloads-primary .btn {
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 46px;
-  padding-inline: 20px;
-}
-.app-downloads .btn svg {
-  width: 16px;
-  height: 16px;
-}
-.app-downloads-meta {
-  color: var(--text-muted) !important;
-  font-size: 0.8rem !important;
-}
-.app-downloads-meta a {
-  color: var(--accent-base);
-}
-.app-downloads-note {
-  font-size: 0.82rem !important;
-}
-.app-downloads-steps,
-.app-downloads-row ol {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--text-secondary);
-  font-size: 0.88rem;
-  line-height: 1.6;
-}
-.app-downloads-verify {
-  width: 100%;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-}
-.app-downloads-verify summary {
-  cursor: pointer;
-  color: var(--text-muted);
-}
-.app-downloads-verify p {
-  margin: 8px 0 4px;
-  font-size: 0.78rem;
+  font-size: 0.86rem;
+  line-height: 1.5;
 }
 .app-downloads-hash {
   display: block;
@@ -107,15 +50,7 @@
   color: var(--text-primary);
 }
 
-.app-downloads-others h3 {
-  margin: 0 0 6px;
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.app-downloads-others ul {
+.app-downloads ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -138,7 +73,7 @@
 }
 .app-downloads-row-copy {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 150px;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
@@ -152,32 +87,21 @@
   color: var(--text-muted);
   font-size: 0.78rem;
 }
-.app-downloads-row-copy details {
-  color: var(--text-secondary);
-  font-size: 0.82rem;
-}
-.app-downloads-row-copy summary {
-  cursor: pointer;
-  color: var(--accent-base);
-}
-.app-downloads-row .btn {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 6px;
-  align-items: center;
-  min-height: 38px;
-}
 
-@media (max-width: 820px) {
-  .app-downloads {
-    grid-template-columns: 1fr;
-  }
+.app-downloads-actions:empty {
+  display: none;
 }
-@media (max-width: 440px) {
+.app-downloads ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.88rem;
+}
+@media (max-width: 540px) {
   .app-downloads-row {
     flex-wrap: wrap;
   }
-  .app-downloads-row .btn {
-    margin-left: 30px;
+  .app-downloads-actions {
+    width: 100%;
+    padding-left: 30px;
   }
 }
