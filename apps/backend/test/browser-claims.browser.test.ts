@@ -137,6 +137,20 @@ it.skipIf(process.env.BEACON_CLAIM_BROWSER !== '1')(
               ),
             ).toBe(true);
           };
+          if (width < 700) {
+            await page.getByText(/Change device/).click();
+            await page.getByRole('radio', { name: /Use this device/ }).click();
+            const primary = page.getByRole('button', {
+              name: 'Start the camera',
+            });
+            await primary.waitFor();
+            expect(
+              (await primary.boundingBox())!.y +
+                (await primary.boundingBox())!.height,
+            ).toBeLessThanOrEqual(568);
+            await page.getByText(/Change device/).click();
+            await page.getByRole('radio', { name: /Phone or tablet/ }).click();
+          }
           await fit('mobile');
           await page.getByText('Get the Android app', { exact: true }).click();
           await page.getByText('Back to pairing', { exact: true }).waitFor();

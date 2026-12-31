@@ -327,3 +327,21 @@
   box-sizing: border-box;
   font-size: 16px;
 }
+
+@media (max-width: 700px) {
+  .add-device-page.has-choice .add-device-kind:not(.is-selected) {
+    display: none;
+  }
+  .add-device-page.has-choice .add-device-kind-copy > span,
+  .add-device-page.has-choice .add-device-intro {
+    display: none;
+  }
+  .add-device-page.has-choice .add-device-kind {
+    padding: 8px 12px;
+    gap: 10px;
+    min-height: 44px;
+  }
+  .add-device-page.has-choice .add-device-back {
+    margin-bottom: 8px;
+  }
+}
