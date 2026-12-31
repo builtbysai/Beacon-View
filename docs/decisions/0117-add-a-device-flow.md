@@ -38,3 +38,20 @@ low-light QR scan, and naming the camera after it connects. Sources:
 
 - iPhone and iPad have no native app; the Safari route is the honest limit.
 - The Android app still cannot show the computer's installer; it sends the link to the computer instead.
+
+## Update: December 31, 2026 — one universal pairing direction
+
+The updated web flow asks **This device** or **Another device** before showing any setup methods.
+On another device, **Show pairing code** generates a single one-time QR and a shareable
+`/pair` link, regardless of platform. The receiving device decides whether to use its
+installed app, request the published installer from the downloads manifest, or explicitly
+continue in browser camera mode. iOS remains browser-only with the visible/awake limitation.
+The optional prepared computer installer retains its existing use-case configuration.
+
+**Scan QR code** or **Enter camera code** is the reverse direction: a camera displays its own
+short code, then the signed-in viewer asks to pair. Scanning requests camera access only
+after the viewer chooses Scan, and stops all scanner tracks on close or successful decoding.
+A scan does not create a pairing request; naming and explicit request are required, followed
+by approval on the camera. The QR scanner owns its CSS so a freshly loaded Add a device page
+never relies on a previously opened camera page. Pending codes and requests still have
+explicit cancellation and server expiry. Camera capture never starts simply by opening a link.

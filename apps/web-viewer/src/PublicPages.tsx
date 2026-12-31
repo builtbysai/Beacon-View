@@ -2,32 +2,60 @@ import { useEffect, useState } from 'react';
 
 import { Brand, Icon } from './Icon';
 import { PublicHeader } from './PublicHeader';
+import {
+  detectPlatform,
+  downloadUrl,
+  loadDownloads,
+  primaryDownload,
+  type DownloadFile,
+} from './downloads';
 import './Trust.css';
+import './PairLinkPage.css';
 
 export function PairLinkPage() {
   const code = new URLSearchParams(window.location.search)
     .get('code')
     ?.toUpperCase();
   const validCode = code?.match(/^[A-HJ-NP-Z2-9]{10}$/)?.[0];
+  const platform = detectPlatform();
+  const supported =
+    platform === 'android' ||
+    platform === 'windows' ||
+    platform === 'macos' ||
+    platform === 'linux';
+  const [download, setDownload] = useState<DownloadFile | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
+  async function findApp() {
+    if (!supported) return;
+    setLooking(true);
+    setDownloadError(false);
+    const manifest = await loadDownloads();
+    const file =
+      platform === 'android'
+        ? (manifest?.files.find((item) => item.platform === 'android') ?? null)
+        : primaryDownload(manifest, platform);
+    setDownload(file);
+    setDownloadError(!file);
+    setLooking(false);
+  }
 
   return (
-    <main className="trust-shell">
-      <section className="trust-page" aria-labelledby="pair-link-title">
+    <main className="pair-link-shell">
+      <section className="pair-link-panel" aria-labelledby="pair-link-title">
         <a className="trust-brand" href="/" aria-label="Beacon View home">
           <Brand />
         </a>
-        <p className="eyebrow">New camera</p>
         <h1 id="pair-link-title">
           {validCode
-            ? 'Open this link on your camera phone.'
+            ? 'Connect this device as a camera.'
             : 'That setup link is no longer available.'}
         </h1>
         {validCode ? (
           <>
             <p className="trust-lead">
-              Beacon opens automatically when it is installed. Otherwise, open
-              the Beacon Android app and enter this one-time code, or use this
-              browser as the camera.
+              Open the Beacon app and enter the code, or continue in this
+              browser. Camera access is requested during setup.
             </p>
             <p
               className="pair-link-code"
@@ -35,16 +63,47 @@ export function PairLinkPage() {
             >
               {validCode}
             </p>
-            <p className="pair-link-note">
-              Only use this link on a device you own or are authorized to set
-              up. It expires in 10 minutes.
-            </p>
             <a
               className="btn primary w-full"
               href={`/camera-mode/setup?code=${validCode}`}
             >
-              Use this browser as camera
+              Continue in browser
             </a>
+            {supported &&
+              (download ? (
+                <a
+                  className="btn secondary w-full"
+                  href={downloadUrl(download)}
+                  download
+                >
+                  Download Beacon
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary w-full"
+                  disabled={looking}
+                  onClick={() => void findApp()}
+                >
+                  {looking ? 'Checking…' : 'Get the Beacon app'}
+                </button>
+              ))}
+            {downloadError && (
+              <p role="status">
+                No app download is available for this device. Continue in your
+                browser.
+              </p>
+            )}
+            {platform === 'ios' && (
+              <p className="pair-link-note">
+                Keep Safari visible and the screen awake while using it as a
+                camera.
+              </p>
+            )}
+            <p className="pair-link-note">
+              Use this code only on a device you own or may set up. It expires
+              in 10 minutes.
+            </p>
           </>
         ) : (
           <p className="trust-lead">
@@ -52,7 +111,7 @@ export function PairLinkPage() {
             are short-lived for your household's security.
           </p>
         )}
-        <a className="btn-secondary w-full" href="/">
+        <a className="pair-link-return" href="/">
           Return to Beacon
         </a>
       </section>

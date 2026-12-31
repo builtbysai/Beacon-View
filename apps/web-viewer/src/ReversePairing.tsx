@@ -3,6 +3,7 @@ import { browserCodeFromScan, forgetScan, pendingScan } from './claim-intent';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, request } from './api';
+import './ReversePairing.css';
 
 type Pending = {
   id: string;
@@ -336,7 +337,7 @@ export function AccountClaim({
   }, []);
   if (id)
     return (
-      <div role="status">
+      <section className="claim-progress" role="status">
         {notice ||
           (status?.state === 'claimed' ? (
             'Paired. Start Camera Mode on the other device.'
@@ -379,52 +380,82 @@ export function AccountClaim({
         >
           {ended || status?.state === 'claimed' ? 'Done' : 'Cancel request'}
         </button>
-      </div>
+      </section>
     );
   function choose(scan: boolean) {
     setScanning(scan);
     setOpen(true);
     onOpenChange?.(true);
   }
+  function back() {
+    setScanning(false);
+    setOpen(false);
+    setCode('');
+    setName('');
+    setError('');
+    onOpenChange?.(false);
+  }
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await send<{ id: string }>({
+        action: 'request',
+        name: name.trim(),
+        code,
+      });
+      setId(result.id);
+    } catch {
+      setError('Check the code and your household pairing permissions.');
+    } finally {
+      setBusy(false);
+    }
+  }
   if (!open)
     return (
-      <div className="add-device-enter-code">
+      <section className="add-device-method">
         <button
           type="button"
-          className="btn secondary"
+          className="add-device-choice"
+          aria-label="Scan QR code"
+          aria-describedby="scan-code-description"
           onClick={() => choose(true)}
         >
-          Scan QR code
+          <span className="add-device-choice-copy">
+            <strong>Scan QR code</strong>
+            <span id="scan-code-description">
+              The camera is displaying its own code.
+            </span>
+          </span>
+          <span className="add-device-chevron" aria-hidden="true">
+            ›
+          </span>
         </button>
         <button
           type="button"
-          className="btn secondary"
+          className="add-device-text-action add-device-method-link"
           onClick={() => choose(false)}
         >
           Enter camera code
         </button>
-      </div>
+      </section>
     );
   return (
-    <div className="add-device-enter-code">
+    <section className="claim-enrollment">
       <button
         type="button"
-        className="btn secondary"
+        className="add-device-back"
         disabled={busy}
-        onClick={() => {
-          setScanning(false);
-          setOpen(false);
-          setCode('');
-          setName('');
-          setError('');
-          onOpenChange?.(false);
-        }}
+        onClick={back}
       >
-        Change method
+        <span aria-hidden="true">←</span> Back to methods
       </button>
       {scanning ? (
         <PairingCodeScanner
           parse={browserCodeFromScan}
+          closeLabel="Enter code instead"
           onClose={() => setScanning(false)}
           onCode={(value) => {
             setCode(value);
@@ -433,64 +464,50 @@ export function AccountClaim({
           }}
         />
       ) : (
-        <button
-          type="button"
-          className="btn secondary"
-          disabled={busy}
-          onClick={() => setScanning(true)}
-        >
-          Scan QR code
-        </button>
-      )}
-      <div className="local-field">
-        <label>
-          Camera code
+        <form className="claim-form" onSubmit={(event) => void submit(event)}>
+          <label htmlFor="claim-code">Camera code</label>
           <input
+            id="claim-code"
             autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="10-character code"
             maxLength={10}
             value={code}
+            disabled={busy}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
           />
-        </label>
-        <label>
-          Camera name
+          <button
+            className="add-device-text-action claim-scan-link"
+            type="button"
+            disabled={busy}
+            onClick={() => setScanning(true)}
+          >
+            Scan QR code instead
+          </button>
+          <label htmlFor="claim-name">Camera name</label>
           <input
+            id="claim-name"
+            placeholder="e.g. Front door"
             maxLength={100}
+            autoComplete="off"
             value={name}
+            disabled={busy}
             onChange={(e) => setName(e.target.value)}
           />
-        </label>
-        <button
-          type="button"
-          className="btn primary"
-          disabled={
-            scanning || busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)
-          }
-          onClick={() =>
-            void (async () => {
-              setBusy(true);
-              setError('');
-              try {
-                const result = await send<{ id: string }>({
-                  action: 'request',
-                  name,
-                  code,
-                });
-                setId(result.id);
-              } catch {
-                setError(
-                  'Check the code and your household pairing permissions.',
-                );
-              } finally {
-                setBusy(false);
-              }
-            })()
-          }
-        >
-          Request pairing
-        </button>
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </div>
+          <p className="claim-hint">
+            Confirm the request on the camera before it can connect.
+          </p>
+          <button
+            type="submit"
+            className="btn primary"
+            disabled={busy || !name.trim() || !/^[A-Z0-9]{10}$/.test(code)}
+          >
+            {busy ? 'Requesting…' : 'Request pairing'}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </form>
+      )}
+    </section>
   );
 }

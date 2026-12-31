@@ -249,7 +249,7 @@ describe('App', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Open this link on your camera phone.',
+        name: 'Connect this device as a camera.',
       }),
     ).toBeVisible();
     expect(screen.getByLabelText('Pairing code ABCD234567')).toHaveTextContent(
@@ -799,8 +799,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
     fireEvent.click(
       await screen.findByRole(
-        'radio',
-        { name: /Phone or tablet/i },
+        'button',
+        { name: /Another device/i },
         { timeout: 8_000 },
       ),
     );

@@ -33,7 +33,7 @@ it('waits for Scan QR code and stops a late scanner after closing without reques
   expect(scanner.decode).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Scan QR code'));
   await waitFor(() => expect(scanner.decode).toHaveBeenCalledOnce());
-  fireEvent.click(screen.getByText('Close scanner'));
+  fireEvent.click(screen.getByText('Enter code instead'));
   ready({ stop });
   await waitFor(() => expect(stop).toHaveBeenCalledOnce());
   expect(screen.queryByLabelText('Pairing QR code scanner')).toBeNull();
@@ -46,7 +46,7 @@ it('offers manual entry without requesting access and clears abandoned input', (
   fireEvent.change(screen.getByLabelText('Camera code'), {
     target: { value: 'TESTCODE12' },
   });
-  fireEvent.click(screen.getByText('Change method'));
+  fireEvent.click(screen.getByText('Back to methods'));
   fireEvent.click(screen.getByText('Enter camera code'));
   expect(screen.getByLabelText('Camera code')).toHaveValue('');
   expect(scanner.decode).not.toHaveBeenCalled();

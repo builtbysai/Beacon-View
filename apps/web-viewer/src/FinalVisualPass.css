@@ -75,121 +75,6 @@
   color: var(--text-secondary);
 }
 
-/* Add camera: compact, balanced choices instead of oversized marketing cards. */
-.add-device-page {
-  width: min(100%, 920px);
-  margin: 0 auto;
-  padding: clamp(18px, 3vw, 36px) 0 44px;
-}
-.add-device-back {
-  margin-bottom: 22px;
-  border: 0;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  padding: 6px 0;
-}
-.add-device-back:hover {
-  color: var(--text-primary);
-}
-.add-device-intro {
-  max-width: 650px;
-  margin-bottom: 22px;
-}
-.add-device-intro h1 {
-  margin: 0 0 6px;
-  font-size: clamp(25px, 3vw, 34px);
-  letter-spacing: -0.04em;
-}
-.add-device-intro p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.55;
-}
-.add-device-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: 14px;
-}
-.add-device-choice {
-  position: relative;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 20px;
-  border: 1px solid var(--border-default);
-  border-radius: 16px;
-  background: var(--bg-surface);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
-}
-.add-device-choice:hover {
-  border-color: color-mix(
-    in srgb,
-    var(--accent-base) 32%,
-    var(--border-default)
-  );
-  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.055);
-}
-.add-device-tag {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  padding: 4px 7px;
-  border-radius: 999px;
-  background: var(--accent-subtle);
-  color: var(--accent-base);
-  font-size: 8px;
-  font-weight: 850;
-  letter-spacing: 0.07em;
-}
-.add-device-ico {
-  width: 40px;
-  height: 40px;
-  display: grid;
-  place-items: center;
-  margin-bottom: 15px;
-  border-radius: 11px;
-  background: var(--accent-subtle);
-  color: var(--accent-base);
-}
-.add-device-choice h2 {
-  margin: 0 0 6px;
-  font-size: 17px;
-  letter-spacing: -0.025em;
-}
-.add-device-choice p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-.add-device-meta {
-  margin: 10px 0 18px;
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-.add-device-choice .btn {
-  margin-top: auto;
-}
-.add-device-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  margin: 15px 2px 0;
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.45;
-}
-.add-device-note svg {
-  flex: 0 0 auto;
-  margin-top: 1px;
-}
-
 /* Live viewer: cinematic stage with restrained controls and safe mobile insets. */
 .live-shell {
   position: fixed;
@@ -650,18 +535,6 @@
 }
 
 @media (max-width: 720px) {
-  .add-device-grid {
-    grid-template-columns: 1fr;
-  }
-  .add-device-page {
-    padding-top: 12px;
-  }
-  .add-device-intro {
-    margin-bottom: 16px;
-  }
-  .add-device-choice {
-    padding: 17px;
-  }
   .video-controls {
     padding-inline: max(14px, env(safe-area-inset-left)) !important;
   }
@@ -700,12 +573,6 @@
   }
 }
 @media (max-width: 430px) {
-  .add-device-intro h1 {
-    font-size: 25px;
-  }
-  .add-device-choice {
-    border-radius: 14px;
-  }
   .video-controls {
     gap: 14px !important;
   }
