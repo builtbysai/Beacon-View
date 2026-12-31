@@ -1150,6 +1150,31 @@ describe('LiveVideo', () => {
     }
   });
 
+  it('shows diagnostics before any inbound picture and removes them on privacy', async () => {
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const camera = { id: 'fixture', name: 'Fixture' };
+    const view = render(<LiveVideo camera={camera} />);
+    await act(async () => {
+      await Promise.resolve();
+      FakeWebSocket.instances[0]!.message({
+        type: 'ready',
+        connectionId: 'f',
+        iceServers: [],
+        iceTransportPolicy: 'all',
+      });
+    });
+    openMore();
+    fireEvent.click(
+      screen.getByRole('menuitemcheckbox', { name: /Stream details/ }),
+    );
+    expect(screen.getByText('Waiting for offer')).toBeVisible();
+    expect(screen.queryByLabelText('Live stream quality')).toBeNull();
+    view.rerender(<LiveVideo camera={camera} privacyMode />);
+    expect(screen.queryByText('Waiting for offer')).toBeNull();
+  });
   it('recognizes a local relay and tolerates unavailable connection statistics', async () => {
     FakeWebSocket.instances = [];
     FakePeer.instances = [];
@@ -1243,8 +1268,9 @@ describe('LiveVideo', () => {
     expect(screen.getByText('Connection: connected')).toBeInTheDocument();
     openMore();
     expect(
-      screen.queryByRole('menuitemcheckbox', { name: /Stream details/ }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('menuitemcheckbox', { name: /Stream details/ }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText('Live stream quality')).toBeNull();
   });
 
   it('keeps only the frequent controls on the bar and everything else in More', () => {

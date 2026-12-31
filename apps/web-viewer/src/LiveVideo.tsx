@@ -589,6 +589,7 @@ export function LiveVideo({
     setPermissions({ canListen: true, canTalk: true });
     if (!enabled || privacyMode) {
       setAttemptTrace(null);
+      setStatsOpen(false);
       setStatus(privacyMode ? 'privacy on' : 'stream unavailable');
       return;
     }
@@ -672,7 +673,11 @@ export function LiveVideo({
         !generation.current.isCurrent(currentGeneration)
       )
         return;
-      setAttemptTrace(trace.finish(mayRetry(reason)));
+      if (reason === 'authorization lost') {
+        setAttemptTrace(null);
+        setQuality(null);
+        setStatsOpen(false);
+      } else setAttemptTrace(trace.finish(mayRetry(reason)));
       completed = true;
       cleanup();
       const nextRetry = retryCount.current;
@@ -1194,7 +1199,7 @@ export function LiveVideo({
           writeFill(!fill);
         },
       },
-      ...(quality || othersWatching > 0
+      ...(attemptTrace || quality || othersWatching > 0
         ? [
             {
               id: 'details',
