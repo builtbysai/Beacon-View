@@ -1447,6 +1447,13 @@ function AppShell() {
               </div>
               <div className="app-topbar-actions">
                 {pagesWithAddCamera.has(page) &&
+                  !(
+                    page === 'dashboard' &&
+                    cameras.length === 0 &&
+                    pendingDevices.length === 0 &&
+                    !camerasError &&
+                    (household?.role === 'owner' || household?.role === 'admin')
+                  ) &&
                   household?.role !== 'viewer' &&
                   household?.role !== 'guest' && (
                     <button
@@ -1485,7 +1492,7 @@ function AppShell() {
               cameras.length === 0 &&
               !camerasError &&
               (household?.role === 'owner' || household?.role === 'admin' ? (
-                <section className="dash-empty">
+                <section className="dash-empty first-device-guide">
                   <h1>
                     {pendingDevices.length
                       ? 'Finish device setup'

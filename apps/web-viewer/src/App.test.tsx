@@ -253,6 +253,9 @@ describe('App', () => {
     }
     const first = mount('owner-a');
     const skip = await screen.findByRole('button', { name: 'Skip guide' });
+    expect(
+      screen.queryByRole('button', { name: 'Add a device' }),
+    ).not.toBeInTheDocument();
     skip.focus();
     fireEvent.click(skip);
     expect(
@@ -562,9 +565,7 @@ describe('App', () => {
     render(<App />);
 
     await screen.findByText('Add your first device');
-    fireEvent.click(
-      screen.getAllByRole('button', { name: 'Add a device' })[0]!,
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
     fireEvent.click(
       await screen.findByRole(
         'radio',
