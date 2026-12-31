@@ -3,7 +3,13 @@ import { pendingScan } from './claim-intent';
 import './App.css';
 import { AddDevicePage } from './AddDevicePage';
 import { cameraReload } from './camera-reload';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useLayoutEffect,
+} from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, request, SESSION_ENDED_EVENT } from './api';
 import { friendlyError } from './friendly-errors';
@@ -51,7 +57,13 @@ import {
 } from './PublicPages';
 import { groupCamerasByDevice, reconcileLiveCamera } from './camera-selection';
 import type { Camera, Device, HouseholdSession, User } from './domain';
-import { goBack, pushRoute, replaceRoute } from './history-nav';
+import {
+  goBack,
+  pushRoute,
+  replaceRoute,
+  rememberOffset,
+  restoreOffset,
+} from './history-nav';
 import {
   contentWidthClass,
   deviceSettingsIdFromPath,
@@ -207,7 +219,16 @@ function AppShell() {
   const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
   const [motionClearRevision, setMotionClearRevision] = useState(0);
-  const [eventsView, setEventsView] = useState<EventsView>('activity');
+  const [eventsView, setEventsView] = useState<EventsView>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'clips'
+      ? 'clips'
+      : 'activity',
+  );
+  function changeEventsView(next: EventsView) {
+    if (next === eventsView) return;
+    pushRoute(next === 'clips' ? '/events?view=clips' : '/events');
+    setEventsView(next);
+  }
   const [focusRecordingId, setFocusRecordingId] = useState<string | null>(null);
   const [focusMotionEventId, setFocusMotionEventId] = useState<string | null>(
     null,
@@ -225,11 +246,39 @@ function AppShell() {
   const returnPage = useRef<Page>('cameras');
   const reconnectDeviceId = useRef<string | null>(null);
   const pageHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (
+      !user ||
+      loading ||
+      selectedCamera ||
+      selectedDeviceId ||
+      browserCameraActive
+    )
+      return;
+    const host = document.getElementById('main-content');
+    if (!host) return;
+    const restore = restoreOffset(host);
+    window.addEventListener('pagehide', rememberOffset);
+    return () => {
+      restore();
+      window.removeEventListener('pagehide', rememberOffset);
+    };
+  }, [
+    page,
+    user?.id,
+    loading,
+    selectedCamera?.id,
+    selectedDeviceId,
+    browserCameraActive,
+    eventsView,
+    settingsSection,
+  ]);
   const priorPage = useRef(page);
 
   useEffect(() => {
     document.title = `${pageLabels[page]} · Beacon`;
-    if (priorPage.current !== page) pageHeading.current?.focus();
+    if (priorPage.current !== page)
+      pageHeading.current?.focus({ preventScroll: true });
     priorPage.current = page;
   }, [page]);
 
@@ -255,12 +304,23 @@ function AppShell() {
     setSelectedCamera(null);
     setBrowserCameraActive(false);
     setSettingsSection(new URLSearchParams(search).get('section'));
-    if (next === 'events') setEventsView('activity');
+    if (next === 'events')
+      setEventsView(
+        new URLSearchParams(search).get('view') === 'clips'
+          ? 'clips'
+          : 'activity',
+      );
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
       setError('');
+      if (pageFromPath() === 'events')
+        setEventsView(
+          new URLSearchParams(window.location.search).get('view') === 'clips'
+            ? 'clips'
+            : 'activity',
+        );
       const settingsId = deviceSettingsIdFromPath();
       const overlayState = window.history.state as {
         cameraSettingsBackgroundPage?: Page;
@@ -1809,7 +1869,10 @@ function AppShell() {
             )}
             {page === 'events' && (
               <>
-                <EventsViewSwitch value={eventsView} onChange={setEventsView} />
+                <EventsViewSwitch
+                  value={eventsView}
+                  onChange={changeEventsView}
+                />
                 <div
                   role="tabpanel"
                   id={`events-view-panel-${eventsView}`}
@@ -1826,7 +1889,7 @@ function AppShell() {
                       onFocusHandled={() => setFocusRecordingId(null)}
                       onOpenEvent={(motionEventId) => {
                         setFocusMotionEventId(motionEventId);
-                        setEventsView('activity');
+                        changeEventsView('activity');
                       }}
                     />
                   ) : (
@@ -1846,7 +1909,7 @@ function AppShell() {
                       }}
                       onViewClip={(recordingId: string) => {
                         setFocusRecordingId(recordingId);
-                        setEventsView('clips');
+                        changeEventsView('clips');
                       }}
                       focusMotionEventId={focusMotionEventId}
                       onFocusHandled={() => setFocusMotionEventId(null)}
