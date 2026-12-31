@@ -1,0 +1,55 @@
+.pair-link-shell {
+  min-height: 100dvh;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  background: var(--bg-canvas);
+  padding: max(24px, env(safe-area-inset-top)) clamp(16px, 5vw, 32px) 32px;
+}
+.pair-link-panel {
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(12px, 4vw, 28px) 0;
+}
+.pair-link-panel .trust-brand {
+  align-self: flex-start;
+  margin: 0 0 8px;
+}
+.pair-link-panel h1 {
+  margin: 0;
+  font-size: clamp(24px, 4vw, 28px);
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  line-height: 1.22;
+}
+.pair-link-panel .trust-lead {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.pair-link-panel .pair-link-code {
+  margin: 2px 0;
+  font-size: clamp(19px, 5vw, 23px);
+  letter-spacing: 0.08em;
+}
+.pair-link-panel .pair-link-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pair-link-panel .btn {
+  min-height: 44px;
+}
+.pair-link-return {
+  align-self: center;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-base);
+  font-size: 14px;
+  font-weight: 600;
+}
