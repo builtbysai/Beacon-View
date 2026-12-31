@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
  * person sees is the web app in [WebShellActivity]. A phone that is not a camera never stays here: it opens the web app.
  */
 class MainActivity : ComponentActivity() {
-    private var autoPairCode by mutableStateOf<String?>(null)
+    private var intentPairCode by mutableStateOf<String?>(null)
     private var inboundPairingCode by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        autoPairCode = pairingCodeFromIntent(intent)
+        intentPairCode = pairingCodeFromIntent(intent)
         inboundPairingCode = parsePairingQr(intent?.dataString, BuildConfig.BEACON_API_URL, BuildConfig.BEACON_WEB_URL)
         val installationId = installationId(this)
         setContent {
@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
                 api = BeaconApi(BuildConfig.BEACON_API_URL),
                 credentialStore = CredentialStore(this),
                 installationId = installationId,
-                autoPairCode = autoPairCode,
-                onAutoPairCodeHandled = { autoPairCode = null },
+                intentPairCode = intentPairCode,
+                onIntentPairCodeHandled = { intentPairCode = null },
                 inboundPairingCode = inboundPairingCode,
                 onInboundPairingCodeHandled = { inboundPairingCode = null },
             )
@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        pairingCodeFromIntent(intent)?.let { autoPairCode = it }
+        intentPairCode = pairingCodeFromIntent(intent)
         inboundPairingCode = parsePairingQr(intent.dataString, BuildConfig.BEACON_API_URL, BuildConfig.BEACON_WEB_URL)
     }
 
@@ -138,8 +138,8 @@ private fun BeaconCameraApp(
     api: BeaconApi,
     credentialStore: CredentialStore,
     installationId: String,
-    autoPairCode: String?,
-    onAutoPairCodeHandled: () -> Unit,
+    intentPairCode: String?,
+    onIntentPairCodeHandled: () -> Unit,
     inboundPairingCode: String?,
     onInboundPairingCodeHandled: () -> Unit,
 ) {
@@ -232,21 +232,26 @@ private fun BeaconCameraApp(
             if (it && CameraRuntime.state.value.cameraEnabled) CameraForegroundService.restart(context)
         }
 
-    LaunchedEffect(autoPairCode, credential) {
-        // The web app asked this phone to become a camera with a code the signed-in person just created there.
-        if (credential == null && autoPairCode != null) {
-            onAutoPairCodeHandled()
-            pairCamera(autoPairCode)
+    LaunchedEffect(intentPairCode, credential) {
+        // MainActivity is exported. An intent claiming to come from our web shell is not trusted.
+        // Like a setup link, it may only fill the field. The user must explicitly connect.
+        if (intentPairCode != null) {
+            onIntentPairCodeHandled()
+            if (credential == null && !busy) {
+                pairingCode = intentPairCode
+                message = "Connect only if this code came from your own Beacon account."
+            }
         }
     }
 
     LaunchedEffect(inboundPairingCode, credential) {
-        if (credential == null && inboundPairingCode != null) {
+        if (inboundPairingCode != null) {
             onInboundPairingCodeHandled()
+            if (credential != null || busy) return@LaunchedEffect
             // A link, QR code or another app can send a code here, so it only fills in the field. Joining a household
-            // is a tap on Pair (V19b).
+            // requires a tap on Connect camera (V19b).
             pairingCode = normalizePairingCodeInput(inboundPairingCode)
-            message = "A setup link filled in this code. Tap Pair only if you made it yourself from your own Beacon account."
+            message = "A setup link filled in this code. Connect only if this code came from your own Beacon account."
         }
     }
 
@@ -297,7 +302,10 @@ private fun BeaconCameraApp(
                                     if (scanned == null) {
                                         message = "That is not a Beacon setup link. In Beacon, choose Add a device and scan its QR code."
                                     } else {
-                                        pairCamera(scanned)
+                                        if (!busy && credential == null) {
+                                            pairingCode = scanned
+                                            message = "Connect only if this code came from your own Beacon account."
+                                        }
                                     }
                                 }
                                 .addOnFailureListener { message = "Unable to scan. Enter the pairing code manually." }
