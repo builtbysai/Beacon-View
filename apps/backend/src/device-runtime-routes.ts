@@ -6,8 +6,10 @@ import {
   cameraParameterSchema,
   heartbeatSchema,
   motionEventSchema,
+  prepareCredentialRotationSchema,
   privacyModeSchema,
 } from './http-schemas.js';
+import type { RateLimiter } from './rate-limit.js';
 import { generateToken, hashSecret } from './security.js';
 import { unauthorized, type SessionAuth } from './session-auth.js';
 import type { SignalingHub } from './signaling.js';
@@ -15,10 +17,13 @@ import type { MilestoneStore } from './store.js';
 
 /** A camera swaps its credential once it is this old (V22). */
 const CREDENTIAL_ROTATION_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
+const CREDENTIAL_PENDING_TTL_MS = 15 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
 
 interface DeviceRuntimeRouteDependencies {
   auth: SessionAuth;
   householdEvents: HouseholdEventHub;
+  limiter: RateLimiter;
   signaling: SignalingHub;
   store: MilestoneStore;
 }
@@ -27,7 +32,7 @@ export function registerDeviceRuntimeRoutes(
   app: FastifyInstance,
   dependencies: DeviceRuntimeRouteDependencies,
 ): void {
-  const { auth, householdEvents, signaling, store } = dependencies;
+  const { auth, householdEvents, limiter, signaling, store } = dependencies;
   const { authenticateHouseholdAdminStateChange } = auth;
 
   app.delete('/api/cameras/:cameraId/credential', async (request, reply) => {
@@ -98,6 +103,53 @@ export function registerDeviceRuntimeRoutes(
     });
     reply.header('Cache-Control', 'no-store');
     return reply.code(201).send({ credential: replacement });
+  });
+
+  // V2 rotation: the camera securely persists a locally generated candidate
+  // before preparing it. Preparation never changes the current bearer.
+  // A lost reply is safe; only a candidate proof may commit it.
+  app.post('/api/device/credential/prepare', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!limiter.take(`credential-prepare:${request.ip}`, 120, HOUR_MS))
+      return reply.code(429).send({ error: 'Too many requests' });
+    const token = request.headers.authorization?.startsWith('Bearer ')
+      ? request.headers.authorization.slice('Bearer '.length)
+      : '';
+    if (!token || token.length > 128) return unauthorized(reply);
+    const parsed = prepareCredentialRotationSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'Invalid replacement credential' });
+    const status = await store.prepareDeviceCredentialRotation({
+      currentHash: hashSecret(token),
+      candidateHash: hashSecret(parsed.data.nextCredential),
+      now: new Date(),
+      maxAgeMs: CREDENTIAL_ROTATION_AGE_MS,
+      pendingTtlMs: CREDENTIAL_PENDING_TTL_MS,
+    });
+    if (status === 'unauthorized') return unauthorized(reply);
+    if (status === 'conflict')
+      return reply.code(409).send({ error: 'Credential preparation conflict' });
+    if (status === 'not-due') return reply.code(204).send();
+    return reply.code(201).send({ prepared: true });
+  });
+
+  app.post('/api/device/credential/commit', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!limiter.take(`credential-commit:${request.ip}`, 120, HOUR_MS))
+      return reply.code(429).send({ error: 'Too many requests' });
+    const candidate = request.headers.authorization?.startsWith('Bearer ')
+      ? request.headers.authorization.slice('Bearer '.length)
+      : '';
+    if (
+      !prepareCredentialRotationSchema.safeParse({ nextCredential: candidate })
+        .success
+    )
+      return unauthorized(reply);
+    const committed = await store.commitDeviceCredentialRotation({
+      candidateHash: hashSecret(candidate),
+      now: new Date(),
+    });
+    return committed ? reply.code(204).send() : unauthorized(reply);
   });
 
   app.post('/api/device/heartbeat', async (request, reply) => {

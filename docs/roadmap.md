@@ -1,9 +1,8 @@
 # Beacon View active roadmap
 
-The verified web release is `9d31480bf7d06860d82275c40d556d207e632c28`
-(#187, main CI 52926482389). The API remains
-`06427b6ec3de23798ee67ae74c13122b1c7b898f` (#181). The public entry
-checksum and readiness were verified. PostgreSQL and TURN were not replaced.
+The verified web release as of December 31 is `3f4fccabbaf43257b2a2fac3e72ea34ddb101b43` (#213, main CI 53045937379). The API is `d1426ec7255b9bb1a66911a4fdd4333da5c74c96` (#212). Public version, entry checksum, privacy headers and readiness were verified; PostgreSQL and TURN containers remained unchanged. #211 and #213 simplified device setup and moved optional guidance into Settings. #212 shipped the additive credential-rotation API; signed Android alpha20 is held until intermittent first-frame/active-renewal acceptance is resolved. #198 installer update and uninstall were verified in the Windows lab and merged in source; public signed distribution is separate.
+
+Earlier verified milestones:
 
 - #184 added weekday, weekend and daily selections with explicit next-day
   summaries. Chromium exercised keyboard input and midnight at 320, 390,
@@ -36,6 +35,7 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
+- **Passwordless web sign-in.** Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Android/desktop native integration and recovery codes follow separately. No paid provider.
 - **Pair a signed-out browser.** Released in #166
   ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Separate Chromium
   sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.

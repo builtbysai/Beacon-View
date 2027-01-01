@@ -1,5 +1,5 @@
 export interface BackendCapabilities {
-  auth: { google: boolean };
+  auth: { google: boolean; passkeys?: boolean };
   contact: boolean;
   googleDrive: boolean;
   notifications: {

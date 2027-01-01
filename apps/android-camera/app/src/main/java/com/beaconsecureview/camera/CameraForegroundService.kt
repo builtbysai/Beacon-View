@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.webrtc.IceCandidate
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 object CameraRuntime {
     private val mutableState = MutableStateFlow(CameraRuntimeState())
@@ -45,12 +47,17 @@ object CameraRuntime {
 
 class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     private val sessions = mutableMapOf<String, WebRtcCameraSession>()
+    private val activeClipUploads = AtomicInteger(0)
     private lateinit var api: BeaconApi
+    @Volatile
     private lateinit var credential: String
     private var media: CameraMediaSource? = null
     private var signaling: CameraSignalingClient? = null
     private var signalingOnline = false
     private var initializing = false
+    private var runtimeJob: Job? = null
+    private var authorizationRecovery = false
+    private var terminating = false
     private var cameras: List<RegisteredCameraSource> = emptyList()
     private var selectedCamera: RegisteredCameraSource? = null
     private var captureGeneration = 0
@@ -86,7 +93,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             it.copy(privacyMode = privacyGate.privacyEnabled, privacySyncPending = privacyGate.pendingPause)
         }
         createNotificationChannel()
-        showForegroundStatus(captureActive = !privacyGate.privacyEnabled)
+        showForegroundStatus(captureActive = false)
         CameraRuntime.previewView = createPreviewView()
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         CameraRuntime.update {
@@ -168,7 +175,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        if (startupBlockedByMissingCameraPermission) return START_NOT_STICKY
+        if (startupBlockedByMissingCameraPermission || terminating) return START_NOT_STICKY
         if (intent?.action == ACTION_SELECT_CAMERA) {
             selectCamera(intent.getStringExtra(EXTRA_CAMERA_ID))
             return START_STICKY
@@ -186,30 +193,56 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             if (!CameraRuntime.state.value.privacyMode && media == null) startLocalPreview()
             return START_STICKY
         }
-        if (initializing) {
+        if (initializing || runtimeJob?.isCompleted == false) {
             return START_STICKY
         }
         credential = storedCredential
         api = BeaconApi(BuildConfig.BEACON_API_URL)
         CameraRuntime.update {
             it.copy(
-                cameraEnabled = !privacyGate.privacyEnabled,
-                device = DeviceLifecycle.Online,
+                cameraEnabled = false,
+                device = DeviceLifecycle.Offline,
                 diagnostic = "Connecting to Beacon",
                 pairingRequired = false,
             )
         }
         initializing = true
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) { rotateCredentialIfDue() }
+        authorizationRecovery = true
+        runtimeJob = lifecycleScope.launch {
+            val original = credential
+            val rotation = withContext(Dispatchers.IO) { attemptCredentialRotation(original) }
+            val store = CredentialStore(this@CameraForegroundService)
+            val active = when (rotation) {
+                is RotationResult.Changed -> rotation.credential
+                else -> original
+            }
+            // Local disconnect/re-pair can run while HTTP is in flight. Never
+            // publish or use a credential that is no longer durably installed.
+            if (store.read() != active) {
+                initializing = false
+                stopCamera()
+                return@launch
+            }
+            credential = active
             val privacyVersion = privacyGate.version
             val synchronization =
                 withContext(Dispatchers.IO) {
                     runCatching { api.syncCameras(credential, enumerateCameraSources()) }
                 }
-            if (synchronization.exceptionOrNull() is AuthorizationLostException && rejections.reject()) {
+            // Recheck after the network wait too, before opening the camera.
+            if (store.read() != active) {
                 initializing = false
-                requirePairing()
+                stopCamera()
+                return@launch
+            }
+            val authorization = when {
+                synchronization.isSuccess -> StartupAuthorization.Accepted
+                synchronization.exceptionOrNull() is AuthorizationLostException -> StartupAuthorization.Denied
+                else -> StartupAuthorization.Unavailable
+            }
+            if (recoveryGate.decide(authorization, store.hasPendingRotation(), rotation) == RecoveryDecision.Retire) {
+                initializing = false
+                retirePairing(active)
                 return@launch
             }
             val synchronized = synchronization.getOrNull()
@@ -221,12 +254,11 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                         diagnostic = "Backend unavailable; retrying camera registration",
                     )
                 }
-                lifecycleScope.launch {
-                    delay(2_000)
-                    startRuntimeAgain()
-                }
+                scheduleRuntimeRetry(if (store.hasPendingRotation()) 30_000 else 2_000)
                 return@launch
             }
+            authorizationRecovery = false
+            lastRotationCheck = SystemClock.elapsedRealtime()
             cameras =
                 synchronized.cameras.map {
                     RegisteredCameraSource(it.id, it.sourceKey, it.name, it.facing)
@@ -285,28 +317,19 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                     }
                 when (accepted) {
                     true -> {
-                        rejections.accept()
                         val settings = withContext(Dispatchers.IO) {
                             runCatching { api.motionSettings(credential) }
                         }
                         if (settings.exceptionOrNull() is AuthorizationLostException) {
-                            if (rejections.reject()) {
-                                requirePairing()
-                                break
-                            }
+                            requirePairing()
+                            break
                         }
                         settings.onSuccess { motionSettings = it }
                             .onFailure { Log.w(LOG_TAG, "event=motion_settings_sync_failed") }
                     }
                     false -> {
-                        if (rejections.reject()) {
-                            requirePairing()
-                            break
-                        }
-                        signaling?.requestReconnect()
-                        CameraRuntime.update {
-                            it.copy(diagnostic = "Checking this device's connection")
-                        }
+                        requirePairing()
+                        break
                     }
                     null -> {
                         signaling?.requestReconnect()
@@ -320,13 +343,17 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 }
                 // A camera that never restarts still swaps its credential about monthly. Wait for a moment with
                 // no live viewers, because the signaling connection is rebuilt with the new credential (V22).
-                if (SystemClock.elapsedRealtime() - lastRotationCheck > ROTATION_CHECK_INTERVAL_MS && sessions.isEmpty()) {
-                    lastRotationCheck = SystemClock.elapsedRealtime()
-                    if (withContext(Dispatchers.IO) { rotateCredentialIfDue() }) {
-                        signaling?.disconnect(emptyList())
-                        signaling = null
-                        startSignaling()
-                    }
+                val pendingRotation = CredentialStore(this@CameraForegroundService).hasPendingRotation()
+                val elapsed = SystemClock.elapsedRealtime() - lastRotationCheck
+                val checkDue = elapsed >= if (pendingRotation) 30_000L else ROTATION_CHECK_INTERVAL_MS
+                if (checkDue && sessions.isEmpty() &&
+                    !CameraRuntime.state.value.recordingActive && activeClipUploads.get() == 0 &&
+                    !privacyGate.requestInFlight
+                ) {
+                    // Re-enter the single initialization path. Do not commit a
+                    // replacement while a new viewer can join the old socket.
+                    restartForAuthorization()
+                    return@launch
                 }
                 delay(30_000)
             }
@@ -336,14 +363,19 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
 
     private var lastRotationCheck = SystemClock.elapsedRealtime()
 
-    /** Saves a replacement credential before using it; any failure leaves the working one in place. */
-    private fun rotateCredentialIfDue(): Boolean {
-        val replacement = runCatching { api.rotateCredential(credential) }.getOrNull() ?: return false
-        return runCatching {
-            CredentialStore(this).save(replacement)
-            credential = replacement
-            true
-        }.getOrDefault(false)
+    private fun attemptCredentialRotation(current: String): RotationResult {
+        val store = CredentialStore(this)
+        val transport = object : RotationTransport {
+            override fun prepare(current: String, candidate: String) = api.prepareRotation(current, candidate)
+            override fun commit(candidate: String) = api.commitRotation(candidate)
+        }
+        return CredentialRotationCoordinator(store, transport) {
+            val bytes = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+            android.util.Base64.encodeToString(
+                bytes,
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP,
+            )
+        }.rotate(current)
     }
 
     private fun batteryPercent(): Int? =
@@ -366,6 +398,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         relayOnly: Boolean,
         canListen: Boolean,
     ) {
+        if (authorizationRecovery || terminating) return
         val firstViewer = sessions.isEmpty()
         sessions.remove(connectionId)?.close()
         val sharedMedia = media ?: startLocalPreview() ?: return
@@ -434,6 +467,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     @android.annotation.SuppressLint("ApplySharedPref")
     private fun applyPrivacyState() {
         val enabled = privacyGate.privacyEnabled
+        val recovering = authorizationRecovery || terminating
         val changed = enabled != CameraRuntime.state.value.privacyMode
         if (enabled || changed) {
             sessions.keys.toList().forEach(::closeViewer)
@@ -452,12 +486,17 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         CameraRuntime.update {
             it.copy(
                 activeViewers = sessions.size,
-                cameraEnabled = !enabled && media != null,
-                device = if (enabled) DeviceLifecycle.Disabled else DeviceLifecycle.Idle,
+                cameraEnabled = !recovering && !enabled && media != null,
+                device = when {
+                    enabled -> DeviceLifecycle.Disabled
+                    recovering -> DeviceLifecycle.Offline
+                    else -> DeviceLifecycle.Idle
+                },
                 diagnostic =
                     when {
                         privacyGate.pendingPause -> "Camera and microphone are off; waiting to sync privacy"
                         enabled -> "Privacy mode is on"
+                        recovering -> "Checking this device's connection"
                         else -> "Ready for viewers"
                     },
                 privacyMode = enabled,
@@ -466,7 +505,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             )
         }
         if (!enabled) startLocalPreview()
-        showForegroundStatus(captureActive = !enabled)
+        showForegroundStatus(captureActive = !enabled && !authorizationRecovery && !terminating)
     }
 
     override fun onTalkState(connectionId: String, active: Boolean) {
@@ -478,10 +517,13 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     override fun onAuthorizationLost() {
-        if (rejections.reject()) requirePairing() else signaling?.requestReconnect()
+        if (authorizationRecovery || terminating) return
+        requirePairing()
     }
 
     override fun onDestroy() {
+        terminating = true
+        runtimeJob?.cancel()
         signaling?.disconnect(sessions.keys)
         signaling = null
         sessions.values.forEach(WebRtcCameraSession::close)
@@ -515,6 +557,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun updateRuntime(reason: String) {
+        if (authorizationRecovery || terminating) return
         CameraRuntime.update {
             it.copy(
                 activeViewers = sessions.size,
@@ -524,10 +567,22 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         }
     }
 
-    private val rejections = RejectedCredentialTracker()
+    private val recoveryGate = CredentialRecoveryGate()
 
     private fun requirePairing() {
-        CredentialStore(this).clear()
+        // A runtime rejection is a reason to recheck both credentials, not
+        // permission to erase the encrypted journal. Startup verifies current
+        // and, where necessary, candidate before retiring the pairing.
+        if (!authorizationRecovery && !terminating) restartForAuthorization()
+    }
+
+    private fun retirePairing(expected: String) {
+        // The repository compare protects a new pairing installed during sync.
+        val store = CredentialStore(this)
+        if (!store.clearIfCurrent(expected)) {
+            stopCamera()
+            return
+        }
         CameraRuntime.update {
             it.copy(
                 cameraEnabled = false,
@@ -539,7 +594,46 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         stopCamera()
     }
 
+    private fun restartForAuthorization() {
+        if (terminating) return
+        authorizationRecovery = true
+        signaling?.disconnect(sessions.keys)
+        signaling = null
+        signalingOnline = false
+        sessions.values.forEach(WebRtcCameraSession::close)
+        sessions.clear()
+        captureGeneration += 1
+        media?.close()
+        media = null
+        selectedCamera = null
+        motionSettings = emptyMap()
+        CameraRuntime.update {
+            it.copy(
+                cameraEnabled = false,
+                recordingActive = false,
+                activeViewers = 0,
+                sourceLifecycle = CameraSourceLifecycle.Disabled,
+                device = DeviceLifecycle.Offline,
+                diagnostic = "Checking this device's connection",
+            )
+        }
+        showForegroundStatus(captureActive = false, recordingActive = false)
+        runtimeJob?.cancel()
+        initializing = false
+        scheduleRuntimeRetry(2_000)
+    }
+
+    private fun scheduleRuntimeRetry(waitMs: Long) {
+        val previous = runtimeJob
+        lifecycleScope.launch {
+            delay(waitMs)
+            previous?.join()
+            startRuntimeAgain()
+        }
+    }
+
     private fun stopCamera() {
+        terminating = true
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -563,6 +657,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun startSignaling() {
+        if (authorizationRecovery || terminating) return
         val camera = selectedCamera ?: return
         signaling =
             CameraSignalingClient(
@@ -575,7 +670,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun startLocalPreview(): CameraMediaSource? {
-        if (privacyGate.privacyEnabled) return null
+        if (authorizationRecovery || terminating || privacyGate.privacyEnabled) return null
         media?.let { return it }
         val activeCamera = selectedCamera ?: return null
         val preview = CameraRuntime.previewView ?: createPreviewView().also {
@@ -631,7 +726,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 }
                     .onFailure { error ->
                         if (error is AuthorizationLostException) {
-                            if (rejections.reject()) withContext(Dispatchers.Main) { requirePairing() }
+                            withContext(Dispatchers.Main) { if (generation == captureGeneration) requirePairing() }
                         } else {
                             Log.w(LOG_TAG, "event=motion_report_failed")
                         }
@@ -672,6 +767,10 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 maxDurationMs,
                 shouldCaptureAudio(hasMicrophonePermission()),
             ) { durationMs, success ->
+                if (generation != captureGeneration || authorizationRecovery || terminating) {
+                    outputFile.delete()
+                    return@startClipRecording
+                }
                 CameraRuntime.update {
                     it.copy(
                         recordingActive = false,
@@ -679,18 +778,23 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                     )
                 }
                 showForegroundStatus(captureActive = !privacyGate.privacyEnabled, recordingActive = false)
+                activeClipUploads.incrementAndGet()
                 lifecycleScope.launch(Dispatchers.IO) {
-                    if (generation != captureGeneration) {
-                        outputFile.delete()
-                        reportRecordingFailure(recordingId, "abandoned")
-                        return@launch
-                    }
-                    if (success) {
-                        uploadRequestedClip(recordingId, outputFile, durationMs)
-                    } else {
-                        outputFile.delete()
-                        Log.w(LOG_TAG, "event=motion_clip_capture_failed")
-                        reportRecordingFailure(recordingId, "capture_failed")
+                    try {
+                        if (generation != captureGeneration) {
+                            outputFile.delete()
+                            reportRecordingFailure(recordingId, "abandoned")
+                            return@launch
+                        }
+                        if (success) {
+                            uploadRequestedClip(recordingId, outputFile, durationMs)
+                        } else {
+                            outputFile.delete()
+                            Log.w(LOG_TAG, "event=motion_clip_capture_failed")
+                            reportRecordingFailure(recordingId, "capture_failed")
+                        }
+                    } finally {
+                        activeClipUploads.decrementAndGet()
                     }
                 }
             }
@@ -705,6 +809,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private suspend fun uploadRequestedClip(recordingId: String, file: File, durationMs: Long) {
+        val requestCredential = credential
         val encryptedFile = File(cacheDir, "beacon-rec-$recordingId.encrypted")
         runCatching {
             val encrypted = encryptClip(file, encryptedFile)
@@ -732,7 +837,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             Log.w(LOG_TAG, "event=motion_clip_upload_failed")
             runCatching { api.failRecording(credential, recordingId, "upload_failed") }
             if (error is AuthorizationLostException) {
-                withContext(Dispatchers.Main) { requirePairing() }
+                withContext(Dispatchers.Main) { if (credential == requestCredential) requirePairing() }
             }
         }
         file.delete()
@@ -740,12 +845,13 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun reportRecordingFailure(recordingId: String, reason: String) {
+        val requestCredential = credential
         lifecycleScope.launch(Dispatchers.IO) {
-            runCatching { api.failRecording(credential, recordingId, reason) }
+            runCatching { api.failRecording(requestCredential, recordingId, reason) }
                 .onFailure { error ->
                     Log.w(LOG_TAG, "event=recording_failure_report_failed")
                     if (error is AuthorizationLostException) {
-                        withContext(Dispatchers.Main) { requirePairing() }
+                        withContext(Dispatchers.Main) { if (credential == requestCredential) requirePairing() }
                     }
                 }
         }
@@ -792,6 +898,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             ContextCompat.getMainExecutor(this).execute { selectCamera(cameraId) }
             return
         }
+        if (authorizationRecovery || terminating) return
         val next = cameras.find { it.id == cameraId } ?: return
         if (next.id == selectedCamera?.id) return
         signaling?.disconnect(sessions.keys)
@@ -833,7 +940,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun startRuntimeAgain() {
-        if (signaling == null && !initializing) {
+        if (!terminating && signaling == null && !initializing && runtimeJob?.isCompleted != false) {
             onStartCommand(Intent(this, CameraForegroundService::class.java), 0, 0)
         }
     }
@@ -841,16 +948,21 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     private fun setLocalPrivacy(enabled: Boolean) {
         val change = privacyGate.begin(enabled) ?: return
         applyPrivacyState()
-        if (!::credential.isInitialized || !::api.isInitialized) {
+        if (authorizationRecovery || terminating || !::credential.isInitialized || !::api.isInitialized) {
             privacyGate.fail(change)
             applyPrivacyState()
             return
         }
+        val requestCredential = credential
         lifecycleScope.launch {
             val result =
                 withContext(Dispatchers.IO) {
-                    runCatching { api.setPrivacyMode(credential, enabled) }
+                    runCatching { api.setPrivacyMode(requestCredential, enabled) }
                 }
+            if (credential != requestCredential || authorizationRecovery || terminating) {
+                if (privacyGate.fail(change)) applyPrivacyState()
+                return@launch
+            }
             result.onSuccess {
                 if (privacyGate.complete(change, it)) applyPrivacyState()
             }.onFailure { error ->

@@ -5,11 +5,12 @@ import type { AppConfig } from './config.js';
 import { GUEST_LINK_COOKIE } from './guest-routes.js';
 import { BROWSER_CAMERA_COOKIE } from './enrollment-routes.js';
 import { hashSecret } from './security.js';
+import type { RateLimiter } from './rate-limit.js';
 import type { HouseholdEventHub } from './household-events.js';
 import type { IceServer } from './signaling.js';
 import { SignalingHub } from './signaling.js';
 import type { MilestoneStore } from './store.js';
-import { createTurnCredential } from './turn-credentials.js';
+import { createTurnCredential, reserveTurnPair } from './turn-credentials.js';
 
 const querySchema = z.discriminatedUnion('role', [
   z.object({ cameraId: z.string().uuid(), role: z.literal('device') }),
@@ -29,6 +30,7 @@ export function registerSignaling(
   app: FastifyInstance,
   config: AppConfig,
   store: MilestoneStore,
+  limiter: RateLimiter,
   householdEvents?: HouseholdEventHub,
 ): SignalingHub {
   const hub = new SignalingHub(
@@ -144,6 +146,7 @@ export function registerSignaling(
             await connectGuestViewer(
               hub,
               store,
+              limiter,
               socket,
               request,
               guestToken,
@@ -215,6 +218,14 @@ export function registerSignaling(
           socket.close(4003, 'Connection rejected');
           return;
         }
+        const budgetContext = {
+          cameraId: camera.cameraId,
+          householdId: camera.householdId,
+          principal: `user:${session.userId}`,
+          guest: false,
+          source: request.ip,
+        };
+        let rejectionReason = 'camera_offline';
         const admitted = hub.connectViewer(
           camera.cameraId,
           camera.publicCameraId,
@@ -222,6 +233,12 @@ export function registerSignaling(
           camera.canTalk,
           session.id,
           camera.canListen,
+          {
+            reserveIce: () => reserveTurnPair(limiter, budgetContext),
+            onRejected: (reason) => {
+              rejectionReason = reason;
+            },
+          },
         );
         const sessionHash = hashSecret(sessionToken);
         if (admitted) {
@@ -248,7 +265,16 @@ export function registerSignaling(
           ipAddress: request.ip,
           success: admitted,
           userId: session.userId,
-          ...(admitted ? {} : { metadata: { reason: 'camera_offline' } }),
+          ...(admitted
+            ? {}
+            : {
+                metadata: {
+                  reason:
+                    rejectionReason === 'camera_unavailable'
+                      ? 'camera_offline'
+                      : rejectionReason,
+                },
+              }),
           ...(query.data.viewerSessionId
             ? { viewerSessionId: query.data.viewerSessionId }
             : {}),
@@ -290,6 +316,7 @@ function createIceServers(
 async function connectGuestViewer(
   hub: SignalingHub,
   store: MilestoneStore,
+  limiter: RateLimiter,
   socket: import('ws').WebSocket,
   request: FastifyRequest,
   guestToken: string,
@@ -313,6 +340,14 @@ async function connectGuestViewer(
     socket.close(4003, 'Connection rejected');
     return;
   }
+  const budgetContext = {
+    cameraId: camera.cameraId,
+    householdId: camera.householdId,
+    principal: `guest:${tokenHash}`,
+    guest: true,
+    source: request.ip,
+  };
+  let rejectionReason = 'camera_offline';
   const admitted = hub.connectViewer(
     camera.cameraId,
     camera.publicCameraId,
@@ -320,6 +355,12 @@ async function connectGuestViewer(
     camera.canTalk,
     undefined,
     camera.canListen,
+    {
+      reserveIce: () => reserveTurnPair(limiter, budgetContext),
+      onRejected: (reason) => {
+        rejectionReason = reason;
+      },
+    },
   );
   if (admitted) {
     monitorAuthorization(socket, async () =>
@@ -339,7 +380,13 @@ async function connectGuestViewer(
     ipAddress: request.ip,
     metadata: admitted
       ? { guest: 'true' }
-      : { guest: 'true', reason: 'camera_offline' },
+      : {
+          guest: 'true',
+          reason:
+            rejectionReason === 'camera_unavailable'
+              ? 'camera_offline'
+              : rejectionReason,
+        },
     success: admitted,
     ...(viewerSessionId ? { viewerSessionId } : {}),
   });

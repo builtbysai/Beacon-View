@@ -1,0 +1,9 @@
+# ADR 0130: Budget fresh TURN credential issuance
+
+Status: proposed.
+
+View's relay already caps concurrent allocations and bandwidth. The signaling service also limits viewers per camera and ICE restarts per connection. Because each fresh negotiation or restart mints two independent random TURN usernames, neither existing signaling check alone limits credential issuance across reconnects, browser sessions, authenticated accounts or guest link viewers.
+
+Reserve each fresh viewer/device credential pair after authorization, camera readiness and the existing camera concurrency check; reserve again before an allowed ICE restart. Apply rolling one-minute budgets of 24 pairs per account or 12 per guest link, 32 per camera, 64 per household, 80 per source address and 120 service-wide. Per-principal sustained budgets are 120 account/60 guest pairs per ten minutes. An atomic reservation charges all budgets only if every budget has room. Rejected, offline or unauthorized attempts cannot drain a shared budget. User identity, validated guest-link hash, camera and household identifiers are server derived; reconnecting with another browser session doesn't reset the account budget.
+
+A capacity-rejected viewer receives the non-authorization close code 4008 and a distinct audit reason; existing clients may retry. Denied ICE restarts do not close a healthy session or issue credentials; normal retry behavior resumes after capacity is available. Existing streams, expiration, independent per-peer credentials and coturn settings remain unchanged. The limiter is process-local, matching the single API instance; this bounds new credential issuance, not guaranteed relay availability, and is not a substitute for the actual allocation caps. Do not restart TURN, change its configuration or claim cross-network qualification from the synthetic signaling tests.

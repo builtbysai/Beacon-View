@@ -105,16 +105,10 @@
     scroll-padding-inline: 24px;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
-    background: color-mix(
-      in srgb,
-      var(--bg-canvas) 94%,
-      transparent
-    ) !important;
+    background: var(--bg-canvas) !important;
     border: 0 !important;
     border-bottom: 1px solid var(--border-subtle) !important;
     box-shadow: 0 4px 14px rgba(16, 24, 40, 0.025);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
   }
 
   .settings-jump::-webkit-scrollbar {

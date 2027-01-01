@@ -36,6 +36,29 @@ export class RateLimiter {
     return true;
   }
 
+  /** A rejected narrow budget must not spend a shared budget. All buckets
+   * are evaluated synchronously before any allowed request is recorded. */
+  takeAll(
+    budgets: readonly { key: string; limit: number; windowMs: number }[],
+    now = Date.now(),
+  ): boolean {
+    const entries = budgets.map(({ key, limit, windowMs }) => {
+      const cutoff = now - windowMs;
+      const attempts = (this.#entries.get(key) ?? []).filter(
+        (attempt) => attempt > cutoff,
+      );
+      return { key, limit, attempts };
+    });
+    if (entries.some(({ attempts, limit }) => attempts.length >= limit)) {
+      return false;
+    }
+    for (const { key, attempts } of entries) {
+      attempts.push(now);
+      this.#entries.set(key, attempts);
+    }
+    return true;
+  }
+
   #sweep(now = Date.now()): void {
     const cutoff = now - STALE_THRESHOLD_MS;
     for (const [key, attempts] of this.#entries) {

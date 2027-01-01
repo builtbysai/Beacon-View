@@ -1,7 +1,11 @@
 import { QRCodeSVG } from 'qrcode.react';
+import { useEffect, useState } from 'react';
+import { ShareSetupLink } from './ShareSetupLink';
 import { ModalDialog } from './ModalDialog';
-import { browserCameraSetupLink, pairingLink } from './app-navigation';
+import { pairingLink } from './app-navigation';
+import { BrowserSetupOption } from './BrowserSetupOption';
 import type { PairingLifecycle } from './lifecycle';
+import { pairingTime } from './pairing-time';
 import { Icon } from './Icon';
 import './PairingDialog.css';
 
@@ -10,7 +14,7 @@ type PairingDialogProps = {
   code: string;
   error: string;
   state: PairingLifecycle;
-  onCopyError: () => void;
+  expiresAt: number;
   onDismiss: () => void;
   onRetry: () => void;
   reconnecting?: boolean;
@@ -21,11 +25,19 @@ export function PairingDialog({
   code,
   error,
   state,
-  onCopyError,
+  expiresAt,
   onDismiss,
   onRetry,
   reconnecting = false,
 }: PairingDialogProps) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!code) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [code]);
+  const time = pairingTime(expiresAt, Math.max(now, Date.now()));
+  const expired = Boolean(code) && time.expired;
   return (
     <ModalDialog labelledBy="pair-title" onDismiss={onDismiss}>
       <section aria-labelledby="pair-title" className="pair-modal">
@@ -49,12 +61,12 @@ export function PairingDialog({
               <p>
                 {reconnecting
                   ? 'On the disconnected Android camera, scan this code to restore its existing settings.'
-                  : 'Open this one-time setup link on an Android device or any browser with a camera.'}
+                  : 'Scan or share this one-time setup link on the camera device.'}
               </p>
             </div>
 
-            {code ? (
-              <div className="pairbody" role="status">
+            {code && !expired ? (
+              <div className="pairbody">
                 <div className="pair-qr">
                   <QRCodeSVG
                     aria-label="Beacon pairing QR code"
@@ -70,37 +82,38 @@ export function PairingDialog({
                 <div className="pair-code">
                   <h3>One-time pairing code</h3>
                   <div className="big">{code}</div>
-                  <p>Expires in 10 minutes</p>
-                  <button
-                    className="btn secondary"
-                    onClick={() => {
-                      navigator.clipboard
-                        .writeText(pairingLink(code))
-                        .catch(onCopyError);
-                    }}
-                  >
-                    Copy setup link
-                  </button>
-                  {!reconnecting && (
-                    <button
-                      className="btn secondary"
-                      onClick={() => {
-                        navigator.clipboard
-                          .writeText(browserCameraSetupLink(code))
-                          .catch(onCopyError);
-                      }}
-                    >
-                      Copy browser camera link
-                    </button>
-                  )}
-                  {!reconnecting && (
-                    <p className="pair-link-hint">
-                      Send the browser camera link to a device you own. It opens
-                      Camera Mode without signing in; the one-time code pairs it
-                      to your account.
-                    </p>
-                  )}
+                  <p role="timer">Expires in {time.remaining}</p>
+                  <ShareSetupLink
+                    primary
+                    key={pairingLink(code)}
+                    url={pairingLink(code)}
+                    expiresAt={expiresAt}
+                    disabled={busy || state !== 'waiting'}
+                  />
                 </div>
+                {!reconnecting && (
+                  <BrowserSetupOption
+                    key={code}
+                    code={code}
+                    expiresAt={expiresAt}
+                    disabled={busy || state !== 'waiting'}
+                  />
+                )}
+                <p className="pair-waiting" role="status">
+                  Waiting for the camera to connect.
+                </p>
+              </div>
+            ) : expired ? (
+              <div className="pair-error" role="status">
+                <p>This code expired.</p>
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={busy}
+                  onClick={onRetry}
+                >
+                  Get a new code
+                </button>
               </div>
             ) : error ? (
               <div className="pair-error" role="alert">

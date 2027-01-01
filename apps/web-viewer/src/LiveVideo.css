@@ -341,3 +341,13 @@ html.android-pip video {
   width: 100vw;
   z-index: 2147483647;
 }
+
+/* Reconnect is drawn over the dark player even when the app theme is light. */
+.live-footer button.live-reconnect-action {
+  background: #191c20;
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #fff;
+}
+.live-footer button.live-reconnect-action:hover {
+  background: #292e35;
+}

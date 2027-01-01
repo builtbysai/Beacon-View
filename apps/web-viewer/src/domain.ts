@@ -7,6 +7,7 @@ export interface User {
   emailVerified?: boolean;
   googleLinked?: boolean;
   hasPassword?: boolean;
+  hasPasskeys?: boolean;
 }
 
 export type HouseholdRole = 'owner' | 'admin' | 'viewer' | 'guest';
@@ -14,6 +15,24 @@ export type HouseholdRole = 'owner' | 'admin' | 'viewer' | 'guest';
 export interface HouseholdSession {
   id: string;
   role: HouseholdRole;
+}
+
+/** An incomplete or unrecognized server response grants no workspace role. */
+export function validatedHouseholdSession(
+  value: unknown,
+): HouseholdSession | null {
+  if (!value || typeof value !== 'object') return null;
+  const { id, role } = value as { id?: unknown; role?: unknown };
+  if (
+    typeof id !== 'string' ||
+    !id.trim() ||
+    (role !== 'owner' &&
+      role !== 'admin' &&
+      role !== 'viewer' &&
+      role !== 'guest')
+  )
+    return null;
+  return { id, role };
 }
 
 export interface Camera {

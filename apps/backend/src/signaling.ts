@@ -32,6 +32,9 @@ const messageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ connectionId: z.string().uuid(), type: z.literal('connected') }),
   z.object({ connectionId: z.string().uuid(), type: z.literal('disconnect') }),
+  // Camera-wide, because a viewer may still be waiting for capture/SDP.
+  // Its camera identity comes from the authenticated producer socket, never the payload.
+  z.object({ type: z.literal('device-stopped') }).strict(),
   z.object({
     connectionId: z.string().uuid(),
     type: z.literal('ice-restart'),
@@ -49,6 +52,14 @@ const messageSchema = z.discriminatedUnion('type', [
 type SignalingMessage = z.infer<typeof messageSchema>;
 type PeerRole = 'device' | 'viewer';
 
+type ViewerRejection =
+  'camera_unavailable' | 'camera_stopped' | 'camera_busy' | 'turn_capacity';
+
+interface ViewerAdmission {
+  reserveIce: () => boolean;
+  onRejected?: (reason: ViewerRejection) => void;
+}
+
 /** Live-view limits (V20). A session description is a few kilobytes and
  * trickled ICE candidates arrive in tens, so these leave real use alone. */
 const MAX_VIEWERS_PER_CAMERA = 8;
@@ -57,6 +68,11 @@ const MESSAGE_WINDOW_MS = 10_000;
 /** A viewer may ask for an ICE restart this often (V21, V65). */
 const MIN_ICE_RESTART_INTERVAL_MS = 5_000;
 const MAX_MESSAGES_PER_WINDOW = 200;
+/** A recent, confirmed Stop can also reach viewers whose peer failed just
+ * before the final signaling message. This is transient, bounded state, not
+ * an inference from an offline camera or durable device configuration. */
+const STOP_NOTICE_TTL_MS = 15 * 60_000;
+const MAX_STOP_NOTICES = 4_096;
 
 interface DevicePeer {
   householdId?: string | undefined;
@@ -75,6 +91,7 @@ interface ActiveSession {
   publicCameraId: string;
   sessionId?: string | undefined;
   lastIceRestartAt: number;
+  reserveIce: () => boolean;
   startedAt: number;
   timeout: NodeJS.Timeout | null;
   viewer: WebSocket;
@@ -104,6 +121,10 @@ export class SignalingHub {
   readonly #sessions = new Map<string, ActiveSession>();
   readonly #cameraSessions = new Map<string, Set<string>>();
   readonly #talkOwners = new Map<string, string>();
+  readonly #stoppedCameras = new Map<
+    string,
+    { publicCameraId: string; expiresAt: number }
+  >();
 
   constructor(
     private readonly createViewerIceServers: () => IceServer[],
@@ -140,16 +161,17 @@ export class SignalingHub {
         role: 'device',
       });
     }
+    this.#stoppedCameras.delete(cameraId);
     this.#devices.set(cameraId, { householdId, publicCameraId, socket });
     if (existing) existing.socket.close(4001, 'Device connection replaced');
-    this.#listen(socket, 'device');
+    this.#listen(socket, 'device', cameraId);
     socket.once('close', () => {
       if (this.#devices.get(cameraId)?.socket !== socket) return;
       this.#devices.delete(cameraId);
       this.#cleanupCamera(cameraId, 'camera_disconnected');
       if (householdId) this.onProducerState(householdId, publicCameraId, false);
     });
-    this.#send(socket, { type: 'device-ready' });
+    this.#send(socket, { supportsCameraStop: true, type: 'device-ready' });
     this.onDiagnostic({
       event: 'device_ready',
       publicCameraId,
@@ -165,19 +187,33 @@ export class SignalingHub {
     canTalk = true,
     sessionId?: string,
     canListen = true,
+    admission?: ViewerAdmission,
   ): boolean {
     const device = this.#devices.get(cameraId);
     if (!device) {
       // Not 4003: the apps read that as "your authorization was lost" and sign
       // the person out, but this camera is simply offline or paused (V67).
-      this.#reject(socket, 'camera_unavailable', 4004);
+      const stopped = this.#stoppedCameras.get(cameraId);
+      const confirmedStop = stopped && stopped.expiresAt > Date.now();
+      if (stopped && !confirmedStop) this.#stoppedCameras.delete(cameraId);
+      const reason = confirmedStop ? 'camera_stopped' : 'camera_unavailable';
+      admission?.onRejected?.(reason);
+      this.#reject(socket, reason, 4004);
       return false;
     }
     // One camera phone can encode and upload only so many streams (V20).
     if (
       (this.#cameraSessions.get(cameraId)?.size ?? 0) >= MAX_VIEWERS_PER_CAMERA
     ) {
+      admission?.onRejected?.('camera_busy');
       this.#reject(socket, 'camera_busy', 4008);
+      return false;
+    }
+    // Only an otherwise admissible viewer may spend a credential budget.
+    const reserveIce = admission?.reserveIce ?? (() => true);
+    if (!reserveIce()) {
+      admission?.onRejected?.('turn_capacity');
+      this.#reject(socket, 'turn_capacity', 4008);
       return false;
     }
     const connectionId = randomUUID();
@@ -192,6 +228,7 @@ export class SignalingHub {
       publicCameraId,
       sessionId,
       lastIceRestartAt: 0,
+      reserveIce,
       startedAt: Date.now(),
       timeout: null,
       viewer: socket,
@@ -241,6 +278,7 @@ export class SignalingHub {
       peer.socket.close(1001, 'Server shutdown');
     }
     this.#devices.clear();
+    this.#stoppedCameras.clear();
   }
 
   get activeSessionCount(): number {
@@ -276,6 +314,7 @@ export class SignalingHub {
       | 'device_revoked'
       | 'source_restart',
   ): void {
+    this.#clearStopNotice(publicCameraId);
     const deviceEntries = [...this.#devices.entries()].filter(
       ([, device]) => device.publicCameraId === publicCameraId,
     );
@@ -298,6 +337,7 @@ export class SignalingHub {
   }
 
   setPrivacyMode(publicCameraId: string, enabled: boolean): void {
+    this.#clearStopNotice(publicCameraId);
     const device = [...this.#devices.values()].find(
       (candidate) => candidate.publicCameraId === publicCameraId,
     );
@@ -346,7 +386,41 @@ export class SignalingHub {
     return device.socket.readyState === device.socket.OPEN;
   }
 
-  #listen(socket: WebSocket, role: PeerRole): void {
+  #clearStopNotice(publicCameraId: string): void {
+    for (const [cameraId, stopped] of this.#stoppedCameras) {
+      if (stopped.publicCameraId === publicCameraId)
+        this.#stoppedCameras.delete(cameraId);
+    }
+  }
+
+  #stopSharing(cameraId: string, socket: WebSocket): void {
+    const device = this.#devices.get(cameraId);
+    // A replaced producer may still have enqueued messages. It must never
+    // end the new producer's sessions or create a false stopped notice.
+    if (!device || device.socket !== socket) {
+      this.#send(socket, { code: 'invalid_connection', type: 'error' });
+      return;
+    }
+    this.#devices.delete(cameraId);
+    this.#stoppedCameras.set(cameraId, {
+      publicCameraId: device.publicCameraId,
+      expiresAt: Date.now() + STOP_NOTICE_TTL_MS,
+    });
+    if (this.#stoppedCameras.size > MAX_STOP_NOTICES) {
+      const oldest = this.#stoppedCameras.keys().next().value;
+      if (oldest !== undefined) this.#stoppedCameras.delete(oldest);
+    }
+    for (const connectionId of [
+      ...(this.#cameraSessions.get(cameraId) ?? []),
+    ]) {
+      this.#cleanup(connectionId, socket, 'camera_stopped');
+    }
+    if (device.householdId)
+      this.onProducerState(device.householdId, device.publicCameraId, false);
+    socket.close(1000, 'Camera mode stopped');
+  }
+
+  #listen(socket: WebSocket, role: PeerRole, cameraId?: string): void {
     const arrivals: number[] = [];
     socket.on('message', (data) => {
       if (typeof data !== 'string' && !Buffer.isBuffer(data)) return;
@@ -375,11 +449,23 @@ export class SignalingHub {
         this.#send(socket, { code: 'invalid_message', type: 'error' });
         return;
       }
+      if (parsed.data.type === 'device-stopped') {
+        if (role !== 'device' || cameraId === undefined) {
+          this.#send(socket, { code: 'invalid_message', type: 'error' });
+          return;
+        }
+        this.#stopSharing(cameraId, socket);
+        return;
+      }
       this.#forward(role, socket, parsed.data);
     });
   }
 
-  #forward(role: PeerRole, socket: WebSocket, message: SignalingMessage): void {
+  #forward(
+    role: PeerRole,
+    socket: WebSocket,
+    message: Exclude<SignalingMessage, { type: 'device-stopped' }>,
+  ): void {
     const session = this.#sessions.get(message.connectionId);
     if (
       !session ||
@@ -401,6 +487,8 @@ export class SignalingHub {
       // quietly because an error would end the session.
       const now = Date.now();
       if (now - session.lastIceRestartAt < MIN_ICE_RESTART_INTERVAL_MS) return;
+      // A denied renewal never closes a working connection or mints a new credential.
+      if (!session.reserveIce()) return;
       session.lastIceRestartAt = now;
       this.#send(session.viewer, {
         connectionId: session.connectionId,

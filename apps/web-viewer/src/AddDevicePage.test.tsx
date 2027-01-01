@@ -40,84 +40,70 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function renderPage(onUseBrowser = vi.fn()) {
+  return render(<AddDevicePage onBack={vi.fn()} onUseBrowser={onUseBrowser} />);
+}
+function another() {
+  fireEvent.click(screen.getByRole('button', { name: /Another device/ }));
+}
 describe('AddDevicePage', () => {
-  it('asks which device first and shows nothing else until it is chosen', () => {
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
+  it('asks only where the camera is, with nothing created on entry', () => {
+    renderPage();
+    expect(screen.getByRole('button', { name: /This device/ })).toBeVisible();
     expect(
-      screen.getByRole('radiogroup', {
-        name: 'Which device will be the camera?',
-      }),
+      screen.getByRole('button', { name: /Another device/ }),
     ).toBeVisible();
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
-    expect(screen.queryByText('Use this device as a camera')).toBeNull();
+    expect(screen.queryByText('Scan QR code')).toBeNull();
+    expect(screen.queryByText('Show pairing code')).toBeNull();
+    another();
+    expect(
+      screen.getByRole('heading', { name: 'Add another device' }),
+    ).toHaveFocus();
+    expect(screen.getByText('Show pairing code')).toBeVisible();
+    expect(screen.getByText('Scan QR code')).toBeVisible();
     expect(request).not.toHaveBeenCalled();
   });
-
-  it('keeps one tab stop per choice group and makes no code on arrow navigation', async () => {
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    const first = screen.getByRole('radio', { name: /Use this device/ });
-    first.focus();
-    fireEvent.keyDown(first, { key: 'ArrowRight' });
-    const mobile = screen.getByRole('radio', { name: /Phone or tablet/ });
-    expect(mobile).toHaveFocus();
-    expect(first.tabIndex).toBe(-1);
-    const android = await screen.findByRole('radio', { name: /Android phone/ });
-    fireEvent.keyDown(android, { key: 'End' });
-    expect(screen.getByRole('radio', { name: /iPhone or iPad/ })).toHaveFocus();
-    expect(request).not.toHaveBeenCalled();
-  });
-  it('opens a scanned request on its own and restores device choices on close', async () => {
+  it('opens a scanned claim directly, with no request until explicit confirmation', async () => {
     history.replaceState({}, '', '/camera-mode#beacon-claim-v1=ABCDEF1234');
     try {
-      render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
+      renderPage();
       expect(screen.getByLabelText('Camera code')).toHaveValue('ABCDEF1234');
-      expect(screen.queryByRole('radiogroup')).toBeNull();
+      expect(screen.queryByText('Show pairing code')).toBeNull();
       expect(request).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText('Change method'));
-      expect(await screen.findByRole('radiogroup')).toBeVisible();
+      fireEvent.click(screen.getByText('Back to methods'));
+      expect(await screen.findByText('Show pairing code')).toBeVisible();
     } finally {
       history.replaceState({}, '', '/');
     }
   });
-
-  it('walks through an Android phone: install the app, then show a single code on explicit request', async () => {
+  it('generates one universal QR code only on explicit request and hides competing methods', async () => {
     vi.mocked(request).mockResolvedValue({
+      id: 'synthetic-id',
       code: 'ABCD234567',
-      expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      expiresAt: new Date(Date.now() + 600000).toISOString(),
     });
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
-
-    expect(request).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText('Android download QR code')).toBeNull();
-    fireEvent.click(screen.getByText('Get the Android app'));
-    expect(screen.queryByText('Show pairing code')).toBeNull();
-    const download = await screen.findByRole('link', {
-      name: /Download for Android/,
-    });
-    expect(download).toHaveAttribute(
-      'href',
-      '/downloads/Beacon-android-0.1.0-alpha10.apk',
-    );
-    expect(screen.getByLabelText('Android download QR code')).toBeTruthy();
-    expect(request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Back to pairing'));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    renderPage();
+    another();
     fireEvent.click(screen.getByText('Show pairing code'));
     expect(await screen.findByText('ABCD234567')).toBeVisible();
-    expect(screen.queryByLabelText('Android download QR code')).toBeNull();
-    expect(request).toHaveBeenCalledWith(
-      '/api/pairing-codes',
-      expect.objectContaining({ method: 'POST' }),
+    expect(screen.getAllByLabelText('Beacon pairing QR code')).toHaveLength(1);
+    expect(screen.queryByText('Scan QR code')).toBeNull();
+    expect(screen.queryByText('Prepare a computer installer')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Share setup link' }));
+    await screen.findByText('Link copied');
+    expect(writeText).toHaveBeenCalledWith(
+      window.location.origin + '/pair?code=ABCD234567',
     );
-    expect(screen.getByText(/Set up this device as a camera/)).toBeVisible();
+    expect(request).toHaveBeenCalledTimes(1);
   });
-
-  it('asks the server to cancel the specific displayed code before clearing it', async () => {
+  it('cancels the specific code before restoring the method choices', async () => {
     vi.mocked(request)
       .mockResolvedValueOnce({ id: 'synthetic-id', code: 'TESTCODE12' })
       .mockResolvedValueOnce(undefined);
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
+    renderPage();
+    another();
     fireEvent.click(screen.getByText('Show pairing code'));
     fireEvent.click(await screen.findByText('Cancel code'));
     expect(await screen.findByText('Show pairing code')).toBeVisible();
@@ -127,8 +113,22 @@ describe('AddDevicePage', () => {
     );
     expect(screen.queryByText('TESTCODE12')).toBeNull();
   });
-
-  it('retires a late code even when the user has already switched to a different device', async () => {
+  it('leaves the code visible if cancellation fails instead of implying that it was revoked', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce({ id: 'synthetic-id', code: 'TESTCODE12' })
+      .mockRejectedValueOnce(new Error('offline'));
+    renderPage();
+    another();
+    fireEvent.click(screen.getByText('Show pairing code'));
+    fireEvent.click(await screen.findByText('Cancel code'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not cancel',
+    );
+    expect(screen.getByText('TESTCODE12')).toBeVisible();
+    expect(screen.queryByText('Scan QR code')).toBeNull();
+    vi.mocked(request).mockResolvedValueOnce(undefined);
+  });
+  it('retires a late code when leaving the page before the response', async () => {
     let finish!: (value: { id: string; code: string }) => void;
     vi.mocked(request)
       .mockReturnValueOnce(
@@ -137,11 +137,10 @@ describe('AddDevicePage', () => {
         }),
       )
       .mockResolvedValueOnce(undefined);
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
+    const view = renderPage();
+    another();
     fireEvent.click(screen.getByText('Show pairing code'));
-    fireEvent.click(screen.getByText(/Change device/));
-    fireEvent.click(screen.getByRole('radio', { name: /Use this device/ }));
+    view.unmount();
     await act(async () => {
       finish({ id: 'late-id', code: 'SYNTHETIC1' });
       await Promise.resolve();
@@ -150,71 +149,42 @@ describe('AddDevicePage', () => {
       method: 'DELETE',
       keepalive: true,
     });
-    expect(screen.queryByText('SYNTHETIC1')).toBeNull();
   });
-
-  it('says so when the Android app is not published on this server', async () => {
-    publish([]);
-    vi.mocked(request).mockResolvedValue({ code: 'ZZZZ' });
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
-    fireEvent.click(screen.getByText('Get the Android app'));
-    expect(
-      await screen.findByText(
-        'The Android app isn’t published on this server yet.',
-      ),
-    ).toBeVisible();
-  });
-
-  it('gives an iPhone or iPad the Safari route and an honest note about keeping it awake', async () => {
-    vi.mocked(request).mockResolvedValue({ code: 'IOSCODE123' });
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
-    fireEvent.click(
-      await screen.findByRole('radio', { name: /iPhone or iPad/ }),
-    );
-    fireEvent.click(screen.getByText('Show pairing code'));
-    expect(await screen.findByText('IOSCODE123')).toBeVisible();
-    expect(screen.getAllByText(/Safari/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/keep the device plugged in/)).toBeVisible();
-    expect(
-      screen.queryByRole('link', { name: /Download for Android/ }),
-    ).toBeNull();
-  });
-
-  it('offers a new code once the first one has expired', async () => {
+  it('offers a fresh code once the first expires', async () => {
     vi.useFakeTimers();
     vi.mocked(request)
       .mockResolvedValueOnce({
+        id: 'first',
         code: 'FIRSTCODE1',
-        expiresAt: new Date(Date.now() + 5_000).toISOString(),
+        expiresAt: new Date(Date.now() + 5000).toISOString(),
       })
-      .mockResolvedValueOnce({ code: 'SECONDCODE', expiresAt: undefined });
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Phone or tablet/ }));
+      .mockResolvedValueOnce({ id: 'second', code: 'SECONDCODE' })
+      .mockResolvedValue(undefined);
+    renderPage();
+    another();
     fireEvent.click(screen.getByText('Show pairing code'));
     await act(async () => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByText('FIRSTCODE1')).toBeVisible();
-    await act(async () => vi.advanceTimersByTimeAsync(6_000));
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
     fireEvent.click(screen.getByRole('button', { name: 'Get a new code' }));
     await act(async () => vi.advanceTimersByTimeAsync(100));
     expect(screen.getByText('SECONDCODE')).toBeVisible();
   });
-
-  it('starts the camera in this browser for "This device"', () => {
+  it('starts the camera on this device only when requested', () => {
     const onUseBrowser = vi.fn();
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={onUseBrowser} />);
-    fireEvent.click(screen.getByRole('radio', { name: /Use this device/ }));
+    renderPage(onUseBrowser);
+    fireEvent.click(screen.getByRole('button', { name: /This device/ }));
+    expect(onUseBrowser).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Start the camera' }));
-    expect(onUseBrowser).toHaveBeenCalled();
+    expect(onUseBrowser).toHaveBeenCalledOnce();
   });
-
-  it('shows the computer setup inside the page', async () => {
-    render(<AddDevicePage onBack={vi.fn()} onUseBrowser={vi.fn()} />);
-    fireEvent.click(screen.getByRole('radio', { name: /^Computer/ }));
+  it('keeps the prepared computer installer reachable as an optional route', async () => {
+    renderPage();
+    another();
+    fireEvent.click(screen.getByText('Prepare a computer installer'));
     expect(
       await screen.findByRole('button', { name: 'Create setup' }),
     ).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(request).not.toHaveBeenCalled();
   });
 });
