@@ -11,10 +11,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { RecordingLibrary } from './RecordingLibrary';
 
-const playback = vi.hoisted(() => ({ load: vi.fn() }));
+const playback = vi.hoisted(() => ({ load: vi.fn(), download: vi.fn() }));
 vi.mock('./recording-playback', () => ({
   loadRecordingForPlayback: playback.load,
+  extensionForRecordingMime: () => 'webm',
 }));
+vi.mock('./browser-download', () => ({ downloadBlob: playback.download }));
 
 afterEach(() => {
   cleanup();
@@ -22,6 +24,7 @@ afterEach(() => {
   Reflect.deleteProperty(URL, 'createObjectURL');
   Reflect.deleteProperty(URL, 'revokeObjectURL');
   playback.load.mockReset();
+  playback.download.mockReset();
   vi.restoreAllMocks();
   localStorage.clear();
 });
@@ -348,4 +351,85 @@ it('distinguishes initial error from empty and hides filters until clips exist',
   expect(screen.queryByRole('button', { name: 'Starred' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'View cameras' }));
   expect(onOpenCameras).toHaveBeenCalledOnce();
+});
+
+it('keeps undated clips last and limits recent clips to known elapsed times', async () => {
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const recordings = [
+    ['Bad', '../private'],
+    ['Older', new Date(now - 2 * 86400000).toISOString()],
+    ['Missing', undefined],
+    ['Recent', new Date(now - 1000).toISOString()],
+    ['Impossible', '2026-02-30T00:00:00Z'],
+    ['Ahead', new Date(now + 86400000).toISOString()],
+  ].map(([cameraName, createdAt]) => ({
+    id: cameraName,
+    cameraName,
+    deviceName: 'Fixture',
+    status: 'available',
+    createdAt,
+  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json({ recordings })),
+  );
+  render(<RecordingLibrary bookmarkStorageKey="fixture" />);
+  await screen.findByText('Recent');
+  const names = () =>
+    screen
+      .getAllByRole('listitem')
+      .map((row) => row.querySelector('strong')?.textContent);
+  expect(names()).toEqual([
+    'Ahead',
+    'Recent',
+    'Older',
+    'Bad',
+    'Missing',
+    'Impossible',
+  ]);
+  expect(
+    screen.getByText('Bad').closest('li')?.querySelector('time'),
+  ).toBeNull();
+  const filter = screen.getByLabelText('Filter clips by time');
+  fireEvent.change(filter, { target: { value: '24' } });
+  expect(names()).toEqual(['Recent']);
+  fireEvent.change(filter, { target: { value: '7' } });
+  expect(names()).toEqual(['Recent', 'Older']);
+});
+
+it('keeps a clip with invalid metadata playable and suggests a sanitized download name', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json({
+        recordings: [
+          {
+            id: 'fixture',
+            cameraName: '../Front\\porch',
+            deviceName: 'Fixture device',
+            status: 'available',
+            createdAt: '../private',
+          },
+        ],
+      }),
+    ),
+  );
+  playback.load.mockRejectedValueOnce(new Error('synthetic unavailable'));
+  render(<RecordingLibrary />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play clip' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/Unknown date/)).toBeVisible();
+  await dialog.findByText(/synthetic unavailable|couldn.t be played/i);
+  fireEvent.click(dialog.getByRole('button', { name: 'Close clip' }));
+  const fake = new Blob([], { type: 'video/webm' });
+  playback.load.mockResolvedValueOnce(fake);
+  fireEvent.click(screen.getByRole('button', { name: /Clip options/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /Download/ }));
+  await waitFor(() =>
+    expect(playback.download).toHaveBeenCalledWith(
+      fake,
+      'beacon--front-porch-unknown-date.webm',
+    ),
+  );
 });
