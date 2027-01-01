@@ -23,6 +23,7 @@ try {
         },
         '/api/cameras': { cameras: [] },
         '/api/devices': { devices },
+        '/api/drive/status': { connected: false, configured: true },
       };
       if (!data[u.pathname] || r.request().method() !== 'GET')
         unexpected.push(u.pathname);
