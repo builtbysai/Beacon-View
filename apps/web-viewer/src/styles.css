@@ -4,3 +4,32 @@
 @import './styles/recovery-layout.css';
 @import './styles/final-polish.css';
 @import './PublicUtilityPages.css';
+
+/* Editorial surfaces share the document scheme with the workspace. */
+:root {
+  color-scheme: light dark;
+  --editorial-ink: light-dark(#1d1d1f, #f5f5f7);
+  --editorial-muted: light-dark(#626269, #b4b4b8);
+  --editorial-link: light-dark(#0066cc, #83baff);
+  --editorial-paper: light-dark(#fff, #111113);
+  --editorial-subtle: light-dark(#f5f5f7, #1e1e21);
+  --editorial-line: light-dark(#d2d2d7, #444448);
+  --editorial-control: light-dark(#bdbdc2, #85858c);
+  --editorial-secondary: light-dark(#424245, #d4d4da);
+  --editorial-nav: light-dark(#fffffff2, #111113f2);
+  --editorial-hairline: light-dark(#00000014, #ffffff24);
+  --editorial-divider: light-dark(#e2e2e5, #38383c);
+  --editorial-separator: light-dark(#dedee2, #424246);
+  --editorial-error: light-dark(#a12222, #ff9696);
+  --editorial-hero: light-dark(#e2dddc, #232225);
+  --editorial-lead: light-dark(#333336, #dedee2);
+  --editorial-caption: light-dark(#575557, #bbbbc2);
+  --editorial-detail: light-dark(#67676f, #b4b4b8);
+  --editorial-rule: light-dark(#aeb2ba, #67676f);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

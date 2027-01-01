@@ -10,7 +10,7 @@ guest links and clip links.
 
 ## Decision
 
-- Both pages are plain HTML files in `apps/web-viewer/public`, with no script and no sign-in. Caddy serves
+- Both pages are plain HTML files in `apps/web-viewer/public`, with no sign-in. A shared same-origin script reads only the local theme preference. The pages remain readable without JavaScript. Caddy serves
   `{path}.html` before it falls back to the app. The welcome, sign-in, contact and trust pages link to them.
 - The text follows the code: what the database stores, the Google scopes (`openid email profile`, `drive.file`,
   `drive.appdata`), what goes to other services, and the retention jobs. It uses the decisions the owner already

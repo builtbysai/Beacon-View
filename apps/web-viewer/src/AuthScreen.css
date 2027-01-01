@@ -1,13 +1,12 @@
 .auth-editorial {
-  --text-primary: #1d1d1f;
-  --text-secondary: #626269;
-  --accent-base: #06c;
-  --border-default: #d2d2d7;
-  --bg-surface: white;
-  --bg-canvas: white;
-  background: white;
-  color: #1d1d1f;
-  color-scheme: light;
+  --text-primary: var(--editorial-ink);
+  --text-secondary: var(--editorial-muted);
+  --accent-base: var(--editorial-link);
+  --border-default: var(--editorial-line);
+  --bg-surface: var(--editorial-paper);
+  --bg-canvas: var(--editorial-paper);
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   min-height: 100svh;
   display: flex;
   flex-direction: column;
@@ -17,7 +16,7 @@
 }
 .auth-editorial a,
 .auth-editorial .auth button:not(.primary) {
-  color: #06c;
+  color: var(--editorial-link);
   text-decoration: none;
 }
 .auth-editorial .auth button:not(.primary) {
@@ -27,7 +26,7 @@
   cursor: pointer;
 }
 .auth-ed-nav {
-  border-bottom: 1px solid #e2e2e5;
+  border-bottom: 1px solid var(--editorial-divider);
 }
 .auth-ed-nav > div {
   display: flex;
@@ -43,14 +42,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.05em;
 }
 .auth-editorial main.auth {
   display: block;
-  background: white;
+  background: var(--editorial-paper);
   padding: clamp(52px, 8vh, 94px) 22px 72px;
   width: 100%;
   max-width: 420px;
@@ -82,7 +81,7 @@
 .download-editorial > p {
   font-size: 16px;
   text-align: center;
-  color: #626269;
+  color: var(--editorial-muted);
   margin: 12px 0 27px;
   letter-spacing: -0.02em;
 }
@@ -95,12 +94,12 @@
   width: 100%;
   min-height: 48px;
   padding: 12px;
-  border: 1px solid #bdbdc2;
+  border: 1px solid var(--editorial-control);
   border-radius: 9px;
   font-size: 15px;
   font-weight: 500;
-  color: #1d1d1f;
-  background: white;
+  color: var(--editorial-ink);
+  background: var(--editorial-paper);
 }
 .auth-editorial .google svg {
   width: 20px;
@@ -122,14 +121,14 @@
   align-items: center;
   gap: 14px;
   margin: 23px 0;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 .auth-editorial .divider:before,
 .auth-editorial .divider:after {
   content: '';
   height: 1px;
-  background: #dedee2;
+  background: var(--editorial-separator);
   flex: 1;
 }
 .auth-editorial .labelrow {
@@ -147,7 +146,7 @@
 }
 .auth-editorial .helper {
   margin: 6px 0 0;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .auth-editorial .field + .field,
 .auth-editorial .helper + .field {
@@ -157,10 +156,10 @@
   display: block;
   width: 100%;
   min-height: 48px;
-  border: 1px solid #bdbdc2;
+  border: 1px solid var(--editorial-control);
   border-radius: 9px;
-  background: white;
-  color: #1d1d1f;
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   padding: 10px 12px;
   font-size: 16px;
 }
@@ -175,7 +174,7 @@
   right: 10px;
   top: 5px;
   height: 38px;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 .auth-editorial .switch {
@@ -193,7 +192,7 @@
   justify-content: center;
   gap: 6px;
   margin: 12px auto 0;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 .auth-ed-passkey svg {
@@ -208,7 +207,7 @@
 }
 .auth-editorial .auth-error-block,
 .auth-editorial .auth [role='alert']:not(.auth-info-block) {
-  color: #a12222;
+  color: var(--editorial-error);
 }
 .auth-editorial .foot,
 .auth-editorial .footlinks {
@@ -218,13 +217,13 @@
   flex-wrap: wrap;
 }
 .auth-editorial .foot {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   padding: 22px 24px 28px;
   font-size: 12px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .auth-editorial .foot a {
-  color: #424245;
+  color: var(--editorial-secondary);
 }
 .download-editorial {
   width: min(100% - 40px, 540px);
@@ -246,10 +245,10 @@
 .download-editorial .app-downloads-platforms {
   padding: 0;
   border: 0;
-  border-bottom: 1px solid #d2d2d7;
+  border-bottom: 1px solid var(--editorial-line);
   border-radius: 0;
   gap: 0;
-  background: white;
+  background: var(--editorial-paper);
 }
 .download-editorial .app-downloads-platform span {
   font-size: clamp(12px, 3vw, 14px);
@@ -261,7 +260,7 @@
   font-weight: 500;
 }
 .download-editorial input:checked + span {
-  background: white;
+  background: var(--editorial-paper);
   border-bottom-color: #0071e3;
   font-weight: 600;
   box-shadow: none;
@@ -269,7 +268,7 @@
 .download-editorial .app-downloads a.app-downloads-primary {
   background: #0071e3;
   color: white;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   padding: 13px 25px;
   font-size: 16px;
   min-height: 48px;
@@ -287,7 +286,7 @@
   display: block;
   margin-top: 25px;
   font-size: 12px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 @media (max-width: 420px) {
   .auth-ed-nav > div {
@@ -305,10 +304,10 @@
   }
 }
 
-/* Preserve the reviewed pill sizing and centered web fallback from the landing page. */
+/* Preserve the reviewed action sizing and centered web fallback from the landing page. */
 html:has(.auth-editorial) {
   scrollbar-gutter: auto;
-  background: #fff;
+  background: var(--editorial-paper);
 }
 .auth-editorial :is(a, button, input):focus-visible {
   outline: 3px solid #0071e3;
@@ -325,7 +324,7 @@ html:has(.auth-editorial) {
   color: #fff;
   border: 1px solid transparent;
   box-shadow: none;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   min-height: 48px;
   padding: 13px 25px;
   font-size: 16px;
@@ -341,13 +340,13 @@ html:has(.auth-editorial) {
   margin: 12px auto 0;
 }
 .auth-editorial .download-editorial .app-downloads-web-action {
-  color: #0066cc;
+  color: var(--editorial-link);
   font-weight: 500;
   font-size: 17px;
   align-items: center;
 }
 .auth-editorial .download-editorial .app-downloads-support button {
-  color: #626269;
+  color: var(--editorial-muted);
   font-weight: 500;
 }
 .auth-editorial .auth-ed-nav a {

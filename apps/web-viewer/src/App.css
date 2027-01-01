@@ -404,7 +404,7 @@
   border-top: 1px solid var(--border-default);
   background-color: var(--bg-surface-hover);
   height: 38px;
-  color: var(--accent-base);
+  color: light-dark(var(--accent-base), var(--accent-ink));
   font-size: var(--text-xs);
   font-weight: 700;
   cursor: pointer;

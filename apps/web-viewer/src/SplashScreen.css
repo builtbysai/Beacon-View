@@ -1,25 +1,23 @@
-/* Public landing only. Match the approved editorial mockup, without changing
-   the application's light/dark theme, public utility pages or sign-in states. */
+/* Public landing typography and layout. */
 .beacon-landing {
-  --bl-ink: #1d1d1f;
-  --bl-muted: #626269;
-  --bl-blue: #0066cc;
-  --bl-paper: #f5f5f7;
+  --bl-ink: var(--editorial-ink);
+  --bl-muted: var(--editorial-muted);
+  --bl-blue: var(--editorial-link);
+  --bl-paper: var(--editorial-subtle);
   --bl-measure: 1024px;
   --bl-nav-height: 54px;
-  --text-primary: #1d1d1f;
-  --text-secondary: #626269;
-  --bg-base: #fff;
-  --bg-canvas: #f5f5f7;
-  --bg-surface: #fff;
-  --border-default: #d2d2d7;
-  --accent-base: #0066cc;
+  --text-primary: var(--editorial-ink);
+  --text-secondary: var(--editorial-muted);
+  --bg-base: var(--editorial-paper);
+  --bg-canvas: var(--editorial-subtle);
+  --bg-surface: var(--editorial-paper);
+  --border-default: var(--editorial-line);
+  --accent-base: var(--editorial-link);
   --action-base: #0071e3;
   --action-text: #fff;
-  color-scheme: light;
   min-height: 100vh;
   color: var(--bl-ink);
-  background: #fff;
+  background: var(--editorial-paper);
   font-family: var(--font-sans);
   font-size: 17px;
   line-height: 1.5;
@@ -27,7 +25,7 @@
 }
 html:has(.beacon-landing) {
   scroll-padding-top: 74px;
-  background: #fff;
+  background: var(--editorial-paper);
 }
 .beacon-landing :is(h1, h2, p, figure) {
   margin: 0;
@@ -55,9 +53,9 @@ html:has(.beacon-landing) {
   left: 16px;
   top: -80px;
   z-index: 30;
-  background: #fff;
+  background: var(--editorial-paper);
   padding: 12px 18px;
-  color: #000;
+  color: light-dark(#000, var(--editorial-ink));
 }
 .beacon-landing .bl-skip:focus {
   top: 8px;
@@ -66,9 +64,9 @@ html:has(.beacon-landing) {
   position: sticky;
   z-index: 5;
   top: 0;
-  background: #fffffff2;
+  background: var(--editorial-nav);
   backdrop-filter: saturate(160%) blur(20px);
-  border-bottom: 1px solid #00000014;
+  border-bottom: 1px solid var(--editorial-hairline);
 }
 .bl-nav-inner {
   height: var(--bl-nav-height);
@@ -105,7 +103,7 @@ html:has(.beacon-landing) {
   line-height: 1.4;
 }
 .beacon-landing .bl-nav-links a {
-  color: #333336;
+  color: var(--editorial-lead);
 }
 .beacon-landing .bl-button {
   display: inline-flex;
@@ -114,7 +112,7 @@ html:has(.beacon-landing) {
   min-height: 44px;
   padding: 11px 23px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   font-size: 15px;
   line-height: 1.25;
   font-weight: 500;
@@ -129,8 +127,8 @@ html:has(.beacon-landing) {
   text-decoration: none;
 }
 .beacon-landing .bl-outline {
-  border-color: #0066cc;
-  color: #0066cc;
+  border-color: var(--editorial-link);
+  color: var(--editorial-link);
 }
 .beacon-landing .bl-outline:hover {
   background: #0066cc;
@@ -143,7 +141,7 @@ html:has(.beacon-landing) {
   font-size: 12px;
 }
 .bl-hero {
-  background: #e2dddc;
+  background: var(--editorial-hero);
   overflow: hidden;
   text-align: center;
 }
@@ -161,7 +159,7 @@ html:has(.beacon-landing) {
   font-size: clamp(18px, 1.8vw, 24px);
   line-height: 1.4;
   letter-spacing: -0.025em;
-  color: #333336;
+  color: var(--editorial-lead);
   max-width: 720px;
   margin: auto;
   text-wrap: pretty;
@@ -194,7 +192,7 @@ html:has(.beacon-landing) {
 }
 .bl-hero-caption {
   font-size: 11px;
-  color: #575557;
+  color: var(--editorial-caption);
   padding: 5px 20px 20px;
   line-height: 1.4;
   text-align: center;
@@ -227,7 +225,7 @@ html:has(.beacon-landing) {
   text-wrap: pretty;
 }
 .bl-setup {
-  background: #fff;
+  background: var(--editorial-paper);
 }
 .bl-setup-art img {
   width: 100%;
@@ -239,7 +237,7 @@ html:has(.beacon-landing) {
 .bl-media-note {
   font-size: 12px;
   line-height: 1.4;
-  color: #67676f;
+  color: var(--editorial-detail);
   text-align: right;
   margin-top: 11px;
 }
@@ -290,7 +288,7 @@ html:has(.beacon-landing) {
   font-size: clamp(17px, 1.5vw, 21px);
   max-width: 570px;
   margin: 0 auto;
-  color: #626269;
+  color: var(--editorial-muted);
   line-height: 1.5;
   letter-spacing: -0.02em;
 }
@@ -311,7 +309,7 @@ html:has(.beacon-landing) {
 }
 .bl-download {
   padding: clamp(64px, 9vw, 112px) 24px;
-  background: #fff;
+  background: var(--editorial-paper);
   text-align: center;
 }
 .beacon-landing .bl-download-icon {
@@ -335,7 +333,7 @@ html:has(.beacon-landing) {
 }
 .beacon-landing .bl-download .app-downloads-platforms {
   border: 0;
-  border-bottom: 1px solid #d2d2d7;
+  border-bottom: 1px solid var(--editorial-line);
   border-radius: 0;
   background: transparent;
   padding: 0;
@@ -352,7 +350,7 @@ html:has(.beacon-landing) {
 .beacon-landing .bl-download .app-downloads-platform input:checked + span {
   background: transparent;
   box-shadow: none;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   border-color: #0071e3;
   font-weight: 600;
 }
@@ -368,7 +366,7 @@ html:has(.beacon-landing) {
   max-width: 100%;
   min-height: 48px;
   padding: 12px 25px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   background: #0071e3;
   color: #fff;
   font-size: 16px;
@@ -383,7 +381,7 @@ html:has(.beacon-landing) {
   margin-top: 8px;
 }
 .beacon-landing .bl-download .app-downloads-support button {
-  color: #626269;
+  color: var(--editorial-muted);
   font-weight: 500;
 }
 .beacon-landing .bl-download .app-downloads-web {
@@ -395,7 +393,7 @@ html:has(.beacon-landing) {
   margin: 12px auto 0;
 }
 .beacon-landing .bl-download .app-downloads-web-action {
-  color: #0066cc;
+  color: var(--editorial-link);
   font-size: 17px;
   font-weight: 500;
   display: inline-flex;
@@ -404,14 +402,14 @@ html:has(.beacon-landing) {
 }
 .beacon-landing .bl-download .bl-alpha {
   font-size: 12px;
-  color: #626269;
+  color: var(--editorial-muted);
   margin-top: 27px;
 }
 .bl-footer {
   background: var(--bl-paper);
   padding: 24px 24px 36px;
   font-size: 12px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .bl-footer-inner {
   max-width: var(--bl-measure);
@@ -419,7 +417,7 @@ html:has(.beacon-landing) {
 }
 .bl-footer p {
   padding: 0 0 18px;
-  border-bottom: 1px solid #d2d2d7;
+  border-bottom: 1px solid var(--editorial-line);
   line-height: 1.5;
 }
 .bl-footer-line {
@@ -436,7 +434,7 @@ html:has(.beacon-landing) {
   flex-wrap: wrap;
 }
 .beacon-landing .bl-footer-line a {
-  color: #424245;
+  color: var(--editorial-secondary);
 }
 @media (max-width: 720px) {
   .beacon-landing {
