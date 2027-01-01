@@ -390,3 +390,16 @@ export function Brand({
     </div>
   );
 }
+
+export function CameraSetupLink() {
+  return (
+    <a
+      className="camera-setup-link"
+      href="/?landing=1"
+      rel="noreferrer"
+      referrerPolicy="no-referrer"
+    >
+      Turn an old phone into a camera
+    </a>
+  );
+}

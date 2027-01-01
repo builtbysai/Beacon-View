@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api';
-import { Brand, Icon } from './Icon';
+import { Brand, CameraSetupLink, Icon } from './Icon';
 import './PublicEditorial.css';
 import { LiveVideo } from './LiveVideo';
 import type { Camera } from './domain';
@@ -261,6 +261,10 @@ export function GuestViewPage() {
           </button>
         ))}
       </div>
+      {!refreshError &&
+        new URLSearchParams(window.location.search).get('cast') !== '1' && (
+          <CameraSetupLink />
+        )}
     </main>
   );
 }

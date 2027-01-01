@@ -45,10 +45,10 @@ import /etc/caddy/products/*.caddy
 	@guestpage path /g/*
 	header @guestpage >X-Frame-Options "SAMEORIGIN"
 
-	# Shared recording URLs contain a capability. Do not send the token as a
+	# Guest and shared recording URLs contain capabilities. Do not send a token as a
 	# referrer, even to same-origin assets, or permit the document/claim to be cached.
-	@sharedclip path /shared/* /api/shared-recordings/*
-	header @sharedclip {
+	@capability path /g/* /api/guest/* /shared/* /api/shared-recordings/*
+	header @capability {
 		>Referrer-Policy "no-referrer"
 		>Cache-Control "no-store, private"
 	}
