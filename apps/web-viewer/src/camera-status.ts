@@ -6,6 +6,18 @@ export interface CameraAvailability {
   streaming: boolean;
 }
 
+export function needsAttention(camera: CameraAvailability) {
+  const status = cameraStatus(camera);
+  // Missing presence alone is not evidence of an outage.
+  return (
+    camera.credentialRevoked === true ||
+    camera.enabled === false ||
+    (camera.online === false &&
+      camera.enabled === true &&
+      status.tone !== 'privacy')
+  );
+}
+
 export function cameraStatus(camera: CameraAvailability, localBrowser = false) {
   if (camera.credentialRevoked)
     return {

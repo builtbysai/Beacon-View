@@ -26,7 +26,7 @@ import {
 import { DriveExpiredNotice } from './DriveExpiredNotice';
 import { ErrorNotice } from './ErrorNotice';
 import { nextPairingState } from './lifecycle';
-import { cameraStatus } from './camera-status';
+import { cameraStatus, needsAttention } from './camera-status';
 import type { PairingLifecycle } from './lifecycle';
 import { CameraTile } from './CameraTile';
 import { CameraSettings } from './CameraSettings';
@@ -1899,12 +1899,11 @@ function AppShell() {
                     {cameras.length > 0 &&
                       (() => {
                         const FAVORITES_DEFAULT = 4;
-                        const attentionCameras = hostCameras.filter(
-                          (camera) => {
-                            const state = cameraStatus(camera);
-                            return state.tone !== 'privacy' && !state.available;
-                          },
-                        );
+                        const attentionCameras =
+                          household.role === 'owner' ||
+                          household.role === 'admin'
+                            ? hostCameras.filter(needsAttention)
+                            : [];
                         const attentionCount = attentionCameras.length;
                         const attentionCamera = attentionCameras[0];
                         const privacyCameras = hostCameras.filter(
@@ -1940,7 +1939,7 @@ function AppShell() {
                         let subtitle = `${readyCount} of ${hostCameras.length} camera${
                           hostCameras.length === 1 ? '' : 's'
                         } ${hostCameras.length === 1 ? 'is' : 'are'} ready to view.`;
-                        if (attentionCount === 0 && privacyCameras.length > 0) {
+                        if (privacyCameras.length > 0) {
                           subtitle += ` ${privacyCameras.length} ${
                             privacyCameras.length === 1 ? 'has' : 'have'
                           } privacy on.`;
@@ -1963,7 +1962,7 @@ function AppShell() {
                                       `${camera.deviceName}: ${cameraStatus(camera).label}`,
                                   )
                                   .join(' · ')
-                              : 'Review camera status in Devices.';
+                              : 'Review affected cameras and their status.';
 
                         return (
                           <div className="home-dashboard">
@@ -1982,12 +1981,9 @@ function AppShell() {
                                   <strong>{attentionTitle}</strong>
                                   <span>{attentionDesc}</span>
                                 </div>
-                                {privacyCameras.length > 0 && (
-                                  <span className="pill">
-                                    {privacyCameras.length} privacy on
-                                  </span>
-                                )}
                                 {attentionCount === 1 ? (
+                                  cameraStatus(attentionCamera!).label ===
+                                    'Offline' &&
                                   isLocalBrowserCamera(
                                     attentionCamera!.deviceId,
                                   ) ? (
@@ -2025,7 +2021,12 @@ function AppShell() {
                                 ) : (
                                   <button
                                     className="home-statuslink"
-                                    onClick={() => navigate('cameras')}
+                                    onClick={() =>
+                                      navigate(
+                                        'cameras',
+                                        '?availability=attention',
+                                      )
+                                    }
                                   >
                                     Review {attentionCount} cameras &rarr;
                                   </button>
@@ -2367,12 +2368,13 @@ function AppShell() {
                 onOpenDiagnostics={() => navigate('diagnostics')}
                 onCurrentSessionRevoked={clearLocalSession}
                 onUserChanged={() => {
+                  const session = sessionRevision.current;
                   void request<{ household: HouseholdSession; user: User }>(
                     '/api/auth/me',
                   )
                     .then((result) => {
-                      setUser(result.user);
-                      setHousehold(validatedHouseholdSession(result.household));
+                      if (session === sessionRevision.current)
+                        applyRefreshedSession(result);
                     })
                     .catch(() => undefined);
                 }}
