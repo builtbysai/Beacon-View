@@ -345,6 +345,30 @@ html:has(.auth-editorial) {
   font-size: 17px;
   align-items: center;
 }
+@media (max-height: 840px) {
+  .download-editorial {
+    padding-block: clamp(12px, 3svh, 24px);
+  }
+  .download-editorial .auth-ed-icon {
+    margin-bottom: 10px;
+  }
+  .download-editorial > p {
+    margin: 8px 0 14px;
+  }
+  .download-editorial .app-downloads-selection {
+    margin-top: 12px;
+  }
+  .auth-editorial .download-editorial .app-downloads-web {
+    margin-top: 6px;
+  }
+  .download-editorial small {
+    margin-top: 12px;
+  }
+  .download-editorial + .foot {
+    padding-block: 12px;
+  }
+}
+
 .auth-editorial .download-editorial .app-downloads-support button {
   color: var(--editorial-muted);
   font-weight: 500;
