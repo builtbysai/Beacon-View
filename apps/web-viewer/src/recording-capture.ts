@@ -143,8 +143,10 @@ export class ClipRecorder {
 export async function uploadClipToDrive(
   uploadUrl: string,
   blob: Blob,
+  signal?: AbortSignal,
 ): Promise<string> {
   const response = await fetch(uploadUrl, {
+    ...(signal ? { signal } : {}),
     body: blob,
     headers: { 'Content-Type': blob.type || 'application/octet-stream' },
     method: 'PUT',
