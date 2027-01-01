@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { request } from './api';
-import type { DiagnosticSnapshot } from './diagnostic-report';
+import { interpretDiagnostics } from './diagnostic-report';
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
 
 export function SetupHealthCheck() {
   const [checking, setChecking] = useState(false);
@@ -16,53 +22,66 @@ export function SetupHealthCheck() {
     setResults(null);
     const options = { signal: pending.signal };
     const [connections, drive, alerts] = await Promise.allSettled([
-      request<DiagnosticSnapshot>('/api/diagnostics', options),
-      request<{
-        configured: boolean;
-        recordingsConnected: boolean;
-        expired?: boolean;
-      }>('/api/drive/status', options),
-      request<{
-        preferences: Array<{
-          motionEnabled: boolean;
-          offlineEnabled: boolean;
-          motionSnoozedUntil?: string | null;
-          quietHours?: unknown;
-        }>;
-      }>('/api/notification-preferences', options),
+      request<unknown>('/api/diagnostics', options),
+      request<unknown>('/api/drive/status', options),
+      request<unknown>('/api/notification-preferences', options),
     ]);
     if (pending.signal.aborted) return;
+    const snapshot = interpretDiagnostics(
+      connections.status === 'fulfilled' ? connections.value : null,
+      new Date(),
+    );
+    const driveStatus = record(
+      drive.status === 'fulfilled' ? drive.value : null,
+    );
+    const preferences = record(
+      alerts.status === 'fulfilled' ? alerts.value : null,
+    ).preferences;
+    const enabled =
+      Array.isArray(preferences) &&
+      preferences.some((value) => {
+        const preference = record(value);
+        return (
+          preference.motionEnabled === true ||
+          preference.offlineEnabled === true
+        );
+      });
+    const preferencesKnown =
+      Array.isArray(preferences) &&
+      preferences.every((value) => {
+        const preference = record(value);
+        return (
+          typeof preference.motionEnabled === 'boolean' &&
+          typeof preference.offlineEnabled === 'boolean'
+        );
+      });
     setResults([
       window.isSecureContext && typeof RTCPeerConnection !== 'undefined'
         ? 'Viewer: secure connection and WebRTC available. Open a camera to test video and audio.'
         : 'Viewer: use a supported browser over HTTPS to watch cameras.',
-      connections.status !== 'fulfilled' ||
-      !Array.isArray(connections.value.cameras) ||
-      connections.value.unavailable?.includes('cameras')
+      snapshot.unavailable.includes('cameras') ||
+      snapshot.cameras.some((camera) => camera.availability === 'unknown')
         ? 'Camera connectivity: could not be checked. Retry when Beacon is reachable.'
-        : connections.value.cameras.length === 0
+        : snapshot.cameras.length === 0
           ? 'Camera connectivity: no cameras paired. Add a camera first.'
-          : `Camera connectivity: ${connections.value.cameras.filter((camera) => camera.availability === 'online').length} of ${connections.value.cameras.length} cameras online. Review offline cameras and intentional privacy pauses on the camera device.`,
-      drive.status !== 'fulfilled' ||
-      typeof drive.value.configured !== 'boolean' ||
-      typeof drive.value.recordingsConnected !== 'boolean'
+          : `Camera connectivity: ${snapshot.cameras.filter((camera) => camera.availability === 'online').length} of ${snapshot.cameras.length} cameras online. Review offline cameras and intentional privacy pauses on the camera device.`,
+      typeof driveStatus.configured !== 'boolean' ||
+      typeof driveStatus.recordingsConnected !== 'boolean' ||
+      (driveStatus.expired !== undefined &&
+        typeof driveStatus.expired !== 'boolean')
         ? 'Recording connection: could not be checked.'
-        : !drive.value.configured
+        : !driveStatus.configured
           ? 'Recording connection: Google Drive is unavailable on this server.'
-          : drive.value.expired
+          : driveStatus.expired
             ? 'Recording connection: reconnect Google Drive in Data & storage.'
-            : drive.value.recordingsConnected
+            : driveStatus.recordingsConnected
               ? 'Recording connection: Google Drive connected. Make a short, explicitly requested test clip and play it back to verify recording.'
               : 'Recording connection: connect Google Drive for recordings in Data & storage.',
-      alerts.status !== 'fulfilled' || !Array.isArray(alerts.value.preferences)
-        ? 'Alert preferences: could not be checked.'
-        : alerts.value.preferences.some(
-              (preference) =>
-                preference.motionEnabled === true ||
-                preference.offlineEnabled === true,
-            )
-          ? 'Alert preferences: enabled for at least one device. Snooze and quiet hours may delay motion alerts. Check Notifications on the receiving device and test delivery.'
-          : 'Alert preferences: no motion or offline alerts enabled. Review Notifications if you want these alerts.',
+      enabled
+        ? 'Alert preferences: enabled for at least one device. Snooze and quiet hours may delay motion alerts. Check Notifications on the receiving device and test delivery.'
+        : preferencesKnown
+          ? 'Alert preferences: no motion or offline alerts enabled. Review Notifications if you want these alerts.'
+          : 'Alert preferences: could not be checked.',
     ]);
     setChecking(false);
   }
@@ -71,8 +90,8 @@ export function SetupHealthCheck() {
     <section className="diagnostic-section setup-health-check">
       <h3>Setup health check</h3>
       <p>
-        Read-only checks for this household. No capture, permission prompts,
-        recordings, or test alerts start automatically.
+        Check browser support, recording storage and alert preferences. No
+        capture or test alerts start.
       </p>
       <button
         type="button"
@@ -90,10 +109,8 @@ export function SetupHealthCheck() {
         </ul>
       )}
       <p>
-        Permissions require a check on the camera device: confirm camera access,
-        microphone access if you use audio, and visible capture status. Privacy
-        mode must stay respected. Connection checks cannot verify remote
-        permissions or actual capture.
+        Check camera and microphone permissions on the camera device itself.
+        These checks cannot confirm capture or override privacy mode.
       </p>
       <p>
         <a href="/">Open cameras</a> ·{' '}

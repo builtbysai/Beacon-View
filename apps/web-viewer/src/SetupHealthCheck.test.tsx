@@ -59,3 +59,30 @@ it('cancels status requests when the household-scoped page unmounts', async () =
   view.unmount();
   expect(fetch.mock.calls.every((call) => call[1]?.signal?.aborted)).toBe(true);
 });
+
+it('shows malformed successful responses as unknown and lets the user retry', async () => {
+  const fetch = vi
+    .fn<(path: string) => Promise<Response>>()
+    .mockImplementation((path) =>
+      Promise.resolve(
+        Response.json(
+          path === '/api/diagnostics'
+            ? { cameras: [{ availability: 'online' }], devices: [] }
+            : path === '/api/drive/status'
+              ? null
+              : { preferences: [null, { motionEnabled: false }] },
+        ),
+      ),
+    );
+  vi.stubGlobal('fetch', fetch);
+  render(<SetupHealthCheck />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check setup' }));
+  expect(
+    await screen.findByText(/Recording connection: could not be checked/),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/Alert preferences: could not be checked/),
+  ).toBeVisible();
+  expect(screen.getByText(/1 of 1 cameras online/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Check setup' })).toBeEnabled();
+});

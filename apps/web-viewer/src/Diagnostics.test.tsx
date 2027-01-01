@@ -123,11 +123,59 @@ it('shows available diagnostics separately from a failed section and retries', a
     'Some diagnostics could not be loaded.',
   );
   expect(screen.getByText('Device diagnostics unavailable.')).toBeVisible();
-  expect(screen.getByText('Capture: streaming')).toBeVisible();
+  expect(screen.getByText('Viewer sessions: 1')).toBeVisible();
   expect(screen.queryByText('No devices connected.')).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
   expect(await screen.findByText('No devices connected.')).toBeVisible();
   expect(screen.queryByText('Device diagnostics unavailable.')).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('keeps usable rows and previews only safe values when the response is damaged', async () => {
+  vi.mocked(request)
+    .mockResolvedValueOnce({
+      devices: [
+        null,
+        {
+          platform: 'private-token',
+          connectionState: 'online',
+          lastHeartbeatAt: '2020-01-01T00:00:00.000Z',
+        },
+      ],
+      cameras: [
+        {
+          availability: 'private-address',
+          captureState: { error: 'private-error' },
+          viewerCount: 'private-count',
+          facing: 'private-id',
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ devices: {}, cameras: [] });
+  render(<Diagnostics />);
+  expect(await screen.findByText('Stale heartbeat')).toBeVisible();
+  expect(screen.getByText(/Current connectivity is unknown/)).toBeVisible();
+  expect(screen.getByText('Viewer sessions: unknown')).toBeVisible();
+  expect(document.body.textContent).not.toContain('private-');
+  const trigger = screen.getByText('View report');
+  trigger.focus();
+  fireEvent.click(trigger);
+  const preview = screen.getByLabelText('Report contents');
+  expect(JSON.parse(preview.textContent)).toMatchObject({
+    devices: [
+      { connection: 'unknown' },
+      { connection: 'online', heartbeat: 'Stale heartbeat' },
+    ],
+    cameras: [{ availability: 'unknown', capture: 'unknown', viewers: null }],
+  });
+  expect(preview.textContent).not.toContain('private-');
+  fireEvent(screen.getByRole('dialog'), new Event('cancel'));
+  expect(trigger).toHaveFocus();
+  fireEvent.click(screen.getByText('Refresh status'));
+  expect(
+    await screen.findByText('Device diagnostics unavailable.'),
+  ).toBeVisible();
+  expect(screen.queryByText('No devices connected.')).toBeNull();
+  expect(screen.queryByText('Stale heartbeat')).toBeNull();
 });

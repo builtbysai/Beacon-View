@@ -155,6 +155,11 @@ it('expires power in open settings and warns only on confirmed low battery', asy
     const { rerender } = render(settings({ batteryCharging: null }));
     expect(screen.queryByText('Low battery')).toBeNull();
     expect(screen.getByText('15% · charging unknown')).toBeVisible();
+    for (const batteryPercent of [-1, 10.5, 101]) {
+      rerender(settings({ batteryPercent }));
+      expect(screen.queryByText('Low battery')).toBeNull();
+      expect(screen.queryByText(/%/)).toBeNull();
+    }
     rerender(settings({}));
     expect(screen.getByText('Low battery')).toBeVisible();
     await act(async () => {

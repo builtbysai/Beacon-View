@@ -4,18 +4,13 @@ import { request } from './api';
 import { ModalDialog } from './ModalDialog';
 import { Icon } from './Icon';
 import { SetupHealthCheck } from './SetupHealthCheck';
-import {
-  connectionGuidance,
-  diagnosticReport,
-  heartbeatSummary,
-  type DiagnosticSnapshot,
-} from './diagnostic-report';
+import { connectionGuidance, interpretDiagnostics } from './diagnostic-report';
 import './Diagnostics.css';
 
 export function Diagnostics() {
-  const [diagnostics, setDiagnostics] = useState<DiagnosticSnapshot | null>(
-    null,
-  );
+  const [diagnostics, setDiagnostics] = useState<ReturnType<
+    typeof interpretDiagnostics
+  > | null>(null);
   const [error, setError] = useState(false);
   const [requestRevision, setRequestRevision] = useState(0);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -26,13 +21,14 @@ export function Diagnostics() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    void request<DiagnosticSnapshot>('/api/diagnostics', {
+    void request<unknown>('/api/diagnostics', {
       signal: controller.signal,
     })
       .then((result) => {
         if (active) {
-          setDiagnostics(result);
-          setCheckedAt(new Date());
+          const at = new Date();
+          setDiagnostics(interpretDiagnostics(result, at));
+          setCheckedAt(at);
         }
       })
       .catch(() => {
@@ -54,8 +50,7 @@ export function Diagnostics() {
 
   const camerasUnavailable = diagnostics?.unavailable?.includes('cameras');
   const devicesUnavailable = diagnostics?.unavailable?.includes('devices');
-  const report =
-    diagnostics && checkedAt ? diagnosticReport(diagnostics, checkedAt) : '';
+  const report = diagnostics ? JSON.stringify(diagnostics, null, 2) : '';
 
   async function copyReport() {
     setCopying(true);
@@ -90,13 +85,9 @@ export function Diagnostics() {
       <div className="diagnostics-view">
         <header className="diagnostics-header">
           <h2>Connection details</h2>
-          <p>
-            Check whether your cameras are reaching Beacon and get help with
-            connection problems.
-          </p>
+          <p>See which devices are reaching Beacon and what to check next.</p>
         </header>
 
-        <SetupHealthCheck />
         {error ? (
           <p role="alert">
             Diagnostics could not be loaded.{' '}
@@ -110,8 +101,8 @@ export function Diagnostics() {
           <>
             <div className="diagnostics-actions">
               <p>
-                Checked at {checkedAt?.toLocaleTimeString()}. This snapshot does
-                not test video, audio, or notification delivery.
+                Checked at {checkedAt?.toLocaleTimeString()}.{' '}
+                {diagnostics.scope}
               </p>
               <button
                 type="button"
@@ -123,16 +114,8 @@ export function Diagnostics() {
               </button>
             </div>
             {(camerasUnavailable || devicesUnavailable) && (
-              <p role="alert">
-                Some diagnostics could not be loaded.{' '}
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={copying}
-                  onClick={retry}
-                >
-                  Retry
-                </button>
+              <p role="alert" className="diagnostic-partial">
+                Some diagnostics could not be loaded.
               </p>
             )}
             <section className="diagnostic-section">
@@ -146,16 +129,17 @@ export function Diagnostics() {
                   <li className="text-muted">No devices connected.</li>
                 ) : (
                   diagnostics.devices.map((device, index) => (
-                    <li key={device.deviceId}>
+                    <li key={device.device}>
                       <strong>
                         Device {index + 1} · {device.platform}
                       </strong>
-                      <span>{device.connectionState}</span>
-                      <span>
-                        {heartbeatSummary(device.lastHeartbeatAt, checkedAt!)}
-                      </span>
+                      <span>Reported status: {device.connection}</span>
+                      <span>{device.heartbeat}</span>
                       <p className="diagnostic-guidance">
-                        {connectionGuidance(device.connectionState)}
+                        {connectionGuidance(
+                          device.connection,
+                          device.heartbeat,
+                        )}
                       </p>
                     </li>
                   ))
@@ -164,24 +148,23 @@ export function Diagnostics() {
             </section>
 
             <section className="diagnostic-section">
-              <h3>Camera Sessions</h3>
+              <h3>Cameras</h3>
               <ul className="diagnostic-list">
                 {camerasUnavailable ? (
                   <li className="text-muted">
                     Camera diagnostics unavailable.
                   </li>
                 ) : diagnostics.cameras.length === 0 ? (
-                  <li className="text-muted">No active camera sessions.</li>
+                  <li className="text-muted">No cameras paired.</li>
                 ) : (
                   diagnostics.cameras.map((camera, index) => (
-                    <li key={camera.cameraId}>
+                    <li key={camera.camera}>
                       <strong>
                         Camera {index + 1} · {camera.facing}
                       </strong>
-                      <span>Capture: {camera.captureState}</span>
-                      <span>Viewers: {camera.viewerCount}</span>
+                      <span>Reported status: {camera.availability}</span>
                       <span>
-                        {camera.availability ?? 'Availability unknown'}
+                        Viewer sessions: {camera.viewers ?? 'unknown'}
                       </span>
                     </li>
                   ))
@@ -236,11 +219,12 @@ export function Diagnostics() {
           </>
         )}
 
+        <SetupHealthCheck key={requestRevision} />
         <div className="diagnostics-notice">
           <Icon name="shield" />
           <p>
-            Diagnostics use public identifiers and never include credentials,
-            SDP, raw ICE candidates, or household IDs.
+            Device and camera numbers apply only to this snapshot. They do not
+            link a camera to a device.
           </p>
         </div>
       </div>

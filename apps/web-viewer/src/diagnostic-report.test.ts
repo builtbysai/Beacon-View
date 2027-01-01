@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  diagnosticReport,
-  heartbeatSummary,
-  type DiagnosticSnapshot,
-} from './diagnostic-report';
+import { interpretDiagnostics, heartbeatSummary } from './diagnostic-report';
 
 const at = new Date('2026-10-09T12:00:00Z');
 describe('Troubleshooting report privacy', () => {
@@ -35,7 +31,7 @@ describe('Troubleshooting report privacy', () => {
         },
       ],
     };
-    const report = diagnosticReport(snapshot, at);
+    const report = JSON.stringify(interpretDiagnostics(snapshot, at));
     expect(report).not.toContain('private');
     expect(report).not.toContain('2026-10-09T11:59:30Z');
     expect(JSON.parse(report)).toMatchObject({
@@ -52,7 +48,7 @@ describe('Troubleshooting report privacy', () => {
   });
 
   it('marks partial failure and never presents unavailable sections as healthy', () => {
-    const snapshot: DiagnosticSnapshot = {
+    const snapshot = {
       unavailable: ['devices'],
       devices: [
         {
@@ -64,11 +60,11 @@ describe('Troubleshooting report privacy', () => {
       ],
       cameras: [],
     };
-    expect(JSON.parse(diagnosticReport(snapshot, at))).toMatchObject({
+    expect(interpretDiagnostics(snapshot, at)).toMatchObject({
       unavailable: ['devices'],
       devices: [],
     });
-    const malformed: DiagnosticSnapshot = {
+    const malformed = {
       devices: [],
       cameras: [
         {
@@ -80,12 +76,20 @@ describe('Troubleshooting report privacy', () => {
         },
       ],
     };
-    expect(JSON.parse(diagnosticReport(malformed, at))).toMatchObject({
+    expect(interpretDiagnostics(malformed, at)).toMatchObject({
       cameras: [{ facing: 'unknown', capture: 'unknown', viewers: null }],
     });
   });
 
   it('buckets heartbeat recency and handles missing, invalid, and future clocks', () => {
+    expect(interpretDiagnostics(null, at).unavailable).toEqual([
+      'devices',
+      'cameras',
+    ]);
+    expect(
+      interpretDiagnostics({ unavailable: {}, devices: [], cameras: [] }, at)
+        .unavailable,
+    ).toEqual(['devices', 'cameras']);
     expect(heartbeatSummary(null, at)).toBe('No heartbeat');
     expect(heartbeatSummary('bad', at)).toBe('Heartbeat time unknown');
     expect(heartbeatSummary('2026-10-10T12:00:00Z', at)).toBe(
@@ -95,7 +99,7 @@ describe('Troubleshooting report privacy', () => {
       'Recent heartbeat',
     );
     expect(heartbeatSummary('2026-10-09T11:58:29Z', at)).toBe(
-      'Older heartbeat',
+      'Stale heartbeat',
     );
   });
 });
