@@ -170,11 +170,41 @@ private fun BeaconCameraApp(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
         )
     }
-    var microphonePermissionResolved by remember {
-        mutableStateOf(microphonePermission || navigationPreferences.getBoolean("microphone_permission_asked", false))
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        fun granted(permission: String) =
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        cameraPermission = granted(Manifest.permission.CAMERA)
+        notificationPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(Manifest.permission.POST_NOTIFICATIONS)
+        microphonePermission = granted(Manifest.permission.RECORD_AUDIO)
     }
     val runtime by CameraRuntime.state.collectAsState()
     val scope = rememberCoroutineScope()
+
+    fun applyMicrophoneAccess(granted: Boolean) {
+        microphonePermission = granted
+        if (granted && CameraRuntime.state.value.cameraEnabled) CameraForegroundService.restart(context)
+    }
+
+    val microphoneSettingsLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            applyMicrophoneAccess(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            )
+        }
+
+    fun requestAccess(permission: String, launchRequest: (String) -> Unit) {
+        val activity = context as? ComponentActivity
+        if (activity?.shouldShowRequestPermissionRationale(permission) != false) {
+            launchRequest(permission)
+        } else {
+            val settings = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            if (permission == Manifest.permission.RECORD_AUDIO) {
+                microphoneSettingsLauncher.launch(settings)
+            } else {
+                context.startActivity(settings)
+            }
+        }
+    }
 
     fun openWebApp() {
         context.startActivity(Intent(context, WebShellActivity::class.java))
@@ -225,12 +255,7 @@ private fun BeaconCameraApp(
     val notificationPermissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notificationPermission = it }
     val microphonePermissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            microphonePermission = it
-            microphonePermissionResolved = true
-            navigationPreferences.edit().putBoolean("microphone_permission_asked", true).apply()
-            if (it && CameraRuntime.state.value.cameraEnabled) CameraForegroundService.restart(context)
-        }
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission(), ::applyMicrophoneAccess)
 
     LaunchedEffect(intentPairCode, credential) {
         // MainActivity is exported. An intent claiming to come from our web shell is not trusted.
@@ -255,15 +280,19 @@ private fun BeaconCameraApp(
         }
     }
 
-    LaunchedEffect(credential, cameraPermission, notificationPermission, microphonePermissionResolved) {
-        if (credential != null && cameraPermission && notificationPermission && microphonePermissionResolved) {
+    LaunchedEffect(credential, cameraPermission, notificationPermission) {
+        if (credential == null) return@LaunchedEffect
+        val prompt = cameraPermissionPrompt(cameraPermission, notificationPermission)
+        if (prompt == null) {
             CameraForegroundService.start(context)
-        } else if (credential != null && !cameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
-        } else if (credential != null && !notificationPermission) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else if (credential != null && !microphonePermissionResolved) {
-            microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (!navigationPreferences.getBoolean("asked_${prompt.name}", false)) {
+            navigationPreferences.edit().putBoolean("asked_${prompt.name}", true).apply()
+            when (prompt) {
+                CameraPermissionPrompt.Camera -> permissionLauncher.launch(Manifest.permission.CAMERA)
+                CameraPermissionPrompt.Notification -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         }
     }
 
@@ -325,11 +354,20 @@ private fun BeaconCameraApp(
                         cameraPermission = cameraPermission,
                         notificationPermission = notificationPermission,
                         microphonePermission = microphonePermission,
-                        onAllowCamera = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onAllowCamera = { requestAccess(Manifest.permission.CAMERA) { permissionLauncher.launch(it) } },
                         onAllowNotifications = {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                requestAccess(Manifest.permission.POST_NOTIFICATIONS) { notificationPermissionLauncher.launch(it) }
+                            }
                         },
-                        onAllowMicrophone = { microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        onAllowMicrophone = {
+                            if (navigationPreferences.getBoolean("microphone_permission_asked", false)) {
+                                requestAccess(Manifest.permission.RECORD_AUDIO) { microphonePermissionLauncher.launch(it) }
+                            } else {
+                                navigationPreferences.edit().putBoolean("microphone_permission_asked", true).apply()
+                                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
                         onPrivacy = { CameraForegroundService.setPrivacyMode(context, !runtime.privacyMode) },
                         onSelectCamera = { CameraForegroundService.selectCamera(context, it) },
                         onDisconnect = {
