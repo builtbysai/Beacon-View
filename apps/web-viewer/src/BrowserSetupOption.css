@@ -1,0 +1,32 @@
+.pair-browser-option {
+  text-align: center;
+  width: 100%;
+}
+.pair-browser-toggle {
+  min-height: 44px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 0;
+  padding: 6px 0;
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.pair-browser-toggle:focus-visible {
+  outline: 2px solid var(--accent-base);
+  outline-offset: 3px;
+}
+.pair-browser-option p {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 8px;
+}
+.pair-browser-option .setup-link-share {
+  align-items: center;
+}
+.add-device-code-panel .pair-browser-option .setup-link-share .btn {
+  width: auto;
+}

@@ -143,3 +143,55 @@ it('the reconnect dialog shares only the one-time setup URL, not the browser cam
   expect(screen.queryByRole('button', { name: 'Share setup link' })).toBeNull();
   expect(screen.getByText('This code expired.')).toBeVisible();
 });
+
+it('keeps ordinary pairing share primary and the browser link secondary until deliberately opened', async () => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { ...navigator, share });
+  const expiresAt = expiry();
+  const props = {
+    busy: false,
+    code: 'FIXTURE123',
+    error: '',
+    state: 'waiting' as const,
+    expiresAt,
+    onDismiss: vi.fn(),
+    onRetry: vi.fn(),
+  };
+  const view = render(<PairingDialog {...props} />);
+  expect(screen.getByRole('button', { name: 'Share setup link' })).toHaveClass(
+    'primary',
+  );
+  expect(screen.getByRole('timer')).toHaveTextContent(
+    /^Expires in [0-9]+:[0-9]{2}$/,
+  );
+  const toggle = screen.getByRole('button', {
+    name: 'Use a browser camera instead',
+  });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(
+    screen.queryByRole('button', { name: 'Share browser camera link' }),
+  ).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const browser = screen.getByRole('button', {
+    name: 'Share browser camera link',
+  });
+  expect(browser).toHaveClass('secondary');
+  fireEvent.click(browser);
+  await screen.findByText('Share opened');
+  expect(share).toHaveBeenCalledWith({
+    url: window.location.origin + '/camera-mode/setup?code=FIXTURE123',
+  });
+  fireEvent.click(toggle);
+  expect(
+    screen.queryByRole('button', { name: 'Share browser camera link' }),
+  ).toBeNull();
+  view.rerender(<PairingDialog {...props} expiresAt={Date.now() - 1} />);
+  expect(screen.queryByRole('button', { name: 'Share setup link' })).toBeNull();
+  expect(
+    screen.queryByRole('button', {
+      name: 'Use a browser camera instead',
+    }),
+  ).toBeNull();
+  expect(screen.getByRole('button', { name: 'Get a new code' })).toBeVisible();
+});

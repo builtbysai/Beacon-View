@@ -17,6 +17,7 @@ import {
 } from './downloads';
 import { Icon } from './Icon';
 import { ShareSetupLink } from './ShareSetupLink';
+import { BrowserSetupOption } from './BrowserSetupOption';
 import { useAndroidApp } from './use-android-app';
 import { usePairingCode } from './use-pairing-code';
 import './AddDevicePage.css';
@@ -281,7 +282,7 @@ function ShowCodePanel({
           <span className="add-device-choice-copy">
             <strong>Show pairing code</strong>
             <span id="show-code-description">
-              Let the camera scan this screen.
+              Scan or share a setup link with the camera.
             </span>
           </span>
           <span className="add-device-chevron" aria-hidden="true">
@@ -306,7 +307,7 @@ function ShowCodePanel({
         <p role="status">Preparing code…</p>
       ) : pairing.code && !pairing.expired ? (
         <>
-          <p>Scan on the camera device.</p>
+          <p>Scan or share this link on the camera device.</p>
           <div className="add-device-qr">
             <QRCodeSVG
               aria-label="Beacon pairing QR code"
@@ -320,12 +321,19 @@ function ShowCodePanel({
             />
           </div>
           <b className="add-device-code-value">{pairing.code}</b>
-          <span className="add-device-code-expiry">
+          <span className="add-device-code-expiry" role="timer">
             Expires in {pairing.remaining}
           </span>
           <ShareSetupLink
+            primary
             key={link}
             url={link}
+            expiresAt={pairing.expiresAt}
+            disabled={pairing.busy}
+          />
+          <BrowserSetupOption
+            key={pairing.code}
+            code={pairing.code}
             expiresAt={pairing.expiresAt}
             disabled={pairing.busy}
           />

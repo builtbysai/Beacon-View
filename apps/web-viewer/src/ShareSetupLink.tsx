@@ -11,11 +11,13 @@ export function ShareSetupLink({
   expiresAt,
   disabled = false,
   label = 'Share setup link',
+  primary = false,
 }: {
   url: string;
   expiresAt: number;
   disabled?: boolean;
   label?: string;
+  primary?: boolean;
 }) {
   const [result, setResult] = useState<Result>('');
   const [busy, setBusy] = useState(false);
@@ -80,7 +82,7 @@ export function ShareSetupLink({
   return (
     <div className="setup-link-share">
       <button
-        className="btn secondary"
+        className={primary ? 'btn primary' : 'btn secondary'}
         disabled={
           disabled ||
           busy ||
