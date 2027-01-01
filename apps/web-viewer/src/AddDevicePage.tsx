@@ -16,6 +16,7 @@ import {
   primaryDownload,
 } from './downloads';
 import { Icon } from './Icon';
+import { ShareSetupLink } from './ShareSetupLink';
 import { useAndroidApp } from './use-android-app';
 import { usePairingCode } from './use-pairing-code';
 import './AddDevicePage.css';
@@ -256,14 +257,10 @@ function ShowCodePanel({
 }) {
   const pairing = usePairingCode();
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
   const link = pairing.code ? pairingLink(pairing.code) : '';
   function create() {
     setOpen(true);
     onOpenChange(true);
-    setCopied(false);
-    setCopyFailed(false);
     pairing.create();
   }
   async function cancel() {
@@ -326,35 +323,12 @@ function ShowCodePanel({
           <span className="add-device-code-expiry">
             Expires in {pairing.remaining}
           </span>
-          <button
-            className="btn secondary"
-            type="button"
-            onClick={() =>
-              void (async () => {
-                try {
-                  await navigator.clipboard.writeText(link);
-                  setCopied(true);
-                  setCopyFailed(false);
-                } catch {
-                  setCopied(false);
-                  setCopyFailed(true);
-                }
-              })()
-            }
-          >
-            {copied ? 'Link copied' : 'Copy setup link'}
-          </button>
-          {copyFailed && (
-            <label className="add-device-copy-fallback">
-              Copy this link
-              <input
-                aria-label="Setup link"
-                readOnly
-                value={link}
-                onFocus={(event) => event.target.select()}
-              />
-            </label>
-          )}
+          <ShareSetupLink
+            key={link}
+            url={link}
+            expiresAt={pairing.expiresAt}
+            disabled={pairing.busy}
+          />
         </>
       ) : pairing.expired ? (
         <>

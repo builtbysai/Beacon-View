@@ -1,4 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
+import { useEffect, useState } from 'react';
+import { ShareSetupLink } from './ShareSetupLink';
 import { ModalDialog } from './ModalDialog';
 import { browserCameraSetupLink, pairingLink } from './app-navigation';
 import type { PairingLifecycle } from './lifecycle';
@@ -10,7 +12,7 @@ type PairingDialogProps = {
   code: string;
   error: string;
   state: PairingLifecycle;
-  onCopyError: () => void;
+  expiresAt: number;
   onDismiss: () => void;
   onRetry: () => void;
   reconnecting?: boolean;
@@ -21,11 +23,21 @@ export function PairingDialog({
   code,
   error,
   state,
-  onCopyError,
+  expiresAt,
   onDismiss,
   onRetry,
   reconnecting = false,
 }: PairingDialogProps) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!code) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [code]);
+  const expired =
+    Boolean(code) &&
+    (!Number.isFinite(expiresAt) || expiresAt <= Math.max(now, Date.now()));
+  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1000));
   return (
     <ModalDialog labelledBy="pair-title" onDismiss={onDismiss}>
       <section aria-labelledby="pair-title" className="pair-modal">
@@ -53,7 +65,7 @@ export function PairingDialog({
               </p>
             </div>
 
-            {code ? (
+            {code && !expired ? (
               <div className="pairbody" role="status">
                 <div className="pair-qr">
                   <QRCodeSVG
@@ -70,28 +82,24 @@ export function PairingDialog({
                 <div className="pair-code">
                   <h3>One-time pairing code</h3>
                   <div className="big">{code}</div>
-                  <p>Expires in 10 minutes</p>
-                  <button
-                    className="btn secondary"
-                    onClick={() => {
-                      navigator.clipboard
-                        .writeText(pairingLink(code))
-                        .catch(onCopyError);
-                    }}
-                  >
-                    Copy setup link
-                  </button>
+                  <p>
+                    Expires in {Math.floor(seconds / 60)}:
+                    {String(seconds % 60).padStart(2, '0')}
+                  </p>
+                  <ShareSetupLink
+                    key={pairingLink(code)}
+                    url={pairingLink(code)}
+                    expiresAt={expiresAt}
+                    disabled={busy || state !== 'waiting'}
+                  />
                   {!reconnecting && (
-                    <button
-                      className="btn secondary"
-                      onClick={() => {
-                        navigator.clipboard
-                          .writeText(browserCameraSetupLink(code))
-                          .catch(onCopyError);
-                      }}
-                    >
-                      Copy browser camera link
-                    </button>
+                    <ShareSetupLink
+                      key={browserCameraSetupLink(code)}
+                      url={browserCameraSetupLink(code)}
+                      label="Share browser camera link"
+                      expiresAt={expiresAt}
+                      disabled={busy || state !== 'waiting'}
+                    />
                   )}
                   {!reconnecting && (
                     <p className="pair-link-hint">
@@ -101,6 +109,18 @@ export function PairingDialog({
                     </p>
                   )}
                 </div>
+              </div>
+            ) : expired ? (
+              <div className="pair-error" role="status">
+                <p>This code expired.</p>
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={busy}
+                  onClick={onRetry}
+                >
+                  Get a new code
+                </button>
               </div>
             ) : error ? (
               <div className="pair-error" role="alert">
