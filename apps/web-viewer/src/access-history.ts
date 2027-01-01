@@ -80,6 +80,7 @@ interface AccessEventGroup {
  * showing a raw backend code to the user. */
 export function rejectionReasonLabel(reason: string | null): string {
   if (reason === 'camera_offline') return 'camera offline';
+  if (reason === 'camera_stopped') return 'camera stopped sharing';
   if (reason === 'not_authorized') return 'not authorized';
   return 'connection could not be established';
 }

@@ -91,7 +91,7 @@ describe('AddDevicePage', () => {
     expect(screen.getAllByLabelText('Beacon pairing QR code')).toHaveLength(1);
     expect(screen.queryByText('Scan QR code')).toBeNull();
     expect(screen.queryByText('Prepare a computer installer')).toBeNull();
-    fireEvent.click(screen.getByText('Copy setup link'));
+    fireEvent.click(screen.getByRole('button', { name: 'Share setup link' }));
     await screen.findByText('Link copied');
     expect(writeText).toHaveBeenCalledWith(
       window.location.origin + '/pair?code=ABCD234567',

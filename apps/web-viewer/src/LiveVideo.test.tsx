@@ -166,6 +166,84 @@ describe('LiveVideo', () => {
       vi.useRealTimers();
     }
   });
+  it('ends an intentionally stopped current session without retrying, ignores stale stop events, and allows a fresh attempt', () => {
+    vi.useFakeTimers();
+    FakeWebSocket.instances = [];
+    FakePeer.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const view = render(
+      <LiveVideo camera={{ id: 'camera', name: 'Kitchen' }} />,
+    );
+    try {
+      const socket = FakeWebSocket.instances[0]!;
+      act(() => {
+        socket.message({
+          type: 'ready',
+          connectionId: 'current',
+          iceServers: [],
+          iceTransportPolicy: 'all',
+        });
+      });
+      const peer = FakePeer.instances[0]!;
+      act(() => {
+        peer.connectionState = 'connected';
+        peer.onconnectionstatechange?.();
+      });
+      act(() =>
+        socket.message({
+          type: 'peer-left',
+          connectionId: 'stale',
+          code: 'camera_stopped',
+        }),
+      );
+      expect(screen.queryByText('Camera stopped sharing')).toBeNull();
+      expect(peer.close).not.toHaveBeenCalled();
+
+      act(() =>
+        socket.message({
+          type: 'peer-left',
+          connectionId: 'current',
+          code: 'camera_stopped',
+        }),
+      );
+      expect(screen.getByText('Camera stopped sharing')).toBeVisible();
+      expect(screen.queryByText('Connection interrupted')).toBeNull();
+      expect(peer.close).toHaveBeenCalled();
+      expect(socket.close).toHaveBeenCalled();
+      expect(socket.send).not.toHaveBeenCalledWith(
+        JSON.stringify({ type: 'disconnect', connectionId: 'current' }),
+      );
+      act(() => {
+        socket.onerror?.();
+        peer.onconnectionstatechange?.();
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(screen.getByText('Camera stopped sharing')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(FakeWebSocket.instances).toHaveLength(2);
+      const next = FakeWebSocket.instances[1]!;
+      act(() => {
+        next.message({
+          type: 'ready',
+          connectionId: 'fresh',
+          iceServers: [],
+          iceTransportPolicy: 'all',
+        });
+        socket.message({
+          type: 'peer-left',
+          connectionId: 'current',
+          code: 'camera_stopped',
+        });
+      });
+      expect(screen.queryByText('Camera stopped sharing')).toBeNull();
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps reconnecting after the quick attempts and says why it is not live (V29)', async () => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];

@@ -4,6 +4,7 @@ export const FAST_RETRIES = 5;
 
 export type ConnectionFailure =
   | 'authorization lost'
+  | 'camera stopped'
   | 'camera offline'
   | 'connection timed out'
   | 'ICE failed'
@@ -24,11 +25,11 @@ export function retryDelay(
   return Math.round(exponential * (0.75 + boundedJitter * 0.5));
 }
 
-/** Everything except lost authorization is worth another try, indefinitely
+/** Everything except lost authorization or a confirmed sharing stop is worth another try, indefinitely
  * and at a bounded pace (V29): a router restart, a phone that was unplugged or
  * a long Wi-Fi gap should heal itself, not leave a dead page that needs a tap. */
 export function mayRetry(failure: ConnectionFailure): boolean {
-  return failure !== 'authorization lost';
+  return failure !== 'authorization lost' && failure !== 'camera stopped';
 }
 
 export class RetryGeneration {

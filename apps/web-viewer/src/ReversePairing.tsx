@@ -3,6 +3,7 @@ import { browserCodeFromScan, forgetScan, pendingScan } from './claim-intent';
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ApiError, request } from './api';
+import { pairingTime } from './pairing-time';
 import './ReversePairing.css';
 
 type Pending = {
@@ -28,6 +29,16 @@ function send<T>(body: object) {
 function verification({ id, proof, installationId }: Pending) {
   return { id, proof, installationId };
 }
+function ClaimExpiry({ expiresAt }: { expiresAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const time = pairingTime(Date.parse(expiresAt), Math.max(now, Date.now()));
+  return <span role="timer">Expires in {time.remaining}</span>;
+}
+
 function useClaim(local: Pending | null, id: string | undefined) {
   const [status, setStatus] = useState<Status | null>(null);
   const [notice, setNotice] = useState('');
@@ -273,11 +284,18 @@ export function CameraClaim({
                 />
                 <strong className="add-device-code-value">{local.code}</strong>
                 <p>
-                  Expires at {new Date(local.expiresAt).toLocaleTimeString()}.
-                  Camera and microphone stay off.
+                  <ClaimExpiry
+                    expiresAt={status?.expiresAt ?? local.expiresAt}
+                  />
+                  . Camera and microphone stay off.
                 </p>
               </>
             )
+          )}
+          {status?.state === 'requested' && !notice && (
+            <p>
+              <ClaimExpiry expiresAt={status.expiresAt} />
+            </p>
           )}
           {notice && <p role="status">{notice}</p>}
           {status?.state !== 'claimed' && (
@@ -349,6 +367,11 @@ export function AccountClaim({
           ) : (
             'Waiting for the camera browser...'
           ))}
+        {status && status.state !== 'claimed' && !notice && (
+          <p>
+            <ClaimExpiry expiresAt={status.expiresAt} />
+          </p>
+        )}
         {error && <p role="alert">{error}</p>}
         <button
           type="button"

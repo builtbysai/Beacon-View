@@ -20,17 +20,14 @@ import {
 } from './downloads';
 import { Icon } from './Icon';
 import { ModalDialog } from './ModalDialog';
+import { ShareSetupLink } from './ShareSetupLink';
 import { rememberPendingUseCase } from './pending-use-case';
+import { pairingTime } from './pairing-time';
 import './ComputerCameraSetupDialog.css';
 
 interface PairingCode {
   code: string;
   expiresAt: string;
-}
-
-function remaining(expiresAt: string, now: number): string {
-  const seconds = Math.max(0, Math.round((Date.parse(expiresAt) - now) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 /**
@@ -64,7 +61,6 @@ export function ComputerSetupPanel({
   const [pairing, setPairing] = useState<PairingCode | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const [manifest, setManifest] = useState<DownloadsManifest | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -81,7 +77,9 @@ export function ComputerSetupPanel({
   const setup: CameraSetup | null = pairing
     ? { code: pairing.code, microphone: info.microphone, power: info.power }
     : null;
-  const expired = pairing ? Date.parse(pairing.expiresAt) <= now : false;
+  const expiresAt = pairing ? Date.parse(pairing.expiresAt) : 0;
+  const time = pairingTime(expiresAt, Math.max(now, Date.now()));
+  const expired = !!pairing && time.expired;
   const windows = primaryDownload(manifest, 'windows');
   const otherDownloads = (['macos', 'linux'] as const)
     .map((platform) => ({
@@ -186,13 +184,14 @@ export function ComputerSetupPanel({
         </>
       ) : expired || !setup ? (
         <div className="computer-setup-expired" role="status">
-          <p>This setup expired. Setups last 10 minutes for your security.</p>
+          <p>This code expired.</p>
           <button
             className="btn primary"
             onClick={() => void createSetup()}
+            disabled={busy}
             type="button"
           >
-            Create a new setup
+            Get a new code
           </button>
         </div>
       ) : (
@@ -202,7 +201,7 @@ export function ComputerSetupPanel({
             aria-label={`Pairing code ${setup.code}`}
           >
             {setup.code}
-            <span>Expires in {remaining(pairing.expiresAt, now)}</span>
+            <span role="timer">Expires in {time.remaining}</span>
           </p>
 
           <div className="computer-setup-option">
@@ -274,22 +273,13 @@ export function ComputerSetupPanel({
               <a className="btn secondary" href={browserLink}>
                 Use this browser
               </a>
-              <button
-                className="btn secondary"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(browserLink)
-                    .then(() => setCopied(true))
-                    .catch(() =>
-                      setError(
-                        'Couldn’t copy the link. Select it and copy it manually.',
-                      ),
-                    );
-                }}
-                type="button"
-              >
-                {copied ? 'Link copied' : 'Copy browser link'}
-              </button>
+              <ShareSetupLink
+                key={browserLink}
+                label="Share browser link"
+                url={browserLink}
+                expiresAt={expiresAt}
+                disabled={busy}
+              />
             </div>
             <p className="local-hint">
               A browser tab works too, but it has to stay open.
