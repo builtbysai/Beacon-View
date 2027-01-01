@@ -11,6 +11,7 @@ import {
 import { recordingStatusLabels, recordingStatusTone } from './recording-status';
 import { activityDetails } from './activity-details';
 import './EventsShared.css';
+import { ModalDialog } from './ModalDialog';
 import './MotionEventList.css';
 
 interface MotionEvent {
@@ -843,6 +844,7 @@ export function MotionEventList({
                   role="button"
                   onClick={() => setDrawerEvent(event)}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setDrawerEvent(event);
@@ -930,18 +932,12 @@ export function MotionEventList({
       )}
 
       {drawerEvent && (
-        <div
-          className="activity-v3-drawerbg show"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerEvent(null);
-          }}
+        <ModalDialog
+          className="activity-v3-drawerbg"
+          labelledBy="detailTitle"
+          onDismiss={() => setDrawerEvent(null)}
         >
-          <aside
-            className="activity-v3-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="detailTitle"
-          >
+          <div className="activity-v3-drawer">
             <div className="activity-v3-drawerhead">
               <strong>Event details</strong>
               <button onClick={() => setDrawerEvent(null)} aria-label="Close">
@@ -1095,8 +1091,8 @@ export function MotionEventList({
                 Back to activity
               </button>
             </div>
-          </aside>
-        </div>
+          </div>
+        </ModalDialog>
       )}
     </div>
   );
