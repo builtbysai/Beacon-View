@@ -1,7 +1,8 @@
+import { DRIVE_READY } from './test/drive-ready';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { DRIVE_READY, type DriveRecording } from './drive-recording';
+import { type DriveRecording } from './drive-recording';
 import { DriveReconnectNotice, RecordClipControl } from './RecordClipControl';
 import type { ClipRecorderState, useClipRecorder } from './useClipRecorder';
 
@@ -44,7 +45,7 @@ describe('recording when Google Drive needs attention', () => {
       />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent(
-      /clip is kept on this device/i,
+      /clip stays on this device/i,
     );
     fireEvent.click(
       screen.getByRole('button', { name: 'Reconnect Google Drive' }),
@@ -52,6 +53,20 @@ describe('recording when Google Drive needs attention', () => {
     expect(connect).toHaveBeenCalledTimes(1);
     expect(recorded.retry).not.toHaveBeenCalled();
 
+    const refresh = vi.fn();
+    rerender(
+      <DriveReconnectNotice
+        className="on-video"
+        clip={recorded}
+        drive={drive({ state: 'unknown', refresh, connect })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Retry Google Drive check' }),
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(recorded.retry).not.toHaveBeenCalled();
     rerender(
       <DriveReconnectNotice
         className="on-video"
@@ -137,9 +152,9 @@ describe('recording when Google Drive needs attention', () => {
         onStart={onStart}
       />,
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Record a short clip' }),
-    );
+    const record = screen.getByRole('button', { name: 'Record a short clip' });
+    expect(record).toHaveAttribute('title', 'Record a short clip');
+    fireEvent.click(record);
     expect(lost.reset).toHaveBeenCalledTimes(1);
     expect(onStart).toHaveBeenCalledTimes(1);
   });

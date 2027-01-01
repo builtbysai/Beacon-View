@@ -19,11 +19,7 @@ import './BrowserCameraModeSetup.css';
 import { browserOsLabel, friendlyDeviceLabel } from './naming';
 import { RecordingBadge } from './RecordingBadge';
 import { useClipRecorder } from './useClipRecorder';
-import {
-  DRIVE_READY,
-  type DriveRecording,
-  isDriveProblem,
-} from './drive-recording';
+import { type DriveRecording, isDriveProblem } from './drive-recording';
 import { DriveReconnectNotice, RecordClipControl } from './RecordClipControl';
 import { rememberLocalBrowserDevice } from './browser-camera-local';
 import {
@@ -153,7 +149,7 @@ function installationId(): string {
 export function BrowserCameraMode({
   onBack,
   canRecord = false,
-  drive = DRIVE_READY,
+  drive,
   standalone = false,
 }: {
   onBack: () => void;
@@ -1053,7 +1049,7 @@ export function BrowserCameraMode({
             <RecordingBadge state={clip.state} />
           </div>
           <div className="broadcast-top-actions">
-            {canRecord && activeCameraId && (
+            {canRecord && drive && activeCameraId && (
               <RecordClipControl
                 className="broadcast-icon-button"
                 clip={clip}
@@ -1112,7 +1108,7 @@ export function BrowserCameraMode({
             </button>
           </div>
         </div>
-        {canRecord && activeCameraId && (
+        {canRecord && drive && activeCameraId && (
           <DriveReconnectNotice
             className="on-broadcast"
             clip={clip}

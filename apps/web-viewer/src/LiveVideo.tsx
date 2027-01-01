@@ -25,11 +25,7 @@ import {
 import { RecordingBadge } from './RecordingBadge';
 import { useClipRecorder } from './useClipRecorder';
 import { usePictureInPicture } from './picture-in-picture';
-import {
-  DRIVE_READY,
-  type DriveRecording,
-  isDriveProblem,
-} from './drive-recording';
+import { type DriveRecording, isDriveProblem } from './drive-recording';
 import { DriveReconnectNotice, RecordClipControl } from './RecordClipControl';
 import { randomUuid } from './random-id';
 import { PushToTalk } from './push-to-talk';
@@ -135,7 +131,7 @@ export function LiveVideo({
   onRename,
   onDelete,
   canRecord = false,
-  drive = DRIVE_READY,
+  drive,
   canFlip = true,
   canPause = true,
   onStep,
@@ -1307,7 +1303,7 @@ export function LiveVideo({
                 </span>
               </button>
             )}
-            {canRecord && (
+            {canRecord && drive && (
               <RecordClipControl
                 className="video-control"
                 clip={clip}
@@ -1415,7 +1411,7 @@ export function LiveVideo({
       <p className="visually-hidden" role="status">
         Connection: {status}
       </p>
-      {!compact && canRecord && (
+      {!compact && canRecord && drive && (
         <DriveReconnectNotice className="on-video" clip={clip} drive={drive} />
       )}
       {!compact && (controlError || talkState !== 'idle' || canReconnect) && (

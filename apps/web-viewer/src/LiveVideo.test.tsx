@@ -1,3 +1,4 @@
+import { DRIVE_READY } from './test/drive-ready';
 import {
   act,
   cleanup,
@@ -10,7 +11,6 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LiveVideo } from './LiveVideo';
-import { DRIVE_READY } from './drive-recording';
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
@@ -573,7 +573,11 @@ describe('LiveVideo', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const { unmount } = render(
-      <LiveVideo camera={{ id: 'camera', name: 'Kitchen' }} canRecord />,
+      <LiveVideo
+        camera={{ id: 'camera', name: 'Kitchen' }}
+        canRecord
+        drive={DRIVE_READY}
+      />,
     );
     const socket = FakeWebSocket.instances[0]!;
     await act(async () => {
@@ -674,7 +678,13 @@ describe('LiveVideo', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<LiveVideo camera={{ id: 'camera', name: 'Kitchen' }} canRecord />);
+    render(
+      <LiveVideo
+        camera={{ id: 'camera', name: 'Kitchen' }}
+        canRecord
+        drive={DRIVE_READY}
+      />,
+    );
     const socket = FakeWebSocket.instances[0]!;
     await act(async () => {
       socket.message({

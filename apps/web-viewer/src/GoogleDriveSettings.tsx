@@ -4,33 +4,7 @@ import { request } from './api';
 import { friendlyError } from './friendly-errors';
 import { SettingsCard, SettingsRow } from './SettingsUI';
 
-interface DriveStatus {
-  connected: boolean;
-  configured: boolean;
-  recordingsConnected: boolean;
-  /** Google stopped accepting the connection (expired or revoked). */
-  expired?: boolean;
-  providerEmail: string | null;
-  updatedAt: string | null;
-}
-
-async function readStatus() {
-  const status = await request<DriveStatus>('/api/drive/status');
-  if (
-    !status ||
-    typeof status.configured !== 'boolean' ||
-    typeof status.connected !== 'boolean' ||
-    typeof status.recordingsConnected !== 'boolean' ||
-    (status.expired !== undefined && typeof status.expired !== 'boolean') ||
-    (status.providerEmail !== null &&
-      typeof status.providerEmail !== 'string') ||
-    (status.updatedAt !== null && typeof status.updatedAt !== 'string') ||
-    (!status.connected && status.recordingsConnected) ||
-    (status.connected && status.expired)
-  )
-    throw new Error('Unknown Google Drive status. Please retry.');
-  return status;
-}
+import { readDriveStatus, type DriveStatus } from './drive-status';
 
 export function GoogleDriveSettings() {
   const [status, setStatus] = useState<DriveStatus | null>(null);
@@ -65,7 +39,7 @@ export function GoogleDriveSettings() {
     setError('');
     setMessage('');
     try {
-      const next = await readStatus();
+      const next = await readDriveStatus();
       if (check !== revision.current) return;
       setStatus(next);
       if (
