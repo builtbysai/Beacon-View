@@ -352,11 +352,28 @@ describe('NotificationSettings', () => {
     expect(await screen.findByText('Saved')).toBeVisible();
     expect(savedQuietHours).toMatchObject({ start: '22:00', end: '07:00' });
 
+    const start = screen.getByLabelText('Quiet hours start for Hallway camera');
+    vi.mocked(request).mockClear();
+    fireEvent.change(start, { target: { value: '07:00' } });
+    await act(async () => {});
+    expect(request).not.toHaveBeenCalled();
+    expect(start).toHaveValue('07:00');
+    expect(screen.getByRole('alert')).toHaveTextContent(/different/i);
+    expect(start).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(start, { target: { value: '' } });
+    await act(async () => {});
+    expect(request).not.toHaveBeenCalled();
+    expect(start).toHaveValue('');
+    expect(screen.getByRole('alert')).toHaveTextContent(/enter both times/i);
+    fireEvent.change(start, { target: { value: '23:30' } });
+    await waitFor(() => expect(savedQuietHours?.start).toBe('23:30'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
     first.unmount();
     renderNotificationSettings();
     expect(
       await screen.findByLabelText('Quiet hours start for Hallway camera'),
-    ).toHaveValue('22:00');
+    ).toHaveValue('23:30');
     expect(
       screen.getByLabelText('Quiet hours end for Hallway camera'),
     ).toHaveValue('07:00');
