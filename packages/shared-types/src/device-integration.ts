@@ -17,3 +17,20 @@ export interface DeviceIntegrationDefinition {
   /** Media must remain on the authorized live path unless separately approved. */
   mediaHandling: 'live-only' | 'not-applicable';
 }
+
+/** Synthetic planning input only. No password, enrollment grant or network operation. */
+export interface LocalCameraProposal {
+  transport: Extract<DeviceTransport, 'local-network'>;
+  enrollment: Extract<
+    DeviceIntegrationDefinition['enrollment'],
+    'user-initiated-revocable'
+  >;
+  authorized: boolean;
+  controlUri: string;
+  streamUri: string;
+  controlAuthenticated: boolean;
+  streamAuthenticated: boolean;
+  redirected: boolean;
+  profile: string;
+  codec: string;
+}

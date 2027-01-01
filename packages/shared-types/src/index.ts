@@ -34,3 +34,6 @@ export interface BeaconCamera {
   streaming: boolean;
   viewerCount: number;
 }
+
+export { assessLocalCamera } from './local-camera-policy.js';
+export type { LocalCameraProposal } from './device-integration.js';
