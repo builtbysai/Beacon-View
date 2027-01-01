@@ -283,8 +283,9 @@ export function NotificationSettings({
             latestPreferences.current = latestPreferences.current.map((item) =>
               item.deviceId === deviceId ? result.preference : item,
             );
-            setPreferences(latestPreferences.current);
           }
+          // Earlier saves can confirm a new schedule while newer controls stay optimistic.
+          setPreferences([...latestPreferences.current]);
         });
       saveChains.current.set(deviceId, save);
       try {
@@ -386,10 +387,9 @@ export function NotificationSettings({
       ) : (
         <>
           <p className="notification-snooze-help">
-            Snooze pauses your motion alerts for one camera across your
-            signed-in devices. Motion history, camera problems, and security
-            alerts continue. Quiet hours and Home/Away settings still apply
-            after snooze ends.
+            Quiet hours silence new motion and camera problem alerts in the
+            saved time zone. Snooze silences motion only. History and security
+            alerts are unaffected. Your other alert settings still apply.
           </p>
           <div className="notification-table" role="table">
             <div className="notification-table-head" role="row">
@@ -402,6 +402,7 @@ export function NotificationSettings({
               <NotificationCameraRow
                 key={preference.deviceId}
                 preference={preference}
+                saved={confirmedPreferences.current.get(preference.deviceId)}
                 onChange={(update) =>
                   updatePreference(preference.deviceId, update)
                 }
@@ -449,12 +450,54 @@ export function NotificationSettings({
   );
 }
 
+function savedSchedule(
+  hours: Preference['quietHours'] | undefined,
+  now: number,
+) {
+  if (hours === null) return 'Saved: quiet hours off';
+  const unavailable = 'Saved quiet hours unavailable';
+  const validTime = (time: string) =>
+    typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  if (
+    !hours ||
+    !validTime(hours.start) ||
+    !validTime(hours.end) ||
+    hours.start === hours.end ||
+    typeof hours.timeZone !== 'string' ||
+    !hours.timeZone
+  )
+    return unavailable;
+  const { start, end, timeZone } = hours;
+  try {
+    // Match the backend wall-clock calculation, including DST.
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).formatToParts(now);
+    const hour = parts.find((part) => part.type === 'hour')?.value;
+    const minute = parts.find((part) => part.type === 'minute')?.value;
+    const current = `${hour}:${minute}`;
+    if (!validTime(current)) return unavailable;
+    const overnight = start > end;
+    const quiet = overnight
+      ? current >= start || current < end
+      : current >= start && current < end;
+    return `Saved: ${start}–${end}${overnight ? ' overnight' : ''} · ${timeZone.replace(/_/g, ' ')} · ${quiet ? 'Quiet now' : 'Outside quiet hours'}`;
+  } catch {
+    return unavailable;
+  }
+}
+
 function NotificationCameraRow({
   preference,
+  saved,
   onChange,
   onSnooze,
 }: {
   preference: Preference;
+  saved: Preference | undefined;
   onChange: (update: (preference: Preference) => Preference) => void;
   onSnooze: (minutes: number) => void;
 }) {
@@ -488,8 +531,8 @@ function NotificationCameraRow({
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
-  const snoozedUntil = preference.motionSnoozedUntil
-    ? new Date(preference.motionSnoozedUntil)
+  const snoozedUntil = saved?.motionSnoozedUntil
+    ? new Date(saved.motionSnoozedUntil)
     : null;
   const snoozed = snoozedUntil !== null && snoozedUntil.getTime() > now;
   return (
@@ -533,10 +576,11 @@ function NotificationCameraRow({
           {snoozed && (
             <>
               <small>
-                Until{' '}
+                Snoozed until{' '}
                 {snoozedUntil.toLocaleTimeString([], {
                   hour: 'numeric',
                   minute: '2-digit',
+                  timeZoneName: 'short',
                 })}
               </small>
               <button
@@ -545,7 +589,7 @@ function NotificationCameraRow({
                 aria-label={`Resume motion alerts for ${preference.deviceName}`}
                 onClick={() => onSnooze(0)}
               >
-                Resume alerts
+                End snooze
               </button>
             </>
           )}
@@ -567,11 +611,10 @@ function NotificationCameraRow({
       >
         <span className="notification-table-label notification-quiet-heading">
           <span>Quiet hours</span>
-          <small>Pause alerts during this window</small>
         </span>
         <Switch
           label={`Quiet hours for ${preference.deviceName}`}
-          checked={quietHours !== null}
+          checked={Boolean(quietHours)}
           onChange={(checked) =>
             onChange((item) => ({
               ...item,
@@ -624,10 +667,13 @@ function NotificationCameraRow({
                   : 'Not saved. Choose different start and end times.'}
               </span>
             )}
-            <span className="notification-quiet-zone">
-              Time zone: {quietHours.timeZone.replace(/_/g, ' ')}
-            </span>
           </span>
+        )}
+        {(saved?.quietHours !== null || quietHours) && (
+          <small className="notification-quiet-zone" role="status">
+            {saved?.motionEnabled === false && 'Motion alerts off. '}
+            {savedSchedule(saved?.quietHours, now)}
+          </small>
         )}
       </span>
     </div>
