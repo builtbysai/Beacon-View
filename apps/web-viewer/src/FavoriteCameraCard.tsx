@@ -116,9 +116,11 @@ export function FavoriteCameraCard({
         <div className="favorite-card-footer">
           <span
             className={
-              state.available || state.label === 'Privacy on'
+              state.available
                 ? 'favorite-card-signal'
-                : 'favorite-card-signal favorite-card-signal-warn'
+                : state.label === 'Privacy on'
+                  ? 'favorite-card-signal favorite-card-signal-privacy'
+                  : 'favorite-card-signal favorite-card-signal-warn'
             }
           >
             <i />
