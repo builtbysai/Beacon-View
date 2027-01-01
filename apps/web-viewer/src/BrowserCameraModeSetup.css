@@ -344,19 +344,18 @@
 
 /* Standalone setup only. The active camera and in-app modal remain unchanged. */
 #root .broadcast-setup-page {
-  --text-primary: #1d1d1f;
-  --text-secondary: #626269;
-  --text-muted: #626269;
-  --bg-canvas: #fff;
-  --bg-surface: #fff;
-  --bg-surface-hover: #f5f5f7;
-  --border-default: #d2d2d7;
-  --accent-base: #0066cc;
+  --text-primary: var(--editorial-ink);
+  --text-secondary: var(--editorial-muted);
+  --text-muted: var(--editorial-muted);
+  --bg-canvas: var(--editorial-paper);
+  --bg-surface: var(--editorial-paper);
+  --bg-surface-hover: var(--editorial-subtle);
+  --border-default: var(--editorial-line);
+  --accent-base: var(--editorial-link);
   --action-base: #0071e3;
   --action-text: #fff;
-  color-scheme: light;
-  background: #fff;
-  color: #1d1d1f;
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   align-items: start;
   padding: 28px 22px 60px;
 }
@@ -364,11 +363,11 @@
   width: min(100%, 490px);
 }
 #root .broadcast-setup-brand {
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   margin-bottom: 40px;
 }
 #root .broadcast-setup-brand .brand-word {
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   font-weight: 650;
 }
 #root .broadcast-setup-page .local-modal {
@@ -390,7 +389,7 @@
 }
 #root .broadcast-setup-page .local-mh p {
   font-size: 16px;
-  color: #626269;
+  color: var(--editorial-muted);
   line-height: 1.5;
 }
 #root .broadcast-setup-page .local-steps {
@@ -405,23 +404,23 @@
   flex-wrap: wrap;
   gap: 12px;
   padding: 14px 0;
-  border-bottom: 1px solid #d2d2d7;
+  border-bottom: 1px solid var(--editorial-line);
   margin: 0 0 18px;
 }
 #root .broadcast-setup-page .local-hint > label:has(> select) {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
   flex: 1;
   min-width: 120px;
 }
 #root .broadcast-setup-page .local-hint > label > select {
-  color: #1d1d1f;
-  border: 1px solid #bdbdc2;
+  color: var(--editorial-ink);
+  border: 1px solid var(--editorial-control);
   border-radius: 8px;
-  background: #fff;
+  background: var(--editorial-paper);
   min-height: 44px;
   padding: 0 10px;
   font-size: 16px;
@@ -429,11 +428,11 @@
 #root .broadcast-setup-page .local-hint .btn {
   min-height: 44px;
   border-radius: 999px;
-  color: #0066cc;
+  color: var(--editorial-link);
   font-size: 14px;
   font-weight: 500;
-  background: white;
-  border-color: #0066cc;
+  background: var(--editorial-paper);
+  border-color: var(--editorial-link);
 }
 #root .broadcast-setup-page .local-permission {
   padding: 15px 0;
@@ -444,9 +443,9 @@
   align-items: flex-start;
 }
 #root .broadcast-setup-page .local-permission-icon {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   border: 0;
-  color: #0066cc;
+  color: var(--editorial-link);
 }
 #root .broadcast-setup-page .local-permission b {
   font-size: 16px;
@@ -454,7 +453,7 @@
 }
 #root .broadcast-setup-page .local-permission p {
   font-size: 14px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 #root .broadcast-setup-page .local-actions .btn {
   min-height: 48px;
@@ -469,13 +468,13 @@
   border-color: transparent;
 }
 #root .broadcast-setup-page .local-actions .secondary {
-  color: #0066cc;
-  background: #fff;
-  border-color: #0066cc;
+  color: var(--editorial-link);
+  background: var(--editorial-paper);
+  border-color: var(--editorial-link);
 }
 #root .broadcast-setup-page .broadcast-setup-note {
   margin: 28px 0 0;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 #root .broadcast-setup-page .local-field label {
@@ -489,8 +488,8 @@
 #root .broadcast-setup-page .local-field select {
   min-height: 48px;
   font-size: 16px;
-  border-color: #bdbdc2;
-  background: white;
+  border-color: var(--editorial-control);
+  background: var(--editorial-paper);
 }
 #root .broadcast-setup-page .local-check {
   font-size: 14px;
@@ -506,7 +505,7 @@
 
 html:has(.broadcast-setup-page) {
   scrollbar-gutter: auto;
-  background: #fff;
+  background: var(--editorial-paper);
 }
 
 .modal-backdrop.camera-setup-backdrop {

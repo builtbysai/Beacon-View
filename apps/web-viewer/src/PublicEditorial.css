@@ -1,27 +1,26 @@
 /* Public editorial pages. Isolated from account, camera and workspace styling. */
 .public-editorial {
-  --text-primary: #1d1d1f;
-  --text-secondary: #626269;
-  --text-muted: #626269;
-  --bg-base: #fff;
-  --bg-canvas: #fff;
-  --bg-surface: #fff;
-  --bg-surface-hover: #f5f5f7;
-  --border-default: #d2d2d7;
-  --border-strong: #bdbdc2;
-  --accent-base: #0066cc;
+  --text-primary: var(--editorial-ink);
+  --text-secondary: var(--editorial-muted);
+  --text-muted: var(--editorial-muted);
+  --bg-base: var(--editorial-paper);
+  --bg-canvas: var(--editorial-paper);
+  --bg-surface: var(--editorial-paper);
+  --bg-surface-hover: var(--editorial-subtle);
+  --border-default: var(--editorial-line);
+  --border-strong: var(--editorial-control);
+  --accent-base: var(--editorial-link);
   --action-base: #0071e3;
   --action-text: #fff;
   --action-hover: #0077ed;
-  color-scheme: light;
-  background: white;
-  color: #1d1d1f;
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   font-family: var(--font-sans);
   min-height: 100dvh;
 }
 html:has(.public-editorial) {
   scrollbar-gutter: auto;
-  background: white;
+  background: var(--editorial-paper);
   scroll-padding-top: 74px;
 }
 .public-editorial :is(a, button, input, textarea):focus-visible {
@@ -32,8 +31,8 @@ html:has(.public-editorial) {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: #fffffff2;
-  border-bottom: 1px solid #00000014;
+  background: var(--editorial-nav);
+  border-bottom: 1px solid var(--editorial-hairline);
   backdrop-filter: saturate(160%) blur(20px);
 }
 .editorial-nav {
@@ -50,7 +49,7 @@ html:has(.public-editorial) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   font-size: 20px;
   font-weight: 650;
   letter-spacing: -0.05em;
@@ -64,7 +63,7 @@ html:has(.public-editorial) {
 .editorial-return {
   font-size: 13px;
   line-height: 1.25;
-  color: #0066cc;
+  color: var(--editorial-link);
   text-align: right;
   min-height: 44px;
   display: inline-flex;
@@ -78,10 +77,10 @@ html:has(.public-editorial) {
   line-height: 1.1;
   letter-spacing: -0.045em;
   text-wrap: balance;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
 }
 .ed-trust-hero {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   padding: clamp(60px, 9vw, 115px) 24px clamp(48px, 6vw, 80px);
   text-align: center;
 }
@@ -89,7 +88,7 @@ html:has(.public-editorial) {
   font-size: clamp(40px, 6vw, 68px);
 }
 .ed-trust-hero p {
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: clamp(18px, 2vw, 24px);
   letter-spacing: -0.025em;
   margin: 16px auto 0;
@@ -107,7 +106,7 @@ html:has(.public-editorial) {
   display: grid;
   place-items: center;
   gap: 12px;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   font-size: 15px;
   font-weight: 500;
 }
@@ -120,17 +119,17 @@ html:has(.public-editorial) {
   display: grid;
   align-items: center;
   position: relative;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 .ed-route-line::before {
   content: '';
   height: 1px;
-  background: #aeb2ba;
+  background: var(--editorial-rule);
   grid-area: 1/1;
 }
 .ed-route-line > span {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   display: inline-flex;
   justify-self: center;
   align-items: center;
@@ -142,7 +141,7 @@ html:has(.public-editorial) {
 .ed-route-line svg {
   width: 18px;
   height: 18px;
-  color: #0066cc;
+  color: var(--editorial-link);
 }
 .ed-trust-links {
   display: flex;
@@ -154,7 +153,7 @@ html:has(.public-editorial) {
 }
 .ed-trust-links a {
   font-size: 14px;
-  color: #0066cc;
+  color: var(--editorial-link);
   min-height: 44px;
   display: inline-flex;
   align-items: center;
@@ -178,21 +177,21 @@ html:has(.public-editorial) {
 .ed-facts h3 {
   font-weight: 600;
   font-size: 19px;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
   margin-bottom: 10px;
 }
 .ed-facts p,
 .ed-access-copy {
   font-size: 17px;
-  color: #626269;
+  color: var(--editorial-muted);
   line-height: 1.6;
   max-width: 670px;
 }
 .ed-tinted {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
 }
 .ed-link {
-  color: #0066cc;
+  color: var(--editorial-link);
   font-size: 17px;
   display: inline-flex;
   margin-top: 28px;
@@ -200,9 +199,9 @@ html:has(.public-editorial) {
   min-height: 44px;
 }
 .editorial-footer {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   padding: 24px;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 12px;
 }
 .editorial-footer > div {
@@ -221,12 +220,12 @@ html:has(.public-editorial) {
   padding: 0;
 }
 .editorial-footer a {
-  color: #424245;
+  color: var(--editorial-secondary);
 }
 #root .public-editorial .contact-v4 {
   min-height: calc(100dvh - 54px);
-  background: #fff;
-  color: #1d1d1f;
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   padding: 0 24px 22px;
   display: flex;
   flex-direction: column;
@@ -272,10 +271,10 @@ html:has(.public-editorial) {
 }
 .public-editorial .contact-v4 :is(input, textarea):not([type='hidden']) {
   font-size: 16px;
-  border-color: #bdbdc2;
+  border-color: var(--editorial-control);
   border-radius: 9px;
-  color: #1d1d1f;
-  background: white;
+  color: var(--editorial-ink);
+  background: var(--editorial-paper);
 }
 .public-editorial .contact-v4 input:not([type='hidden']) {
   min-height: 48px;
@@ -291,7 +290,7 @@ html:has(.public-editorial) {
 }
 .public-editorial .contact-v4 .safety {
   font-size: 13px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .public-editorial .contact-v4 .send {
   border: 0;
@@ -309,19 +308,19 @@ html:has(.public-editorial) {
   max-width: 1024px;
   width: 100%;
   padding-top: 18px;
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 12px;
 }
 .public-editorial .contact-v4 .links {
   flex-wrap: wrap;
 }
 .public-editorial .contact-v4 .links a {
-  color: #424245;
+  color: var(--editorial-secondary);
   font-weight: 450;
 }
 .public-editorial .pair-link-shell {
   min-height: calc(100dvh - 54px);
-  background: #fff;
+  background: var(--editorial-paper);
   padding: clamp(45px, 7vw, 84px) 24px 64px;
 }
 .public-editorial .pair-link-panel {
@@ -346,10 +345,10 @@ html:has(.public-editorial) {
 .public-editorial .pair-link-panel .trust-lead {
   line-height: 1.5;
   font-size: 16px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .ed-code {
-  background: #f5f5f7;
+  background: var(--editorial-subtle);
   border-radius: 12px;
   padding: 16px 18px;
   display: grid;
@@ -359,7 +358,7 @@ html:has(.public-editorial) {
 }
 .ed-code > span {
   font-size: 12px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .ed-code > div {
   display: flex;
@@ -375,7 +374,7 @@ html:has(.public-editorial) {
   overflow-wrap: anywhere;
 }
 .ed-code button {
-  color: #0066cc;
+  color: var(--editorial-link);
   min-height: 44px;
   padding: 0 5px;
   font-weight: 500;
@@ -393,17 +392,17 @@ html:has(.public-editorial) {
   border: 1px solid transparent;
 }
 .public-editorial .pair-link-panel .btn.secondary {
-  border: 1px solid #0066cc;
-  color: #0066cc;
-  background: #fff;
+  border: 1px solid var(--editorial-link);
+  color: var(--editorial-link);
+  background: var(--editorial-paper);
 }
 .public-editorial .pair-link-panel .pair-link-note {
   font-size: 13px;
-  color: #626269;
+  color: var(--editorial-muted);
 }
 .public-editorial .pair-link-return {
   font-weight: 500;
-  color: #0066cc;
+  color: var(--editorial-link);
 }
 @media (max-width: 720px) {
   .editorial-nav {
@@ -486,7 +485,7 @@ main.public-editorial.editorial-status-shell {
   justify-items: center;
   align-items: start;
   min-height: calc(100dvh - 54px);
-  background: #fff;
+  background: var(--editorial-paper);
   padding: clamp(45px, 8vw, 94px) 24px 64px;
 }
 main.public-editorial.editorial-status-shell {
@@ -504,7 +503,7 @@ main.public-editorial.editorial-status-shell {
   box-shadow: none;
   background: transparent;
   text-align: center;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
 }
 #root .editorial-status-shell .trust-page h1 {
   font-size: clamp(30px, 4vw, 40px);
@@ -517,7 +516,7 @@ main.public-editorial.editorial-status-shell {
 #root .editorial-status-shell .trust-page .trust-lead {
   font-size: 16px;
   line-height: 1.5;
-  color: #626269;
+  color: var(--editorial-muted);
   margin: 0 0 6px;
 }
 .editorial-status-shell .ed-status-brand {
@@ -549,9 +548,9 @@ main.public-editorial.editorial-status-shell {
   border: 1px solid transparent;
 }
 .editorial-status-shell :is(.btn-secondary, .btn.secondary, .button-link) {
-  background: white;
-  color: #0066cc;
-  border: 1px solid #0066cc;
+  background: var(--editorial-paper);
+  color: var(--editorial-link);
+  border: 1px solid var(--editorial-link);
 }
 .editorial-status-shell .trust-page form {
   width: 100%;
@@ -564,40 +563,40 @@ main.public-editorial.editorial-status-shell {
 .editorial-status-shell .trust-page .form-label {
   font-size: 13px;
   font-weight: 550;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
 }
 .editorial-status-shell .trust-page .input-field {
   min-height: 48px;
-  border: 1px solid #bdbdc2;
-  background: white;
-  color: #1d1d1f;
+  border: 1px solid var(--editorial-control);
+  background: var(--editorial-paper);
+  color: var(--editorial-ink);
   border-radius: 9px;
   font-size: 16px;
 }
 .editorial-status-shell .trust-page .pair-link-note {
-  color: #626269;
+  color: var(--editorial-muted);
   font-size: 13px;
 }
 
 /* Public theme must win over the older dark workspace-specific selectors. */
 #root .public-editorial .contact-v4 {
-  --bg-base: #fff;
-  --bg-canvas: #fff;
-  --bg-surface: #fff;
-  --text-primary: #1d1d1f;
-  --text-secondary: #626269;
-  --text-muted: #626269;
-  --border-strong: #bdbdc2;
-  --accent-ink: #0066cc;
+  --bg-base: var(--editorial-paper);
+  --bg-canvas: var(--editorial-paper);
+  --bg-surface: var(--editorial-paper);
+  --text-primary: var(--editorial-ink);
+  --text-secondary: var(--editorial-muted);
+  --text-muted: var(--editorial-muted);
+  --border-strong: var(--editorial-control);
+  --accent-ink: var(--editorial-link);
 }
 #root .public-editorial .contact-v4 :is(input, textarea, select) {
-  background: #fff;
-  border: 1px solid #bdbdc2;
+  background: var(--editorial-paper);
+  border: 1px solid var(--editorial-control);
   border-radius: 9px;
-  color: #1d1d1f;
+  color: var(--editorial-ink);
 }
 #root .public-editorial .contact-v4 .lede {
-  color: #626269;
+  color: var(--editorial-muted);
 }
 #root .public-editorial .contact-v4 .safety {
   order: 0;

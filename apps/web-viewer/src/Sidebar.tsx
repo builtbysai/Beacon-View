@@ -5,12 +5,36 @@ import React, {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar } from './Avatar';
 import { Brand, Icon, type IconName } from './Icon';
 import { useMenuKeyboardNav } from './useMenuKeyboardNav';
 import './Sidebar.css';
+
+function currentTheme() {
+  return document.documentElement.dataset.theme ?? 'system';
+}
+
+function subscribeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributeFilter: ['data-theme'],
+  });
+  return () => observer.disconnect();
+}
+
+function setTheme(theme: 'light' | 'dark' | 'system') {
+  const root = document.documentElement;
+  if (theme === 'system') root.removeAttribute('data-theme');
+  else root.dataset.theme = theme;
+  try {
+    localStorage.setItem('beacon.theme', theme);
+  } catch {
+    // The selection still applies for the lifetime of this document.
+  }
+}
 
 type SidebarContextType = {
   state: 'expanded' | 'collapsed';
@@ -149,30 +173,7 @@ export function Sidebar({
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>(() => {
-    try {
-      return (
-        (localStorage.getItem('beacon.theme') as 'system' | 'light' | 'dark') ||
-        'system'
-      );
-    } catch {
-      return 'system';
-    }
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'system') {
-      root.removeAttribute('data-theme');
-    } else {
-      root.setAttribute('data-theme', theme);
-    }
-    try {
-      localStorage.setItem('beacon.theme', theme);
-    } catch {
-      // The selected theme still applies for this session.
-    }
-  }, [theme]);
+  const theme = useSyncExternalStore(subscribeTheme, currentTheme);
 
   useEffect(() => {
     if (isMobile && mobileOpen) closeRef.current?.focus();
