@@ -149,6 +149,46 @@ describe('BrowserProducer', () => {
     producer.stop();
   });
 
+  it.each([
+    ['user-stop', true, 'device-stopped'],
+    ['user-stop', false, 'disconnect'],
+    ['cleanup', true, 'disconnect'],
+  ] as const)(
+    'uses explicit Stop only for a user gesture negotiated with the server (%s, capability=%s)',
+    async (reason, supported, expected) => {
+      vi.stubGlobal('WebSocket', FakeSocket);
+      vi.stubGlobal('RTCPeerConnection', FakePeer);
+      const producer = new BrowserProducer('camera', stream, vi.fn());
+      producer.start();
+      const socket = FakeSocket.instances[0]!;
+      socket.open();
+      socket.emit({
+        type: 'device-ready',
+        ...(supported ? { supportsCameraStop: true } : {}),
+      });
+      const connectionId = '00000000-0000-4000-8000-000000000011';
+      socket.emit({
+        connectionId,
+        iceServers: [],
+        iceTransportPolicy: 'all',
+        type: 'viewer-ready',
+      });
+      await vi.waitFor(() =>
+        expect(socket.sent).toContainEqual(
+          expect.objectContaining({ type: 'offer' }),
+        ),
+      );
+      producer.stop(reason);
+      expect(socket.sent.at(-1)).toEqual(
+        expected === 'device-stopped'
+          ? { type: expected }
+          : { type: expected, connectionId },
+      );
+      expect(FakePeer.instances[0]!.closed).toBe(true);
+      expect(socket.readyState).toBe(3);
+    },
+  );
+
   it('keeps independent peers for simultaneous viewers', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeer);

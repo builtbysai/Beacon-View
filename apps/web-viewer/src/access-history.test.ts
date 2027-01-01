@@ -96,6 +96,9 @@ describe('groupAccessEvents', () => {
 describe('rejectionReasonLabel', () => {
   it('describes a known reason code in plain language', () => {
     expect(rejectionReasonLabel('camera_offline')).toBe('camera offline');
+    expect(rejectionReasonLabel('camera_stopped')).toBe(
+      'camera stopped sharing',
+    );
     expect(rejectionReasonLabel('not_authorized')).toBe('not authorized');
   });
 

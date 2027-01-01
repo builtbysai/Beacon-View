@@ -25,7 +25,7 @@ type ProducerMessage =
     }
   | { cameraId: string; type: 'switch-source' }
   | { active: boolean; connectionId: string; type: 'talk-state' }
-  | { type: 'device-ready' };
+  | { supportsCameraStop?: boolean; type: 'device-ready' };
 
 /** A ready stream (always-on camera), or a function that turns the camera on
  * when the first viewer arrives (standby camera). The function is called for
@@ -58,6 +58,7 @@ export class BrowserProducer {
   #retry = 0;
   #timer: number | null = null;
   #generation = 0;
+  #supportsCameraStop = false;
 
   constructor(
     private readonly cameraId: string,
@@ -81,13 +82,24 @@ export class BrowserProducer {
     this.#connect();
   }
 
-  stop(): void {
+  stop(reason: 'user-stop' | 'cleanup' = 'cleanup'): void {
     this.#stopped = true;
     this.#generation += 1;
     if (this.#timer !== null) window.clearTimeout(this.#timer);
     this.#timer = null;
+    // Only the explicit Stop button may assert intent. An older server has
+    // no capability flag, so keep its existing per-peer disconnect behavior.
+    const notifyStop = reason === 'user-stop' && this.#supportsCameraStop;
+    try {
+      if (notifyStop) this.#send({ type: 'device-stopped' });
+      else
+        for (const connectionId of this.#peers.keys())
+          this.#send({ connectionId, type: 'disconnect' });
+    } catch {
+      // The connection may have failed while stopping. Never delay local
+      // capture teardown or claim the server received a message it did not.
+    }
     for (const [connectionId, peer] of this.#peers) {
-      this.#send({ connectionId, type: 'disconnect' });
       peer.close();
       this.#dropTalk(connectionId);
     }
@@ -100,6 +112,7 @@ export class BrowserProducer {
   #connect(): void {
     if (this.#stopped || this.#socket) return;
     const generation = ++this.#generation;
+    this.#supportsCameraStop = false;
     this.onState(
       this.#retry === 0 ? 'waiting' : 'reconnecting',
       this.#peers.size,
@@ -116,11 +129,14 @@ export class BrowserProducer {
       if (generation !== this.#generation || typeof event.data !== 'string')
         return;
       void this.#handle(JSON.parse(event.data) as ProducerMessage).catch(() => {
-        this.#reconnect('error');
+        if (generation === this.#generation) this.#reconnect('error');
       });
     };
-    socket.onerror = () => this.#reconnect('reconnecting');
+    socket.onerror = () => {
+      if (generation === this.#generation) this.#reconnect('reconnecting');
+    };
     socket.onclose = (event) => {
+      if (generation !== this.#generation) return;
       if (event.code === 4003) {
         this.#stopped = true;
         this.#generation += 1;
@@ -135,6 +151,10 @@ export class BrowserProducer {
   }
 
   async #handle(message: ProducerMessage): Promise<void> {
+    if (message.type === 'device-ready') {
+      this.#supportsCameraStop = message.supportsCameraStop === true;
+      return;
+    }
     if (message.type === 'viewer-ready') {
       const generation = this.#generation;
       let stream: MediaStream;
@@ -200,7 +220,19 @@ export class BrowserProducer {
         }
       };
       const offer = await peer.createOffer();
+      if (
+        this.#stopped ||
+        generation !== this.#generation ||
+        this.#peers.get(message.connectionId) !== peer
+      )
+        return;
       await peer.setLocalDescription(offer);
+      if (
+        this.#stopped ||
+        generation !== this.#generation ||
+        this.#peers.get(message.connectionId) !== peer
+      )
+        return;
       this.#send({
         connectionId: message.connectionId,
         sdp: offer.sdp,
