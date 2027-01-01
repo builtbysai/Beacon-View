@@ -694,7 +694,7 @@ export function BrowserCameraMode({
   }, [pairingPending, reload, autoStart]);
 
   async function discover() {
-    startGeneration.current += 1;
+    const generation = ++startGeneration.current;
     reloadPending.current = false;
     setResumeNeeded(false);
     setError('');
@@ -710,6 +710,7 @@ export function BrowserCameraMode({
         video: true,
       });
       permissionStream.getTracks().forEach((track) => track.stop());
+      if (generation !== startGeneration.current) return;
       const devices = (await navigator.mediaDevices.enumerateDevices())
         .filter((device) => device.kind === 'videoinput')
         .map((device, index) => ({
@@ -718,9 +719,11 @@ export function BrowserCameraMode({
             ? friendlyDeviceLabel(device.label)
             : `Camera ${index + 1}`,
         }));
+      if (generation !== startGeneration.current) return;
       applyInputs(devices);
       if (microphoneRef.current) void refreshMicrophones();
     } catch (caught) {
+      if (generation !== startGeneration.current) return;
       setError(mediaErrorMessage(caught, 'camera'));
     }
   }
