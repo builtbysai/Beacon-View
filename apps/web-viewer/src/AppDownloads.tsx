@@ -287,10 +287,6 @@ export function AppDownloads({
         )}
       {variant === 'landing' && onOpenWeb && selected !== 'ios' && (
         <div className="app-downloads-web">
-          <div>
-            <h3>Use without installing</h3>
-            <p>Open Beacon in your browser.</p>
-          </div>
           <button
             type="button"
             className="app-downloads-web-action"

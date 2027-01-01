@@ -211,18 +211,21 @@ describe('App', () => {
     );
     render(<App />);
     expect(
-      await screen.findByRole('img', { name: /Sunlit living room/ }),
+      await screen.findByRole('img', {
+        name: /A spare phone rests in a stand/,
+      }),
     ).toBeVisible();
-    expect(screen.getByText(/Fictional example/)).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: 'See how it works' }),
-    ).toHaveAttribute('href', '#how');
+    expect(screen.getByText(/Illustrative camera and viewer/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'How it works' })).toHaveAttribute(
+      'href',
+      '#how',
+    );
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
       '#download',
     );
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: /Get started/ }))[0]!,
+      (await screen.findAllByRole('button', { name: /Open Beacon/ }))[0]!,
     );
     expect(localStorage.getItem('beacon.splash.seen.v1')).toBe('true');
     expect(
