@@ -191,6 +191,14 @@ function AppShell() {
   const [splashSeen, setSplashSeen] = useState(() => {
     // The Android app opens straight to sign-in: the person already has the app, so the marketing page is skipped.
     if (isAndroidApp() || window.location.pathname === '/sign-in') return true;
+    // A deliberate click on the public brand link opens the landing page,
+    // independently of the previously seen preference. Never override a scan.
+    if (
+      window.location.pathname === '/' &&
+      new URLSearchParams(window.location.search).get('landing') === '1' &&
+      !pendingScan()
+    )
+      return false;
     try {
       return localStorage.getItem(SPLASH_SEEN_KEY) === 'true';
     } catch {
@@ -1476,6 +1484,14 @@ function AppShell() {
             localStorage.setItem(SPLASH_SEEN_KEY, 'true');
           } catch {
             /* Splash just reappears next visit if storage is unavailable. */
+          }
+          if (
+            window.location.pathname === '/' &&
+            new URLSearchParams(window.location.search).get('landing') === '1'
+          ) {
+            // Explicit landing visits should return to the regular sign-in URL
+            // rather than showing the landing again after a refresh.
+            replaceRoute('/sign-in');
           }
           setSplashSeen(true);
         }}
