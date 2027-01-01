@@ -56,6 +56,8 @@ by approval on the camera. The QR scanner owns its CSS so a freshly loaded Add a
 never relies on a previously opened camera page. Pending codes and requests still have
 explicit cancellation and server expiry. Camera capture never starts simply by opening a link.
 
-The first-device dashboard has one setup action; the optional instructions remain available
-in Settings → Household as Device setup guide, for owners and admins. The prior
-show/skip toggle is no longer part of the setup journey.
+On an empty Home with no pending devices, the first visit offers a skippable
+Quick tour. Home also offers replay. The viewer stores only a seen flag per
+account in local storage. Owners and admins can open Add a device from the
+tour. Viewers get sharing instructions. Settings → Household retains the
+household switcher.

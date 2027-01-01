@@ -1,3 +1,4 @@
+import { HomeGuide } from './HomeGuide';
 import { PublicDownloads } from './PublicFrame';
 import { AppDownloads } from './AppDownloads';
 import { pendingScan } from './claim-intent';
@@ -288,6 +289,17 @@ function AppShell() {
   const [favoritesEditorOpen, setFavoritesEditorOpen] = useState(false);
   const returnPage = useRef<Page>('cameras');
   const reconnectDeviceId = useRef<string | null>(null);
+  const [initialHome, setInitialHome] = useState(
+    () =>
+      ['/', '/sign-in'].includes(window.location.pathname) &&
+      (!window.location.search ||
+        (window.location.pathname === '/' &&
+          window.location.search === '?landing=1')) &&
+      !window.location.hash,
+  );
+  useEffect(() => {
+    if (page !== 'dashboard' || camerasError) setInitialHome(false);
+  }, [page, camerasError]);
   const pageHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (
@@ -1777,341 +1789,378 @@ function AppShell() {
               </p>
             )}
 
-            {page === 'dashboard' &&
-              cameras.length === 0 &&
-              !camerasError &&
-              (household?.role === 'owner' || household?.role === 'admin' ? (
-                <div className="welcome-home">
-                  <h1>Home</h1>
-                  <section className="welcome-panel">
-                    <div>
-                      <h2>
-                        {pendingDevices.length
-                          ? 'Finish device setup'
-                          : 'Add your first device'}
-                      </h2>
-                      <p>Connect a spare device to watch it from here.</p>
-                      {pendingDevices.length ? (
-                        <button
-                          className="btn primary"
-                          onClick={() => navigate('cameras')}
-                        >
-                          View pending devices
-                        </button>
-                      ) : (
-                        <div className="welcome-actions">
-                          <button
-                            className="btn primary"
-                            onClick={() => navigate('camera mode')}
-                          >
-                            <Icon name="plus" />
-                            Add device
-                          </button>
-                          <button
-                            className="btn secondary"
-                            onClick={() =>
-                              navigate('camera mode', '?device=this')
-                            }
-                          >
-                            Use this device as a camera
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <div className="media-path" aria-hidden="true">
-                      <span>
-                        <Icon name="phone" />
-                        Camera device
-                      </span>
-                      <Icon name="arrow" />
-                      <span>
-                        <Icon name="browser" />
-                        Your viewer
-                      </span>
-                    </div>
-                  </section>
-                  <h2>Getting started</h2>
-                  <button
-                    onClick={() => navigate('settings', '?section=household')}
-                  >
-                    <Icon name="info" />
-                    Setup guide
-                  </button>
-                  <button onClick={() => navigate('downloads')}>
-                    <Icon name="download" />
-                    Get the app
-                  </button>
-                  <a href="/trust">
-                    <Icon name="shield" />
-                    Trust &amp; privacy
-                  </a>
-                </div>
-              ) : (
-                <section className="dash-empty">
-                  <h1>No cameras shared with you yet</h1>
-                  <p>
-                    Ask the household owner or an admin to grant you access to a
-                    camera from Settings &rarr; Household sharing.
-                  </p>
-                </section>
-              ))}
-
-            {page === 'dashboard' &&
-              cameras.length > 0 &&
-              (() => {
-                const FAVORITES_DEFAULT = 4;
-                const attentionCameras = hostCameras.filter((camera) => {
-                  const state = cameraStatus(camera);
-                  return state.tone !== 'privacy' && !state.available;
-                });
-                const attentionCount = attentionCameras.length;
-                const attentionCamera = attentionCameras[0];
-                const privacyCameras = hostCameras.filter(
-                  (camera) => cameraStatus(camera).tone === 'privacy',
-                );
-                const readyCount = hostCameras.filter(
-                  (camera) => cameraStatus(camera).available,
-                ).length;
-
-                const defaultFavoriteIds = hostCameras
-                  .slice(0, FAVORITES_DEFAULT)
-                  .map((camera) => camera.deviceId);
-                const effectiveFavoriteIds =
-                  favoriteDeviceIds ?? defaultFavoriteIds;
-                const favoriteCameras = effectiveFavoriteIds
-                  .map((deviceId) =>
-                    hostCameras.find((camera) => camera.deviceId === deviceId),
-                  )
-                  .filter((camera): camera is Camera => Boolean(camera));
-
-                const hour = new Date().getHours();
-                const greeting =
-                  hour < 5 || hour >= 18
-                    ? 'Good evening'
-                    : hour < 12
-                      ? 'Good morning'
-                      : 'Good afternoon';
-
-                let subtitle = `${readyCount} of ${hostCameras.length} camera${
-                  hostCameras.length === 1 ? '' : 's'
-                } ${hostCameras.length === 1 ? 'is' : 'are'} ready to view.`;
-                if (attentionCount === 0 && privacyCameras.length > 0) {
-                  subtitle += ` ${privacyCameras.length} ${
-                    privacyCameras.length === 1 ? 'has' : 'have'
-                  } privacy on.`;
+            {page === 'dashboard' && !camerasError && (
+              <HomeGuide
+                key={JSON.stringify([user.id, household.id, household.role])}
+                account={user.id}
+                manager={
+                  household.role === 'owner' || household.role === 'admin'
                 }
-
-                const attentionTitle =
-                  attentionCount === 1
-                    ? `${attentionCamera!.deviceName} needs attention`
-                    : `${attentionCount} cameras need attention`;
-                const attentionDesc =
-                  attentionCount === 1
-                    ? cameraStatus(
-                        attentionCamera!,
-                        isLocalBrowserCamera(attentionCamera!.deviceId),
-                      ).explanation
-                    : attentionCount <= 4
-                      ? attentionCameras
-                          .map(
-                            (camera) =>
-                              `${camera.deviceName}: ${cameraStatus(camera).label}`,
-                          )
-                          .join(' · ')
-                      : 'Review camera status in Devices.';
-
-                return (
-                  <div className="home-dashboard">
-                    <div className="home-welcome">
-                      <h2>{greeting}</h2>
-                      <p>{subtitle}</p>
-                    </div>
-
-                    {attentionCount > 0 && (
-                      <section className="home-statusbar">
-                        <div className="home-status-icon">
-                          <Icon name="alert" />
-                        </div>
-                        <div className="home-status-copy">
-                          <strong>{attentionTitle}</strong>
-                          <span>{attentionDesc}</span>
-                        </div>
-                        {privacyCameras.length > 0 && (
-                          <span className="pill">
-                            {privacyCameras.length} privacy on
-                          </span>
-                        )}
-                        {attentionCount === 1 ? (
-                          isLocalBrowserCamera(attentionCamera!.deviceId) ? (
-                            <button
-                              className="home-statuslink"
-                              onClick={() => {
-                                navigate('camera mode');
-                                setBrowserCameraActive(true);
-                              }}
-                            >
-                              Continue camera mode &rarr;
-                            </button>
-                          ) : cameraCanReconnect(attentionCamera!) ? (
-                            <button
-                              className="home-statuslink"
-                              onClick={() =>
-                                openPairing(attentionCamera!.deviceId)
-                              }
-                            >
-                              Reconnect {attentionCamera!.deviceName} &rarr;
-                            </button>
-                          ) : (
-                            <button
-                              className="home-statuslink"
-                              onClick={() =>
-                                openCameraSettings(attentionCamera!.deviceId)
-                              }
-                            >
-                              Check status &rarr;
-                            </button>
-                          )
-                        ) : (
-                          <button
-                            className="home-statuslink"
-                            onClick={() => navigate('cameras')}
-                          >
-                            Review {attentionCount} cameras &rarr;
+                initial={initialHome && !invitation}
+                empty={!cameras.length}
+                pending={!!pendingDevices.length}
+                setup={(here) =>
+                  navigate('camera mode', here ? '?device=this' : '')
+                }
+              >
+                {(replay) => (
+                  <>
+                    {cameras.length === 0 &&
+                      (household?.role === 'owner' ||
+                      household?.role === 'admin' ? (
+                        <div className="welcome-home">
+                          <h1>Home</h1>
+                          <section className="welcome-panel">
+                            <div>
+                              <h2>
+                                {pendingDevices.length
+                                  ? 'Finish device setup'
+                                  : 'Add your first device'}
+                              </h2>
+                              <p>
+                                Connect a spare device to watch it from here.
+                              </p>
+                              {pendingDevices.length ? (
+                                <button
+                                  className="btn primary"
+                                  onClick={() => navigate('cameras')}
+                                >
+                                  View pending devices
+                                </button>
+                              ) : (
+                                <div className="welcome-actions">
+                                  <button
+                                    className="btn primary"
+                                    onClick={() => navigate('camera mode')}
+                                  >
+                                    <Icon name="plus" />
+                                    Add device
+                                  </button>
+                                  <button
+                                    className="btn secondary"
+                                    onClick={() =>
+                                      navigate('camera mode', '?device=this')
+                                    }
+                                  >
+                                    Use this device as a camera
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <div className="media-path" aria-hidden="true">
+                              <span>
+                                <Icon name="phone" />
+                                Camera device
+                              </span>
+                              <Icon name="arrow" />
+                              <span>
+                                <Icon name="browser" />
+                                Your viewer
+                              </span>
+                            </div>
+                          </section>
+                          <h2>Getting started</h2>
+                          {replay}
+                          <button onClick={() => navigate('downloads')}>
+                            <Icon name="download" />
+                            Get the app
                           </button>
-                        )}
-                      </section>
-                    )}
-
-                    <div className="home-layout">
-                      <section className="home-section">
-                        <div className="home-section-top">
-                          <h3>Favorites</h3>
-                          <button
-                            type="button"
-                            className="textbtn"
-                            onClick={() => setFavoritesEditorOpen(true)}
-                          >
-                            Edit
-                          </button>
+                          <a href="/trust">
+                            <Icon name="shield" />
+                            Trust &amp; privacy
+                          </a>
                         </div>
+                      ) : (
+                        <section className="dash-empty">
+                          <h1>No cameras shared with you yet</h1>
+                          <p>
+                            Ask the household owner or an admin to grant you
+                            access to a camera from Settings &rarr; Household
+                            sharing.
+                          </p>
+                          {replay}
+                        </section>
+                      ))}
 
-                        {favoriteCameras.length === 0 ? (
-                          <div className="home-favorites-empty">
-                            <p>No favorites chosen yet.</p>
-                            <button
-                              type="button"
-                              className="btn secondary"
-                              onClick={() => setFavoritesEditorOpen(true)}
-                            >
-                              Choose favorites
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="favorites-grid">
-                            {favoriteCameras.map((camera) => (
-                              <FavoriteCameraCard
-                                key={camera.deviceId}
-                                camera={camera}
-                                canReconnect={cameraCanReconnect(camera)}
-                                onOpen={openCamera}
-                                onDevice={openCameraSettings}
-                                onReconnect={(deviceId) =>
-                                  openPairing(deviceId)
-                                }
-                                onRemoveFavorite={(deviceId) =>
-                                  toggleFavorite(deviceId, defaultFavoriteIds)
-                                }
-                                {...(isLocalBrowserCamera(camera.deviceId)
-                                  ? {
-                                      onContinueCamera: () => {
+                    {cameras.length > 0 &&
+                      (() => {
+                        const FAVORITES_DEFAULT = 4;
+                        const attentionCameras = hostCameras.filter(
+                          (camera) => {
+                            const state = cameraStatus(camera);
+                            return state.tone !== 'privacy' && !state.available;
+                          },
+                        );
+                        const attentionCount = attentionCameras.length;
+                        const attentionCamera = attentionCameras[0];
+                        const privacyCameras = hostCameras.filter(
+                          (camera) => cameraStatus(camera).tone === 'privacy',
+                        );
+                        const readyCount = hostCameras.filter(
+                          (camera) => cameraStatus(camera).available,
+                        ).length;
+
+                        const defaultFavoriteIds = hostCameras
+                          .slice(0, FAVORITES_DEFAULT)
+                          .map((camera) => camera.deviceId);
+                        const effectiveFavoriteIds =
+                          favoriteDeviceIds ?? defaultFavoriteIds;
+                        const favoriteCameras = effectiveFavoriteIds
+                          .map((deviceId) =>
+                            hostCameras.find(
+                              (camera) => camera.deviceId === deviceId,
+                            ),
+                          )
+                          .filter((camera): camera is Camera =>
+                            Boolean(camera),
+                          );
+
+                        const hour = new Date().getHours();
+                        const greeting =
+                          hour < 5 || hour >= 18
+                            ? 'Good evening'
+                            : hour < 12
+                              ? 'Good morning'
+                              : 'Good afternoon';
+
+                        let subtitle = `${readyCount} of ${hostCameras.length} camera${
+                          hostCameras.length === 1 ? '' : 's'
+                        } ${hostCameras.length === 1 ? 'is' : 'are'} ready to view.`;
+                        if (attentionCount === 0 && privacyCameras.length > 0) {
+                          subtitle += ` ${privacyCameras.length} ${
+                            privacyCameras.length === 1 ? 'has' : 'have'
+                          } privacy on.`;
+                        }
+
+                        const attentionTitle =
+                          attentionCount === 1
+                            ? `${attentionCamera!.deviceName} needs attention`
+                            : `${attentionCount} cameras need attention`;
+                        const attentionDesc =
+                          attentionCount === 1
+                            ? cameraStatus(
+                                attentionCamera!,
+                                isLocalBrowserCamera(attentionCamera!.deviceId),
+                              ).explanation
+                            : attentionCount <= 4
+                              ? attentionCameras
+                                  .map(
+                                    (camera) =>
+                                      `${camera.deviceName}: ${cameraStatus(camera).label}`,
+                                  )
+                                  .join(' · ')
+                              : 'Review camera status in Devices.';
+
+                        return (
+                          <div className="home-dashboard">
+                            <div className="home-welcome">
+                              <h2>{greeting}</h2>
+                              {replay}
+                              <p>{subtitle}</p>
+                            </div>
+
+                            {attentionCount > 0 && (
+                              <section className="home-statusbar">
+                                <div className="home-status-icon">
+                                  <Icon name="alert" />
+                                </div>
+                                <div className="home-status-copy">
+                                  <strong>{attentionTitle}</strong>
+                                  <span>{attentionDesc}</span>
+                                </div>
+                                {privacyCameras.length > 0 && (
+                                  <span className="pill">
+                                    {privacyCameras.length} privacy on
+                                  </span>
+                                )}
+                                {attentionCount === 1 ? (
+                                  isLocalBrowserCamera(
+                                    attentionCamera!.deviceId,
+                                  ) ? (
+                                    <button
+                                      className="home-statuslink"
+                                      onClick={() => {
                                         navigate('camera mode');
                                         setBrowserCameraActive(true);
-                                      },
-                                    }
-                                  : {})}
+                                      }}
+                                    >
+                                      Continue camera mode &rarr;
+                                    </button>
+                                  ) : cameraCanReconnect(attentionCamera!) ? (
+                                    <button
+                                      className="home-statuslink"
+                                      onClick={() =>
+                                        openPairing(attentionCamera!.deviceId)
+                                      }
+                                    >
+                                      Reconnect {attentionCamera!.deviceName}{' '}
+                                      &rarr;
+                                    </button>
+                                  ) : (
+                                    <button
+                                      className="home-statuslink"
+                                      onClick={() =>
+                                        openCameraSettings(
+                                          attentionCamera!.deviceId,
+                                        )
+                                      }
+                                    >
+                                      Check status &rarr;
+                                    </button>
+                                  )
+                                ) : (
+                                  <button
+                                    className="home-statuslink"
+                                    onClick={() => navigate('cameras')}
+                                  >
+                                    Review {attentionCount} cameras &rarr;
+                                  </button>
+                                )}
+                              </section>
+                            )}
+
+                            <div className="home-layout">
+                              <section className="home-section">
+                                <div className="home-section-top">
+                                  <h3>Favorites</h3>
+                                  <button
+                                    type="button"
+                                    className="textbtn"
+                                    onClick={() => setFavoritesEditorOpen(true)}
+                                  >
+                                    Edit
+                                  </button>
+                                </div>
+
+                                {favoriteCameras.length === 0 ? (
+                                  <div className="home-favorites-empty">
+                                    <p>No favorites chosen yet.</p>
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      onClick={() =>
+                                        setFavoritesEditorOpen(true)
+                                      }
+                                    >
+                                      Choose favorites
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="favorites-grid">
+                                    {favoriteCameras.map((camera) => (
+                                      <FavoriteCameraCard
+                                        key={camera.deviceId}
+                                        camera={camera}
+                                        canReconnect={cameraCanReconnect(
+                                          camera,
+                                        )}
+                                        onOpen={openCamera}
+                                        onDevice={openCameraSettings}
+                                        onReconnect={(deviceId) =>
+                                          openPairing(deviceId)
+                                        }
+                                        onRemoveFavorite={(deviceId) =>
+                                          toggleFavorite(
+                                            deviceId,
+                                            defaultFavoriteIds,
+                                          )
+                                        }
+                                        {...(isLocalBrowserCamera(
+                                          camera.deviceId,
+                                        )
+                                          ? {
+                                              onContinueCamera: () => {
+                                                navigate('camera mode');
+                                                setBrowserCameraActive(true);
+                                              },
+                                            }
+                                          : {})}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+
+                                <div className="footerline">
+                                  <button
+                                    type="button"
+                                    className="textbtn"
+                                    onClick={() => navigate('cameras')}
+                                  >
+                                    View all {hostCameras.length} device
+                                    {hostCameras.length === 1 ? '' : 's'} &rarr;
+                                  </button>
+                                </div>
+                              </section>
+
+                              <aside className="home-sidecol">
+                                <section className="sidecard">
+                                  <div className="sidehead">
+                                    <h3>Latest activity</h3>
+                                    <button
+                                      type="button"
+                                      className="textbtn"
+                                      onClick={() => navigate('events')}
+                                    >
+                                      See all
+                                    </button>
+                                  </div>
+                                  <div className="feed">
+                                    <LatestActivityPreview
+                                      refreshRevision={motionEventRevision}
+                                      onCamera={(cameraId) => {
+                                        const camera = cameras.find(
+                                          (item) => item.id === cameraId,
+                                        );
+                                        if (camera) openCamera(camera);
+                                      }}
+                                    />
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="allactivity"
+                                    onClick={() => navigate('events')}
+                                  >
+                                    Open Activity
+                                  </button>
+                                </section>
+
+                                <section className="home-shortcut">
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate('cameras')}
+                                  >
+                                    <span className="q">
+                                      <Icon name="grid" />
+                                    </span>
+                                    <span>
+                                      <b>Manage devices</b>
+                                      <small>
+                                        Connections, names and camera settings
+                                      </small>
+                                    </span>
+                                    <Icon name="chevronRight" />
+                                  </button>
+                                </section>
+                              </aside>
+                            </div>
+
+                            {favoritesEditorOpen && (
+                              <FavoritesEditor
+                                cameras={hostCameras}
+                                favoriteDeviceIds={effectiveFavoriteIds}
+                                onToggle={(deviceId) =>
+                                  toggleFavorite(deviceId, defaultFavoriteIds)
+                                }
+                                onDismiss={() => setFavoritesEditorOpen(false)}
                               />
-                            ))}
+                            )}
                           </div>
-                        )}
-
-                        <div className="footerline">
-                          <button
-                            type="button"
-                            className="textbtn"
-                            onClick={() => navigate('cameras')}
-                          >
-                            View all {hostCameras.length} device
-                            {hostCameras.length === 1 ? '' : 's'} &rarr;
-                          </button>
-                        </div>
-                      </section>
-
-                      <aside className="home-sidecol">
-                        <section className="sidecard">
-                          <div className="sidehead">
-                            <h3>Latest activity</h3>
-                            <button
-                              type="button"
-                              className="textbtn"
-                              onClick={() => navigate('events')}
-                            >
-                              See all
-                            </button>
-                          </div>
-                          <div className="feed">
-                            <LatestActivityPreview
-                              refreshRevision={motionEventRevision}
-                              onCamera={(cameraId) => {
-                                const camera = cameras.find(
-                                  (item) => item.id === cameraId,
-                                );
-                                if (camera) openCamera(camera);
-                              }}
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            className="allactivity"
-                            onClick={() => navigate('events')}
-                          >
-                            Open Activity
-                          </button>
-                        </section>
-
-                        <section className="home-shortcut">
-                          <button
-                            type="button"
-                            onClick={() => navigate('cameras')}
-                          >
-                            <span className="q">
-                              <Icon name="grid" />
-                            </span>
-                            <span>
-                              <b>Manage devices</b>
-                              <small>
-                                Connections, names and camera settings
-                              </small>
-                            </span>
-                            <Icon name="chevronRight" />
-                          </button>
-                        </section>
-                      </aside>
-                    </div>
-
-                    {favoritesEditorOpen && (
-                      <FavoritesEditor
-                        cameras={hostCameras}
-                        favoriteDeviceIds={effectiveFavoriteIds}
-                        onToggle={(deviceId) =>
-                          toggleFavorite(deviceId, defaultFavoriteIds)
-                        }
-                        onDismiss={() => setFavoritesEditorOpen(false)}
-                      />
-                    )}
-                  </div>
-                );
-              })()}
-
+                        );
+                      })()}
+                  </>
+                )}
+              </HomeGuide>
+            )}
             {page === 'wall' && (
               <CameraWall
                 key={wallStorageKey(user.id, household?.id ?? '')}

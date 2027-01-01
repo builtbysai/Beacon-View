@@ -296,16 +296,6 @@ export function SettingsPage({
           memberCount={manager ? memberCount : null}
           cameraCount={cameras.length}
         />
-        {manager && (
-          <SettingsRow
-            title="Device setup guide"
-            description="Choose this device or another device, follow the setup on that camera, then open Cameras to watch live."
-          >
-            <button className="btn secondary" onClick={onAddDevice}>
-              Add device
-            </button>
-          </SettingsRow>
-        )}
       </>
     ),
     computer: (
