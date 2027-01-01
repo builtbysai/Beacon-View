@@ -2,6 +2,7 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from 'react';
@@ -28,6 +29,12 @@ function useSidebar() {
   return context;
 }
 
+function focusSidebarTrigger() {
+  document
+    .querySelector<HTMLButtonElement>('.sidebar-trigger')
+    ?.focus({ preventScroll: true });
+}
+
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [isMobile, setIsMobile] = useState(
     () => typeof window !== 'undefined' && window.innerWidth <= 768,
@@ -46,13 +53,21 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const checkMobile = () => {
       const mobile = window.innerWidth <= 768;
+      if (
+        mobile !== isMobile &&
+        document.activeElement?.closest(
+          mobile ? '#primary-sidebar, .account-menu' : '.sidebar-close',
+        )
+      ) {
+        focusSidebarTrigger();
+      }
       setIsMobile(mobile);
       if (!mobile) setMobileOpen(false);
     };
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
-  }, []);
+  }, [isMobile]);
 
   const toggleSidebar = () => {
     if (isMobile) {
@@ -121,6 +136,7 @@ export function Sidebar({
     width?: number;
   } | null>(null);
 
+  const menuId = useId();
   const accountRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -163,11 +179,9 @@ export function Sidebar({
     if (isMobile && !mobileOpen) setMenuOpen(false);
   }, [isMobile, mobileOpen]);
 
-  function closeMobile(restoreFocus = true) {
+  function closeMobile() {
     setMobileOpen(false);
-    if (restoreFocus) {
-      document.querySelector<HTMLButtonElement>('.sidebar-trigger')?.focus();
-    }
+    focusSidebarTrigger();
   }
 
   // The delay bridges pointer travel into the tooltip. The sidebar owns it
@@ -320,6 +334,11 @@ export function Sidebar({
         data-state={isMobile ? (mobileOpen ? 'expanded' : 'closed') : state}
         aria-label="Primary navigation"
         aria-hidden={isMobile && !mobileOpen}
+        aria-owns={
+          isMobile && mobileOpen && menuOpen && menuPosition
+            ? menuId
+            : undefined
+        }
         aria-modal={isMobile && mobileOpen ? true : undefined}
         inert={isMobile && !mobileOpen}
         role={isMobile && mobileOpen ? 'dialog' : undefined}
@@ -357,7 +376,7 @@ export function Sidebar({
                 data-tooltip={item.label}
                 onClick={() => {
                   hideTip();
-                  if (isMobile) closeMobile(item.current);
+                  if (isMobile) closeMobile();
                   item.onSelect();
                 }}
               >
@@ -411,6 +430,7 @@ export function Sidebar({
         menuPosition &&
         createPortal(
           <div
+            id={menuId}
             ref={menuRef}
             className="account-menu"
             role="menu"
@@ -482,7 +502,7 @@ export function Sidebar({
                 role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
-                  if (isMobile) closeMobile(false);
+                  if (isMobile) closeMobile();
                   onDownloads();
                 }}
               >

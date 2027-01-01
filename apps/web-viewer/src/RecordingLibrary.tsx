@@ -30,7 +30,8 @@ interface RecordingSummary {
     | 'failed'
     | 'deleting';
   durationMs: number | null;
-  createdAt: string;
+  createdAt: string | null;
+  timestamp: number | null;
   triggerMotionEventId?: string | null;
   hasThumbnail?: boolean;
 }
@@ -72,11 +73,29 @@ interface CameraOption {
   deviceName: string;
 }
 
-function recordingTime(value: string): string {
+// The API emits UTC toISOString(). Accept whole seconds too, but reject
+// calendar rollovers and browser-specific parsing. Viewer clocks can lag the
+// server, so keep valid future instants dated and outside elapsed windows.
+function clipDate(value: unknown) {
+  if (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)
+  ) {
+    const timestamp = Date.parse(value);
+    if (Number.isFinite(timestamp)) {
+      const createdAt = new Date(timestamp).toISOString();
+      if (createdAt.slice(0, 19) === value.slice(0, 19))
+        return { createdAt, timestamp };
+    }
+  }
+  return { createdAt: null, timestamp: null };
+}
+
+function recordingTime(value: number): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(new Date(value));
+  }).format(value);
 }
 
 function formatDuration(ms: number | null | undefined): string | null {
@@ -198,7 +217,9 @@ export function RecordingLibrary({
     try {
       const next = append ? cursor : null;
       const result = await request<{
-        recordings: RecordingSummary[];
+        recordings: (Omit<RecordingSummary, 'timestamp' | 'createdAt'> & {
+          createdAt?: unknown;
+        })[];
         nextCursor: string | null;
       }>(`/api/recordings${next ? `?cursor=${encodeURIComponent(next)}` : ''}`);
       if (!Array.isArray(result.recordings))
@@ -211,8 +232,12 @@ export function RecordingLibrary({
         )
       )
         closePlayback();
+      const page = result.recordings.map((clip) => ({
+        ...clip,
+        ...clipDate(clip.createdAt),
+      }));
       setRecordings((current) =>
-        append ? [...(current ?? []), ...result.recordings] : result.recordings,
+        append ? [...(current ?? []), ...page] : page,
       );
       setCursor(result.nextCursor ?? null);
       // Once the whole list is loaded, forget bookmarks for clips that no
@@ -297,10 +322,12 @@ export function RecordingLibrary({
     setError('');
     try {
       const blob = await loadRecordingForPlayback(recording.id);
-      const stamp = recording.createdAt.slice(0, 19).replace(/[:T]/g, '-');
+      const stamp =
+        recording.createdAt?.slice(0, 19).replace(/[:T]/g, '-') ??
+        'unknown-date';
       downloadBlob(
         blob,
-        `beacon-${recording.cameraName.toLowerCase().replace(/\s+/g, '-')}-${stamp}.${extensionForRecordingMime(blob.type)}`,
+        `beacon-${recording.cameraName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-')}-${stamp}.${extensionForRecordingMime(blob.type)}`,
       );
     } catch (caught) {
       setError(
@@ -340,8 +367,12 @@ export function RecordingLibrary({
     if (cameraFilter !== 'all')
       result = result.filter((r) => r.cameraId === cameraFilter);
     if (timeFilter !== 'all') {
-      const since = Date.now() - (timeFilter === '24' ? 1 : 7) * 86_400_000;
-      result = result.filter((r) => new Date(r.createdAt).getTime() >= since);
+      const now = Date.now();
+      const since = now - (timeFilter === '24' ? 1 : 7) * 86_400_000;
+      result = result.filter(
+        (r) =>
+          r.timestamp !== null && r.timestamp >= since && r.timestamp <= now,
+      );
     }
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -351,12 +382,23 @@ export function RecordingLibrary({
           r.deviceName.toLowerCase().includes(q),
       );
     }
-    return [...result].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return [...result].sort((a, b) => {
+      if (a.timestamp === b.timestamp) return 0;
+      if (a.timestamp === null) return 1;
+      if (b.timestamp === null) return -1;
+      return b.timestamp - a.timestamp;
+    });
   }, [recordings, cameraFilter, timeFilter, search, bookmarks, bookmarkedOnly]);
 
   const groups = new Map<string, RecordingSummary[]>();
   for (const recording of filtered) {
-    const occurred = new Date(recording.createdAt);
+    if (recording.timestamp === null) {
+      const unknown = groups.get('Unknown date') ?? [];
+      unknown.push(recording);
+      groups.set('Unknown date', unknown);
+      continue;
+    }
+    const occurred = new Date(recording.timestamp);
     const today = new Date();
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
@@ -578,14 +620,18 @@ export function RecordingLibrary({
                       </div>
                       <span className="clips-meta">
                         {recording.deviceName} &middot;{' '}
-                        <time
-                          dateTime={recording.createdAt}
-                          title={recordingTime(recording.createdAt)}
-                        >
-                          {new Intl.DateTimeFormat(undefined, {
-                            timeStyle: 'short',
-                          }).format(new Date(recording.createdAt))}
-                        </time>
+                        {recording.timestamp === null ? (
+                          'Unknown date'
+                        ) : (
+                          <time
+                            dateTime={recording.createdAt ?? undefined}
+                            title={recordingTime(recording.timestamp)}
+                          >
+                            {new Intl.DateTimeFormat(undefined, {
+                              timeStyle: 'short',
+                            }).format(recording.timestamp)}
+                          </time>
+                        )}
                       </span>
                     </div>
                     <button
@@ -772,9 +818,13 @@ export function RecordingLibrary({
             </header>
             <p>
               {playback.clip.deviceName} ·{' '}
-              <time dateTime={playback.clip.createdAt}>
-                {recordingTime(playback.clip.createdAt)}
-              </time>
+              {playback.clip.timestamp === null ? (
+                'Unknown date'
+              ) : (
+                <time dateTime={playback.clip.createdAt ?? undefined}>
+                  {recordingTime(playback.clip.timestamp)}
+                </time>
+              )}
               {playback.clip.durationMs && playback.clip.durationMs > 0
                 ? ' · ' + formatDuration(playback.clip.durationMs)
                 : null}
