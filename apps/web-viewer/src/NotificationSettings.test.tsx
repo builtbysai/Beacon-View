@@ -8,14 +8,20 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { request } from './api';
-import { NotificationSettings } from './NotificationSettings';
+import { ApiError, request } from './api';
+import {
+  disableWebNotifications,
+  NotificationSettings,
+} from './NotificationSettings';
 import {
   AutosaveIndicator,
   SettingsAutosaveProvider,
 } from './SettingsAutosave';
 
-vi.mock('./api', () => ({ request: vi.fn() }));
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  request: vi.fn(),
+}));
 
 afterEach(cleanup);
 
@@ -149,7 +155,8 @@ describe('NotificationSettings', () => {
           },
         ],
       })
-      .mockRejectedValueOnce(new Error('offline'));
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new ApiError('Subscription not found', 404));
     renderNotificationSettings();
     fireEvent.change(
       await screen.findByRole('combobox', {
@@ -412,22 +419,198 @@ describe('NotificationSettings', () => {
     }
   });
 
-  it('turns desktop alerts on and off through the desktop channel', async () => {
+  it('reports a rejected phone disable without requesting enrollment', async () => {
+    const bridge: NonNullable<Window['BeaconAndroid']> = {
+      postMessage(message) {
+        const { id, type } = JSON.parse(message) as {
+          id: string;
+          type: string;
+        };
+        bridge.onmessage?.({
+          data: { id, ok: type === 'hello', data: { push: { enabled: true } } },
+        });
+      },
+    };
+    window.BeaconAndroid = bridge;
+    try {
+      renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(screen.getByRole('button', { name: /retry/i })).toBeEnabled();
+      expect(request).toHaveBeenCalledWith('/api/notification-preferences');
+    } finally {
+      delete window.BeaconAndroid;
+    }
+  });
+
+  it('rechecks an unknown channel state without implicitly disabling alerts', async () => {
+    const key = 'beacon.notification.subscription.v1';
+    localStorage.setItem(key, 'web-id');
+    const unsubscribe = vi.fn();
+    const getSubscription = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('temporary status failure'))
+      .mockResolvedValue({ unsubscribe });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: () =>
+          Promise.resolve({ pushManager: { getSubscription } }),
+      },
+    });
+    vi.mocked(request).mockResolvedValue({ preferences: [] });
+    try {
+      renderNotificationSettings();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /status could not be checked/i,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(
+        await screen.findByRole('button', { name: 'Turn off' }),
+      ).toBeEnabled();
+      expect(unsubscribe).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(request).mock.calls.every(([, options]) => !options),
+      ).toBe(true);
+      expect(localStorage.getItem(key)).toBe('web-id');
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('retains the browser ID on ambiguous sign-out cleanup', async () => {
+    const key = 'beacon.notification.subscription.v1';
+    localStorage.setItem(key, 'web-id');
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { getRegistration: () => Promise.resolve(undefined) },
+    });
+    vi.mocked(request).mockRejectedValueOnce(new ApiError('Missing', 404));
+    try {
+      await expect(disableWebNotifications()).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(localStorage.getItem(key)).toBe('web-id');
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      localStorage.clear();
+    }
+  });
+
+  it('keeps browser cleanup retryable across an uncertain unsubscribe and failed DELETE', async () => {
+    const key = 'beacon.notification.subscription.v1';
+    localStorage.setItem(key, 'web-id');
+    const unsubscribe = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    const getSubscription = vi.fn().mockResolvedValue({ unsubscribe });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: () =>
+          Promise.resolve({ pushManager: { getSubscription } }),
+      },
+    });
+    const remove = vi
+      .fn<(path: string) => Promise<undefined>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new ApiError('Subscription not found', 404))
+      .mockResolvedValue(undefined);
+    vi.mocked(request).mockImplementation((path, options) => {
+      if (options?.method === 'DELETE') return remove(path);
+      return Promise.resolve({ preferences: [] });
+    });
+    try {
+      const view = renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /couldn’t confirm/i,
+      );
+      expect(localStorage.getItem(key)).toBe('web-id');
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      expect(await screen.findByText(/off in this browser/i)).toBeVisible();
+      expect(localStorage.getItem(key)).toBe('web-id');
+      view.unmount();
+      getSubscription.mockResolvedValue(null);
+      renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: /retry/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /off in this browser/i,
+      );
+      expect(localStorage.getItem(key)).toBe('web-id');
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await screen.findByRole('button', { name: 'Turn on' });
+      expect(remove.mock.calls).toEqual([
+        ['/api/notification-subscriptions/web-id'],
+        ['/api/notification-subscriptions/web-id'],
+        ['/api/notification-subscriptions/web-id'],
+      ]);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(request).not.toHaveBeenCalledWith(
+        '/api/notification-subscriptions',
+        expect.anything(),
+      );
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      localStorage.clear();
+    }
+  });
+
+  it('rechecks a replacement without deleting it after a stale desktop receipt', async () => {
+    const key = 'beacon.notification.desktop-subscription.v1';
     window.beaconDesktop = {
       setCaptureActive: vi.fn(),
       showAlert: vi.fn(),
       version: 1,
     };
-    vi.mocked(request).mockImplementation((path, options) => {
-      if (path === '/api/notification-preferences')
-        return Promise.resolve({ preferences: [] });
-      if (path === '/api/notification-subscriptions')
-        return Promise.resolve({ id: 'desktop-subscription-1' });
-      expect(options?.method).toBe('DELETE');
+    localStorage.setItem(key, 'original');
+    const remove = vi.fn(() => {
+      localStorage.setItem(key, 'replacement');
       return Promise.resolve(undefined);
     });
+    vi.mocked(request).mockImplementation((_, options) =>
+      options?.method === 'DELETE'
+        ? remove()
+        : Promise.resolve({ preferences: [] }),
+    );
     try {
       renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/status/i);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await screen.findByRole('button', { name: 'Turn off' });
+      expect(localStorage.getItem(key)).toBe('replacement');
+      expect(remove.mock.calls).toEqual([[]]);
+    } finally {
+      delete window.beaconDesktop;
+      localStorage.clear();
+    }
+  });
+
+  it('turns desktop alerts on and off through the desktop channel', async () => {
+    const key = 'beacon.notification.desktop-subscription.v1';
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ preferences: [] }))
+      .mockResolvedValueOnce(Response.json({ id: 'desktop-subscription-1' }))
+      .mockRejectedValueOnce(new Error('lost response'))
+      .mockResolvedValueOnce(Response.json({ preferences: [] }))
+      .mockResolvedValueOnce(Response.json({}, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    const api = await vi.importActual<typeof import('./api')>('./api');
+    vi.mocked(request).mockImplementation(api.request);
+    window.beaconDesktop = {
+      setCaptureActive: vi.fn(),
+      showAlert: vi.fn(),
+      version: 1,
+    };
+    try {
+      const view = renderNotificationSettings();
       expect(await screen.findByText('Desktop alerts')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
       expect(
@@ -447,17 +630,39 @@ describe('NotificationSettings', () => {
       ).toBe('desktop-subscription-1');
 
       fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+      await screen.findByRole('alert');
       expect(
-        await screen.findByRole('button', { name: 'Turn on' }),
-      ).toBeVisible();
-      expect(request).toHaveBeenCalledWith(
+        localStorage.getItem('beacon.notification.desktop-subscription.v1'),
+      ).toBe('desktop-subscription-1');
+      view.unmount();
+      renderNotificationSettings();
+      for (const status of [
+        'reload',
+        'wrong session',
+        'still missing',
+        'unexpected JSON',
+      ]) {
+        expect(await screen.findByRole('alert'), status).toHaveTextContent(
+          /may still arrive/i,
+        );
+        expect(localStorage.getItem(key)).toBe('desktop-subscription-1');
+        expect(screen.queryByText('Off')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      }
+      await screen.findByRole('button', { name: 'Turn on' });
+      expect(fetch).toHaveBeenLastCalledWith(
         '/api/notification-subscriptions/desktop-subscription-1',
-        { method: 'DELETE' },
+        expect.objectContaining({
+          method: 'DELETE',
+          credentials: 'same-origin',
+          redirect: 'error',
+        }),
       );
       expect(
         localStorage.getItem('beacon.notification.desktop-subscription.v1'),
       ).toBeNull();
     } finally {
+      vi.unstubAllGlobals();
       delete window.beaconDesktop;
       localStorage.clear();
     }
