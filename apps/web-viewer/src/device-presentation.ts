@@ -50,7 +50,14 @@ export function deviceHealth(device: Device, now: number) {
       hot: false,
     };
   }
-  if (!valid || stale || batteryPercent == null) {
+  if (
+    !valid ||
+    stale ||
+    typeof batteryPercent !== 'number' ||
+    !Number.isInteger(batteryPercent) ||
+    batteryPercent < 0 ||
+    batteryPercent > 100
+  ) {
     return {
       power: stale ? 'Out of date' : 'Not reported',
       updated,
