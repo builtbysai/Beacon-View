@@ -134,6 +134,10 @@ export function registerGuestRoutes(
       );
       if (!revoked)
         return reply.code(404).send({ error: 'Guest link unavailable' });
+      signaling.disconnectGuestGrant(
+        session.householdId,
+        parameters.data.guestLinkId,
+      );
       householdEvents.publish(session.householdId, {
         type: 'household-membership-changed',
       });

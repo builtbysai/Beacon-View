@@ -935,7 +935,7 @@ export class PostgresStore implements MilestoneStore {
     tokenHash: string,
     publicCameraId: string,
     now: Date,
-  ): Promise<(CameraAccess & { expiresAt: Date }) | null> {
+  ): Promise<(CameraAccess & { expiresAt: Date; guestLinkId: string }) | null> {
     return this.sharing.findGuestAccessibleCamera(
       tokenHash,
       publicCameraId,

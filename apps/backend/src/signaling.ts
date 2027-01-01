@@ -55,8 +55,14 @@ type PeerRole = 'device' | 'viewer';
 type ViewerRejection =
   'camera_unavailable' | 'camera_stopped' | 'camera_busy' | 'turn_capacity';
 
+interface GuestGrantScope {
+  householdId: string;
+  guestLinkId: string;
+}
+
 interface ViewerAdmission {
   expiresAt?: number;
+  guestGrant?: GuestGrantScope;
   reserveIce: () => boolean;
   onRejected?: (reason: ViewerRejection) => void;
 }
@@ -87,6 +93,7 @@ interface ActiveSession {
   cameraId: string;
   expiresAt?: number | undefined;
   expiryTimer?: NodeJS.Timeout;
+  guestGrant?: GuestGrantScope | undefined;
   connected: boolean;
   connectionId: string;
   device: WebSocket;
@@ -124,6 +131,7 @@ export class SignalingHub {
   readonly #sessions = new Map<string, ActiveSession>();
   readonly #cameraSessions = new Map<string, Set<string>>();
   readonly #talkOwners = new Map<string, string>();
+  #guestRevocationVersion = 0;
   readonly #stoppedCameras = new Map<
     string,
     { publicCameraId: string; expiresAt: number }
@@ -225,6 +233,7 @@ export class SignalingHub {
       canTalk,
       cameraId,
       expiresAt: admission?.expiresAt,
+      guestGrant: admission?.guestGrant,
       connected: false,
       connectionId,
       device: device.socket,
@@ -342,6 +351,27 @@ export class SignalingHub {
       if (session.sessionId !== sessionId) continue;
       this.#cleanup(session.connectionId, undefined, reasonCode);
       session.viewer.close(4001, 'Authorization lost');
+    }
+  }
+
+  /** An authorization lookup must observe one unchanged revocation version
+   * from its start to synchronous admission. This bounds admission races
+   * without keeping tombstones for every deleted guest link. */
+  guestRevocationVersion(): number {
+    return this.#guestRevocationVersion;
+  }
+
+  /** Called only after the database durably revokes an authorized grant. */
+  disconnectGuestGrant(householdId: string, guestLinkId: string): void {
+    ++this.#guestRevocationVersion;
+    for (const session of [...this.#sessions.values()]) {
+      if (
+        session.guestGrant?.householdId !== householdId ||
+        session.guestGrant.guestLinkId !== guestLinkId
+      )
+        continue;
+      this.#cleanup(session.connectionId, session.viewer, 'authorization_lost');
+      session.viewer.close(4003, 'Authorization lost');
     }
   }
 

@@ -35,3 +35,15 @@ buffered media can delay observable cutoff. Early revocation during a silent
 partition may go unnoticed until local expiry or signaling recovery. TURN
 credentials and allocations have separate lifetimes. Physical Android and
 older installed clients still require acceptance.
+
+Deliberate link revocation now disconnects only peers admitted through that
+specific internal household/grant ID, after the authorized database update
+succeeds. The ID is not added to signaling messages. The hub increments a
+revocation version and guest admission checks it across the asynchronous
+lookup. A changed version retries once against the database; repeated churn
+fails closed. This prevents an older query snapshot from admitting a peer
+after the same process already disconnected the revoked grant. The bounded
+version avoids retaining revoked grant IDs. Periodic authorization checks
+remain the fallback for other authorization changes or other API processes.
+This is not a guarantee of immediate cutoff during a silent camera-signaling
+partition; the producer's independent expiry deadline remains necessary.
