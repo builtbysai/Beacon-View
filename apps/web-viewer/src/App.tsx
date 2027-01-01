@@ -16,7 +16,6 @@ import { ApiError, request, SESSION_ENDED_EVENT } from './api';
 import { friendlyError } from './friendly-errors';
 import { alertDestination, resolveAlert, takeAlertId } from './alert-link';
 import { useDriveRecording } from './drive-recording';
-import { CameraWall } from './CameraWall';
 import { wallStorageKey } from './wall-layouts';
 import {
   LivePlayerProvider,
@@ -39,8 +38,6 @@ import {
 } from './email-links';
 import { InvitationFacts } from './InvitationFacts';
 import { ReauthenticationDialog } from './ReauthenticationDialog';
-import { MotionEventList } from './MotionEventList';
-import { RecordingLibrary } from './RecordingLibrary';
 import { EventsViewSwitch, type EventsView } from './EventsViewSwitch';
 import { syncAndroidAlerts } from './android-push';
 import { isAndroidApp } from './android-shell';
@@ -94,7 +91,6 @@ import {
 } from './use-household-events';
 import { disableWebNotifications } from './NotificationSettings';
 import { useVisiblePolling } from './use-visible-polling';
-import { FavoriteCameraCard } from './FavoriteCameraCard';
 import { FavoritesEditor } from './FavoritesEditor';
 import { LatestActivityPreview } from './LatestActivityPreview';
 import { loadFavoriteDeviceIds, saveFavoriteDeviceIds } from './favorites';
@@ -104,6 +100,25 @@ import {
 } from './capabilities';
 import { isLocalBrowserCamera } from './browser-camera-local';
 import { lazyPage } from './lazy-page';
+
+const FavoriteCameraCard = lazyPage(() =>
+  import('./FavoriteCameraCard').then((module) => ({
+    default: module.FavoriteCameraCard,
+  })),
+);
+const CameraWall = lazyPage(() =>
+  import('./CameraWall').then((module) => ({ default: module.CameraWall })),
+);
+const RecordingLibrary = lazyPage(() =>
+  import('./RecordingLibrary').then((module) => ({
+    default: module.RecordingLibrary,
+  })),
+);
+const MotionEventList = lazyPage(() =>
+  import('./MotionEventList').then((module) => ({
+    default: module.MotionEventList,
+  })),
+);
 
 const BrowserCameraMode = lazyPage(() =>
   import('./BrowserCameraMode').then((module) => ({

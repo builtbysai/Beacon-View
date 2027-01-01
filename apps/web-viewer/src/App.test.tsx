@@ -1213,7 +1213,7 @@ describe('App', () => {
     expect(screen.getByLabelText('Your cameras')).toBe(catalog);
     expect(search).toHaveValue('Pixel');
     fireEvent.click(screen.getByRole('button', { name: /View live: Pixel/ }));
-    const liveView = screen.getByRole('main');
+    const liveView = await screen.findByRole('main');
     fireEvent.click(screen.getByRole('button', { name: 'Camera settings' }));
     expect(screen.getByRole('dialog', { name: 'Pixel' })).toBeVisible();
     expect(screen.getByRole('main')).toBe(liveView);
