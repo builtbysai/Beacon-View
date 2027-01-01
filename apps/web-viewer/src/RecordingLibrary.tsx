@@ -168,7 +168,12 @@ export function RecordingLibrary({
     }
   });
 
+  const bookmarksRef = useRef(bookmarks);
+  const mounted = useRef(true);
+
   function saveBookmarks(next: string[]) {
+    if (!mounted.current) return;
+    bookmarksRef.current = next;
     setBookmarks(next);
     setBookmarkNotice('');
     if (!bookmarkStorageKey) return;
@@ -182,11 +187,12 @@ export function RecordingLibrary({
   }
 
   function toggleBookmark(id: string) {
-    if (bookmarks.includes(id))
-      saveBookmarks(bookmarks.filter((item) => item !== id));
-    else if (bookmarks.length >= 500)
+    const current = bookmarksRef.current;
+    if (current.includes(id))
+      saveBookmarks(current.filter((item) => item !== id));
+    else if (current.length >= 500)
       setBookmarkNotice('Remove a star before adding another (500 maximum).');
-    else saveBookmarks([...bookmarks, id]);
+    else saveBookmarks([...current, id]);
   }
   const [cameraFilter, setCameraFilter] = useState('all');
   const [timeFilter, setTimeFilter] = useState('all');
@@ -197,15 +203,32 @@ export function RecordingLibrary({
   const highlightRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       abortRef.current?.abort();
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     };
   }, []);
 
+  // Activity mounts a new library. Keep the pending search local to this scope.
+  const [target, setTarget] = useState(focusRecordingId);
+  const [notice, setNotice] = useState('');
+  // The initial list is shared with normal browsing. Bound extra requests per action.
+  const searchBatch = 3;
+  const [remaining, setRemaining] = useState(searchBatch);
+  const visited = useRef(new Set<string>());
+  const listRequest = useRef<AbortController | null>(null);
+
   async function refresh(append = false) {
     setError('');
     setListError(false);
+    setNotice('');
+    listRequest.current?.abort();
+    const controller = new AbortController();
+    listRequest.current = controller;
+    const { signal } = controller;
+    if (!append) visited.current.clear();
     if (append) setLoadingMore(true);
     else setRefreshing(true);
     try {
@@ -215,7 +238,11 @@ export function RecordingLibrary({
           createdAt?: unknown;
         })[];
         nextCursor: string | null;
-      }>(`/api/recordings${next ? `?cursor=${encodeURIComponent(next)}` : ''}`);
+      }>(
+        `/api/recordings${next ? `?cursor=${encodeURIComponent(next)}` : ''}`,
+        { signal },
+      );
+      if (signal.aborted) return;
       if (!Array.isArray(result.recordings))
         throw new Error('Invalid recording list');
       if (
@@ -226,39 +253,48 @@ export function RecordingLibrary({
         )
       )
         closePlayback();
+      if (
+        result.nextCursor != null &&
+        (typeof result.nextCursor !== 'string' ||
+          !result.nextCursor ||
+          result.nextCursor.length > 2048)
+      )
+        throw new Error('Invalid clip cursor');
       const page = result.recordings.map((clip) => ({
         ...clip,
         ...clipDate(clip.createdAt),
       }));
-      setRecordings((current) =>
-        append ? [...(current ?? []), ...page] : page,
-      );
-      setCursor(result.nextCursor ?? null);
-      // Once the whole list is loaded, forget bookmarks for clips that no
-      // longer exist (expired or deleted elsewhere) so they cannot pile up.
-      // An empty list is left alone: it may only mean access changed.
-      if (!result.nextCursor && result.recordings.length > 0) {
-        const present = new Set(
-          (append
-            ? [...(recordings ?? []), ...result.recordings]
-            : result.recordings
-          ).map((item) => item.id),
+      setRecordings((current) => {
+        if (!append) return page;
+        const combined = new Map(
+          (current ?? []).map((clip) => [clip.id, clip]),
         );
-        const kept = bookmarks.filter((id) => present.has(id));
-        if (kept.length !== bookmarks.length) saveBookmarks(kept);
-      }
+        for (const clip of page) combined.set(clip.id, clip);
+        return [...combined.values()];
+      });
+      if (next) visited.current.add(next);
+      if (result.nextCursor && visited.current.has(result.nextCursor)) {
+        setCursor(null);
+        setNotice('Couldn’t load older clips. Refresh to try again.');
+        if (!page.some((clip) => clip.id === target)) setTarget(null);
+      } else setCursor(result.nextCursor ?? null);
     } catch {
+      if (signal.aborted) return;
       setError('Your clips couldn’t be loaded. Try again.');
       setListError(true);
       setRecordings((current) => current ?? []);
     } finally {
-      if (append) setLoadingMore(false);
-      else setRefreshing(false);
+      if (!signal.aborted) {
+        setLoadingMore(false);
+        setRefreshing(false);
+      }
     }
   }
 
   useEffect(() => {
+    if (target) onFocusHandled?.();
     void refresh(false);
+    return () => listRequest.current?.abort();
   }, []);
 
   useEffect(() => {
@@ -279,6 +315,8 @@ export function RecordingLibrary({
   }
 
   async function play(recording: RecordingSummary) {
+    setTarget(null);
+    setNotice('');
     closePlayback();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -342,8 +380,9 @@ export function RecordingLibrary({
         (current ?? []).filter((item) => item.id !== recording.id),
       );
       if (playback?.clip.id === recording.id) closePlayback();
-      if (bookmarks.includes(recording.id))
-        saveBookmarks(bookmarks.filter((id) => id !== recording.id));
+      const current = bookmarksRef.current;
+      if (current.includes(recording.id))
+        saveBookmarks(current.filter((id) => id !== recording.id));
     } catch (caught) {
       setError(
         friendlyError(caught, 'The clip couldn’t be deleted. Try again.'),
@@ -408,16 +447,58 @@ export function RecordingLibrary({
     groups.set(label, [...(groups.get(label) ?? []), recording]);
   }
 
-  // A clip opened from Activity's "View clip" gets played automatically
-  // and scrolled into view; anything else about the highlight (e.g. it no
-  // longer exists) is silently a no-op rather than an error state.
+  const match = target && recordings?.find((clip) => clip.id === target);
+  const finding = Boolean(
+    target &&
+    !listError &&
+    !match &&
+    (refreshing ||
+      loadingMore ||
+      recordings === null ||
+      (cursor && remaining > 0)),
+  );
   useEffect(() => {
-    if (!focusRecordingId || !recordings) return;
-    const target = recordings.find((r) => r.id === focusRecordingId);
-    highlightRef.current?.scrollIntoView({ block: 'center' });
-    if (target && target.status === 'available') void play(target);
-    onFocusHandled?.();
-  }, [focusRecordingId, recordings]);
+    if (!target || !recordings || refreshing || loadingMore || listError)
+      return;
+    if (match) {
+      setTarget(null);
+      if (!filtered.includes(match)) {
+        setNotice(
+          'The Activity clip is hidden by your filters. Clear filters to see it.',
+        );
+        return;
+      }
+      highlightRef.current?.scrollIntoView?.({ block: 'center' });
+      if (match.status === 'available') void play(match);
+      else setNotice('This clip is unavailable for playback.');
+    } else if (!cursor) {
+      setNotice(
+        'This clip couldn’t be found. It may have expired or access may have changed.',
+      );
+      setTarget(null);
+    } else if (remaining > 0) {
+      setRemaining(remaining - 1);
+      void refresh(true);
+    }
+  }, [
+    target,
+    recordings,
+    refreshing,
+    loadingMore,
+    listError,
+    cursor,
+    remaining,
+    match,
+    filtered,
+  ]);
+
+  function cancelSearch() {
+    if (loadingMore) {
+      listRequest.current?.abort();
+      setLoadingMore(false);
+    }
+    setTarget(null);
+  }
 
   const hasClips = Boolean(recordings?.length || cursor);
   const hasFilters =
@@ -434,7 +515,47 @@ export function RecordingLibrary({
 
   return (
     <div className="clips-container">
-      {hasClips && (
+      {notice && (
+        <p role="status" className="clips-context">
+          {notice}
+        </p>
+      )}
+      {finding ? (
+        <div className="clips-empty-actions">
+          <span role="status">Finding your clip…</span>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={cancelSearch}
+          >
+            Cancel
+          </button>
+        </div>
+      ) : (
+        target &&
+        cursor &&
+        !listError &&
+        !match && (
+          <div className="clips-empty-actions">
+            <span role="status">Clip not found yet.</span>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setRemaining(searchBatch)}
+            >
+              Continue searching
+            </button>
+            <button
+              className="btn secondary"
+              type="button"
+              onClick={cancelSearch}
+            >
+              Cancel
+            </button>
+          </div>
+        )
+      )}
+      {hasClips && !finding && (
         <>
           <div className="clips-toolbar" role="group" aria-label="Clip filters">
             <label className="events-search">
@@ -514,7 +635,7 @@ export function RecordingLibrary({
               type="button"
               className="btn secondary"
               disabled={refreshing || loadingMore}
-              onClick={() => void refresh(false)}
+              onClick={() => void refresh(Boolean(target && cursor))}
             >
               Retry
             </button>
@@ -522,7 +643,7 @@ export function RecordingLibrary({
         </div>
       )}
 
-      {recordings === null || (!hasClips && refreshing) ? (
+      {finding ? null : recordings === null || (!hasClips && refreshing) ? (
         <p className="clips-context" role="status">
           Loading clips…
         </p>
@@ -590,7 +711,7 @@ export function RecordingLibrary({
             <ul className="clips-feed events-feed">
               {entries.map((recording) => {
                 const duration = formatDuration(recording.durationMs);
-                const isHighlighted = recording.id === focusRecordingId;
+                const isHighlighted = recording.id === target;
                 return (
                   <li
                     key={recording.id}
@@ -642,7 +763,7 @@ export function RecordingLibrary({
                           : 'Star clip'
                       }
                       aria-pressed={bookmarks.includes(recording.id)}
-                      disabled={busyId !== null}
+                      disabled={busyId === recording.id}
                       onClick={() => toggleBookmark(recording.id)}
                     >
                       <Icon name="star" />
@@ -768,7 +889,7 @@ export function RecordingLibrary({
         ))
       )}
 
-      {cursor && (
+      {cursor && !target && (
         <div className="events-bottom">
           {hasFilters && (
             <p className="clips-context">Filters only include loaded clips.</p>
