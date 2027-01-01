@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraStatus } from './camera-status';
+import { cameraStatus, needsAttention } from './camera-status';
 
 const camera = {
   online: true,
@@ -40,5 +40,20 @@ describe('camera availability presented to viewers', () => {
     expect(
       cameraStatus({ ...offline, credentialRevoked: true }, true).hint,
     ).toBe('Access removed');
+  });
+});
+
+describe('actionable health summary', () => {
+  it('does not mistake intentional privacy or absent presence for an outage', () => {
+    expect(needsAttention(camera)).toBe(false);
+    expect(
+      needsAttention({ ...camera, online: false, privacyMode: true }),
+    ).toBe(false);
+    expect(
+      needsAttention({ ...camera, online: undefined as unknown as boolean }),
+    ).toBe(false);
+    expect(needsAttention({ ...camera, online: false })).toBe(true);
+    expect(needsAttention({ ...camera, enabled: false })).toBe(true);
+    expect(needsAttention({ ...camera, credentialRevoked: true })).toBe(true);
   });
 });

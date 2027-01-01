@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { cameraStatus, type CameraAvailability } from './camera-status';
+import {
+  cameraStatus,
+  needsAttention,
+  type CameraAvailability,
+} from './camera-status';
 import { Icon } from './Icon';
 import { useRadioGroupKeyboardNav } from './useRadioGroupKeyboardNav';
 import './CameraBrowser.css';
@@ -42,9 +46,7 @@ export function CameraBrowser<T extends SearchableCamera>({
       value === 'all' ||
       (value === 'ready' && status.available) ||
       (value === 'privacy' && status.label === 'Privacy on') ||
-      (value === 'attention' &&
-        !status.available &&
-        status.label !== 'Privacy on')
+      (value === 'attention' && needsAttention(camera))
     );
   };
   const [visibleLimit, setVisibleLimit] = useState(9);
