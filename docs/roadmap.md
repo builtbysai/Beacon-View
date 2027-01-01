@@ -1,8 +1,8 @@
 # Beacon View active roadmap
 
-## Production snapshot - January 1, 2027, 09:10 ET
+## Production snapshot - January 1, 2027, 11:29 ET
 
-- **Live web** #262 at `a33a94aefd5d74cd5fe600c8cef726099f61a6d8`. CI 53149218350 passed. Independently verified the production revision, 58 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
+- **Live web** #273 at `4379d9d393d032a2b6010a4cbaf3fa621bccb794`. Exact main CI 53165006138 passed; deployment marker, public asset checksums, View/Remote readiness, View health, rollback image and unchanged API/PostgreSQL/TURN/backup timers verified. Per-camera desktop shortcut uses an authenticated web link, not a native installer update.
 - **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` remains the scoped granular email preferences backport. The full API on main has separate release gates.
 - **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
 - **Backups:** daily post-success marker confirmed January 1. Weekly marker remains unverified until the first scheduled completion after deploying the marker change.
@@ -144,6 +144,11 @@ Each row ends with its release gate.
 
 ## P1 — Everyday monitoring
 
+- **Android Quick Settings.** Local review candidate only. Add through the system picker and tap to open the authenticated Cameras list after unlock. Skip camera use or pending resume. Verify lock, task restoration and account changes on device before release. Defer favorite or wall selection until scoped to the current authorized account. Widgets remain exploratory.
+- **Desktop dock.** Plan collapsible favorites and status using the existing tray and PiP sessions without duplicate peers.
+- **TV wall.** Extend Cast/TV plans with explicit, authorized camera rotation. Stop on lock, lost access or unattended display.
+- **NFC shortcut.** Plan a same-origin camera link requiring normal sign-in and authorization on every open. Exclude tokens and permanent grants. Require explicit user action before writing a tag.
+
 - **Eco and wall.** Combined draft #238 at `df1afa50c4aa6ea9c22170dbfe6550cb5f16a41b` integrates Eco and readiness. Original drafts #193 and #235 remain. JVM checks and lint passed offline. Synthetic Android validation used local fake previews with networking deliberately offline. Privacy stopped both fake cameras and resuming required explicit action. No microphone was used. Menu contrast and truthful capture status fixes passed CI; a local readiness color candidate improved static text contrast, while rendered visual acceptance remains open. Remote operation, heat and savings remain unverified.
   Measure actual sensor rate, power, heat, missed events and wake delay on older
   phones across idle, configured event, viewer and cooldown. Require visible
@@ -154,7 +159,7 @@ Each row ends with its release gate.
   revocation and lost acknowledgement. Require one upload, truthful failures,
   fresh-device restore, seek, byte-identical export and wrong-key/account denial.
   Gate pre-event buffering on visible opt-in, retention limits and privacy approval.
-- **Smart alerts.** Extend zones, cooldown, quiet hours and ADRs 0075/0127.
+- **Smart alerts.** Extend zones, cooldown and existing quiet-hours preferences under ADRs 0075/0127. Allow failures through quiet hours only when explicitly selected.
   Test licensed local person, car, bicycle, dog and cat labels with confidence,
   excluded zones, grouped repeats and selected triggers. Require measured false
   alerts, thermal limits and unlabeled fallback. Packages need separate evidence.
@@ -170,7 +175,7 @@ Each row ends with its release gate.
   endpoint, protected credentials, licensed codecs, explicit unsupported streams,
   revocation and no discovery, proxy or unintended relay. Approve household-local
   hosting and authorization under ADR 0076 before pairing or substream selection.
-- **Offline viewing and hub.** Design expiring local trust on owned PC/NAS. The expanded [offline acceptance and trust proposal](decisions/0076-onvif-ip-camera-protocol-and-threat-model.md#p2-offline-acceptance-gaps) is design-only; no local issuer, enrollment or camera bridge is released.
+- **Offline viewing and hub.** Local network mode follows the ONVIF/RTSP plan and requires independent local authorization without bypassing cloud controls. Design expiring local trust on owned PC/NAS. The expanded [offline acceptance and trust proposal](decisions/0076-onvif-ip-camera-protocol-and-threat-model.md#p2-offline-acceptance-gaps) is design-only; no local issuer, enrollment or camera bridge is released.
   Disconnect WAN, stop locally, revoke and reconnect. Require previously approved
   devices only, no grant replay, encrypted opt-in clips, quota, deletion, recovery
   and truthful local/cloud status in existing groups and timeline. Review identity
@@ -184,13 +189,13 @@ Each row ends with its release gate.
   revoked camera grants and expired clip links. Keep household Activity restricted
   to owners and admins. Verify retention and combined navigation after access
   changes before closing the issue.
-- **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
+- **Health.** Plan a role-gated property summary showing only authorized stale/offline, battery, storage and connection data. Extend battery, thermal and offline alerts. Simulate frozen frames,
   obstruction and unstable charging. Require unknown state and confirmed recovery.
 - **Temporary shares.** Draft #228 adds guest expiry and revocation. Local synthetic checks covered targeted revocation over direct and relay sessions. Verify legacy and native clients on physical devices. Require expiry during viewing and reconnect
   denial without persistent renewal.
 - **Doorbell.** [ADR 0135](decisions/0135-visible-doorbell.md) proposes a visible, owner-enabled local ring button, stand-alone opt-in in-app alert and short expiry before separately qualified push/history. Video and audio require separate local consent; no media or recording on ring. Design only.
-  Verify deduplication and access denial before adding owned local chimes.
-- **Baby and pet.** Test audio-first power and disconnect alerts. Gate opt-in local
+  Plan opt-in visitor View and Talk actions with verified identity and separate explicit consent for each. Verify deduplication and access denial before adding owned local chimes.
+- **Baby and pet.** Require explicit overnight opt-in for audio-first baby monitoring, power checks and disconnect alarms. Make no reliability or health claims. Gate opt-in local
   sound thresholds on false alerts, no saved audio, speech analysis or health claims.
 - **Automation.** Allow minimal opt-in metadata to named local Home Assistant
   targets only. Test target restrictions, revocation and outages.
