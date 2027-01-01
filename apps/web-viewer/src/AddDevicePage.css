@@ -225,24 +225,6 @@
   }
 }
 
-.add-device-copy-fallback {
-  display: grid;
-  gap: 6px;
-  width: 100%;
-  font-size: 13px;
-  text-align: left;
-}
-.add-device-copy-fallback input {
-  width: 100%;
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--border-default);
-  border-radius: 8px;
-  font-size: 16px;
-  color: var(--text-primary);
-  background: var(--bg-surface);
-}
-
 .add-device-method {
   padding: 0;
   gap: 0;

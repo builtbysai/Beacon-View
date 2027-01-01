@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
+import { pairingTime } from './pairing-time';
 
 interface PairingCodeState {
   code: string;
   /** The code ran out; a new one is needed. */
   expired: boolean;
+  expiresAt: number;
   busy: boolean;
   error: string;
   /** "9:42" until it expires. */
@@ -100,14 +102,15 @@ export function usePairingCode(): PairingCodeState {
     }
   }
 
-  const seconds = Math.max(0, Math.round((expiresAt - now) / 1_000));
+  const time = pairingTime(expiresAt, Math.max(now, Date.now()));
   return {
     cancel,
     busy,
     code,
     create,
     error,
-    expired: Boolean(code) && seconds === 0,
-    remaining: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    expired: Boolean(code) && time.expired,
+    expiresAt,
+    remaining: time.remaining,
   };
 }

@@ -206,6 +206,8 @@ function AppShell() {
   );
   const [pairingOpen, setPairingOpen] = useState(false);
   const [pairingCode, setPairingCode] = useState('');
+  const [pairingExpiresAt, setPairingExpiresAt] = useState(0);
+  const pairingGeneration = useRef(0);
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingState, setPairingState] = useState<PairingLifecycle>('pending');
   const [browserCameraActive, setBrowserCameraActive] = useState(
@@ -942,28 +944,50 @@ function AppShell() {
   }
 
   async function createPairingCode() {
+    const generation = ++pairingGeneration.current;
+    setPairingCode('');
+    setPairingExpiresAt(0);
     setError('');
     setPairingBusy(true);
     try {
       const path = reconnectDeviceId.current
         ? `/api/devices/${encodeURIComponent(reconnectDeviceId.current)}/pairing-code`
         : '/api/pairing-codes';
-      const result = await request<{ code: string }>(path, {
+      const result = await request<{
+        code: string;
+        id?: string;
+        expiresAt?: string;
+      }>(path, {
         body: '{}',
         method: 'POST',
       });
+      if (generation !== pairingGeneration.current) {
+        if (result.id)
+          void request('/api/pairing-codes/' + encodeURIComponent(result.id), {
+            method: 'DELETE',
+            keepalive: true,
+          }).catch(() => undefined);
+        return;
+      }
       setPairingCode(result.code);
+      setPairingExpiresAt(
+        result.expiresAt ? Date.parse(result.expiresAt) : Date.now() + 600_000,
+      );
       setPairingState((state) => nextPairingState(state, 'code-created'));
     } catch (caught) {
+      if (generation !== pairingGeneration.current) return;
       setError(
         friendlyError(caught, 'A pairing code couldn’t be created. Try again.'),
       );
     } finally {
-      setPairingBusy(false);
+      if (generation === pairingGeneration.current) setPairingBusy(false);
     }
   }
 
   function cancelPairing() {
+    pairingGeneration.current += 1;
+    setPairingBusy(false);
+    setPairingExpiresAt(0);
     setPairingState((state) => nextPairingState(state, 'cancelled'));
     setPairingOpen(false);
     setPairingCode('');
@@ -2029,6 +2053,7 @@ function AppShell() {
                     <RecordingLibrary
                       key={`clips_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}_${membershipRevision}`}
                       bookmarkStorageKey={`beacon_clip_bookmarks_${user.id}_${household?.id ?? ''}`}
+                      onOpenCameras={() => navigate('cameras')}
                       cameras={cameras}
                       canDelete={household?.role === 'owner'}
                       canShare={household?.role === 'owner'}
@@ -2085,7 +2110,12 @@ function AppShell() {
                   </button>
                 </div>
               ))}
-            {page === 'downloads' && <AppDownloads variant="app" />}
+            {page === 'downloads' && (
+              <AppDownloads
+                variant="app"
+                onOpenWeb={() => navigate('dashboard')}
+              />
+            )}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}
@@ -2150,14 +2180,10 @@ function AppShell() {
           <PairingDialog
             busy={pairingBusy}
             code={pairingCode}
+            expiresAt={pairingExpiresAt}
             error={error}
             state={pairingState}
             reconnecting={reconnectDeviceId.current !== null}
-            onCopyError={() =>
-              setError(
-                'Couldn’t copy the setup link. Select it and copy it manually.',
-              )
-            }
             onDismiss={cancelPairing}
             onRetry={() => void createPairingCode()}
           />
