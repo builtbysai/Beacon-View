@@ -1662,13 +1662,23 @@ function AppShell() {
                           View pending devices
                         </button>
                       ) : (
-                        <button
-                          className="btn primary"
-                          onClick={() => navigate('camera mode')}
-                        >
-                          <Icon name="plus" />
-                          Add device
-                        </button>
+                        <div className="welcome-actions">
+                          <button
+                            className="btn primary"
+                            onClick={() => navigate('camera mode')}
+                          >
+                            <Icon name="plus" />
+                            Add device
+                          </button>
+                          <button
+                            className="btn secondary"
+                            onClick={() =>
+                              navigate('camera mode', '?device=this')
+                            }
+                          >
+                            Use this device as a camera
+                          </button>
+                        </div>
                       )}
                     </div>
                     <div className="media-path" aria-hidden="true">
@@ -1684,17 +1694,12 @@ function AppShell() {
                     </div>
                   </section>
                   <h2>Getting started</h2>
-                  <details>
-                    <summary>
-                      <Icon name="info" />
-                      Setup guide
-                    </summary>
-                    <p>
-                      Choose Add device to connect a spare phone or computer.
-                      Follow the pairing instructions on both devices, then
-                      select the camera in Cameras to watch.
-                    </p>
-                  </details>
+                  <button
+                    onClick={() => navigate('settings', '?section=household')}
+                  >
+                    <Icon name="info" />
+                    Setup guide
+                  </button>
                   <button onClick={() => navigate('downloads')}>
                     <Icon name="download" />
                     Get the app

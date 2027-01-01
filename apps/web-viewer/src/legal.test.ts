@@ -13,7 +13,10 @@ it.each([
 ])(
   'preserves the approved %s document and links each heading',
   (page, digest) => {
-    const html = readFileSync('public/' + page + '.html', 'utf8');
+    const html = readFileSync(
+      new URL('../public/' + page + '.html', import.meta.url),
+      'utf8',
+    );
     const main = html.split('<main>')[1]!.split('</main>')[0]!;
     const content = main
       .replace(/ id="section-\d+"/g, '')

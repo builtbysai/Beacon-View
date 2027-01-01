@@ -344,18 +344,30 @@ describe('App', () => {
       }),
     );
     render(<App />);
-    const add = await screen.findByRole('button', { name: 'Add device' });
-    expect(
-      screen.queryByRole('button', { name: /setup guide|skip guide/i }),
-    ).toBeNull();
+    await screen.findByRole('button', { name: 'Add device' });
+    expect(screen.queryByRole('button', { name: /skip guide/i })).toBeNull();
     expect(screen.queryByText('Device setup guide')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Trust & privacy' }),
     ).toHaveAttribute('href', '/trust');
-    fireEvent.click(screen.getByText('Setup guide'));
-    expect(screen.getByText(/Choose Add device/)).toBeVisible();
-    fireEvent.click(add);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Use this device as a camera' }),
+    );
+    expect(window.location.pathname).toBe('/camera-mode');
+    expect(window.location.search).toBe('?device=this');
+    expect(
+      await screen.findByRole('heading', { name: 'Use this device' }),
+    ).toBeVisible();
+    window.history.pushState({}, '', '/');
+    fireEvent(window, new PopStateEvent('popstate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Setup guide' }));
+    expect(window.location.pathname).toBe('/settings');
+    expect(window.location.search).toBe('?section=household');
+    expect(await screen.findByText('Device setup guide')).toBeVisible();
+    window.history.pushState({}, '', '/');
+    fireEvent(window, new PopStateEvent('popstate'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
     expect(window.location.pathname).toBe('/camera-mode');
     window.history.pushState({}, '', '/settings');
     fireEvent(window, new PopStateEvent('popstate'));

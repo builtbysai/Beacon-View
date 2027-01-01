@@ -334,6 +334,22 @@
   min-height: 44px;
   padding-inline: 24px;
 }
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.welcome-actions .btn {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .welcome-actions {
+    justify-content: center;
+  }
+}
 .welcome-home summary::after,
 .welcome-home > a::after,
 .welcome-home > button::after {
