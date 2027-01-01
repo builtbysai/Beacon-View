@@ -60,7 +60,7 @@ export function RecordClipControl({
         disabled={checking || drive.connecting}
         onClick={unknown ? drive.refresh : drive.connect}
         title={drive.connecting ? 'Waiting for Google Drive…' : label}
-        aria-label={label}
+        aria-label={drive.connecting ? 'Waiting for Google Drive…' : label}
       >
         <Icon name={checking || unknown ? 'refresh' : 'cloud'} />
         <span className="drive-action-text" aria-hidden="true">
@@ -84,7 +84,7 @@ export function RecordClipControl({
       title={
         status === 'recording'
           ? 'Tap to stop recording'
-          : status === 'failed'
+          : status === 'failed' && clip.hasPendingUpload
             ? 'Retry encrypted upload'
             : 'Record a short clip'
       }
@@ -154,33 +154,45 @@ export function DriveReconnectNotice({
     );
   }
 
-  const expired = clip.state.errorCode === 'drive_reconnect_required';
+  const expired = drive.state === 'expired';
+  const unknown = drive.state === 'unknown' || drive.state === 'checking';
+  const unavailable = drive.state === 'unavailable';
   return (
     <div className={`drive-reconnect-notice ${className}`} role="alert">
       <p>
         <strong>
-          {expired
-            ? 'Google Drive disconnected.'
-            : 'Google Drive isn’t connected.'}
+          {unknown
+            ? 'Google Drive status is unknown.'
+            : unavailable
+              ? 'Recording storage is unavailable.'
+              : expired
+                ? 'Google Drive disconnected.'
+                : 'Google Drive isn’t connected.'}
         </strong>{' '}
         {clip.hasPendingUpload
-          ? 'Your clip is kept on this device and uploads as soon as Drive is connected.'
-          : 'Connect it to save recordings.'}
+          ? 'Your clip stays on this device until recording access is confirmed or you discard it.'
+          : unknown || unavailable
+            ? ''
+            : 'Connect it to save recordings.'}
       </p>
       {drive.connectError && <p>{drive.connectError}</p>}
       <div className="drive-reconnect-actions">
-        <button
-          className="primary"
-          disabled={drive.connecting}
-          onClick={drive.connect}
-          type="button"
-        >
-          {drive.connecting
-            ? 'Waiting for Google Drive…'
-            : expired
-              ? 'Reconnect Google Drive'
-              : 'Connect Google Drive'}
-        </button>
+        {!unavailable && (
+          <button
+            className="primary"
+            disabled={drive.connecting || drive.state === 'checking'}
+            onClick={unknown ? drive.refresh : drive.connect}
+            type="button"
+          >
+            {drive.connecting
+              ? 'Waiting for Google Drive…'
+              : unknown
+                ? 'Retry Google Drive check'
+                : expired
+                  ? 'Reconnect Google Drive'
+                  : 'Connect Google Drive'}
+          </button>
+        )}
         <button className="link" onClick={clip.reset} type="button">
           {clip.hasPendingUpload ? 'Discard clip' : 'Dismiss'}
         </button>

@@ -1,3 +1,4 @@
+import { DRIVE_READY } from './test/drive-ready';
 import {
   act,
   cleanup,
@@ -1359,7 +1360,13 @@ describe('BrowserCameraMode', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('WebSocket', CameraSocket);
 
-    render(<BrowserCameraMode canRecord onBack={() => undefined} />);
+    render(
+      <BrowserCameraMode
+        canRecord
+        drive={DRIVE_READY}
+        onBack={() => undefined}
+      />,
+    );
     fireEvent.click(
       screen.getByRole('button', { name: 'Allow camera access' }),
     );
