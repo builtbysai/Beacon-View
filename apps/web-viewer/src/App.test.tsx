@@ -481,7 +481,11 @@ describe('App', () => {
       ),
     );
     render(<App />);
-    expect(await screen.findByText('Add your first device')).toBeVisible();
+    expect(
+      await screen.findByRole('heading', {
+        name: 'How will you use this device?',
+      }),
+    ).toBeVisible();
     expect(
       screen.queryByRole('heading', {
         name: 'Turn a spare device into a camera.',
