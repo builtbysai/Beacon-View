@@ -1447,7 +1447,11 @@ export function LiveVideo({
             </p>
           )}
           {canReconnect && (
-            <button onClick={reconnect}>
+            <button
+              className="live-reconnect-action"
+              onClick={reconnect}
+              type="button"
+            >
               {status === 'camera stopped' ? 'Try again' : 'Reconnect'}
             </button>
           )}
