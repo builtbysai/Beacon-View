@@ -1,19 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
 import { cameraStatus } from './camera-status';
 import type { TileCamera } from './CameraTile';
 import { relativeLastSeen } from './device-presentation';
 import { Icon } from './Icon';
 import { LiveVideo } from './LiveVideo';
+import { WALL_TILE_KBPS } from './data-saver';
+import { useHoverPreview } from './useHoverPreview';
 import { OverflowMenu } from './OverflowMenu';
 import './FavoriteCameraCard.css';
-
-function hoverCapable(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(hover: hover) and (pointer: fine)').matches
-  );
-}
 
 function CameraGlyph({ privacyMode }: { privacyMode?: boolean | undefined }) {
   return (
@@ -59,28 +52,10 @@ export function FavoriteCameraCard({
   onContinueCamera?: () => void;
 }) {
   const state = cameraStatus(camera);
-  const [previewing, setPreviewing] = useState(false);
-  const hoverTimer = useRef<number | null>(null);
-  const canPreview = state.available && hoverCapable();
-
-  useEffect(
-    () => () => {
-      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    },
-    [],
+  const { previewing, startHover, endHover } = useHoverPreview(
+    camera.id,
+    state.available,
   );
-
-  function startHover() {
-    if (!canPreview) return;
-    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setPreviewing(true), 350);
-  }
-
-  function endHover() {
-    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    setPreviewing(false);
-  }
-
   const statusLine = state.available
     ? 'Ready to view'
     : state.label === 'Privacy on'
@@ -96,6 +71,7 @@ export function FavoriteCameraCard({
       className="favorite-card"
       onPointerEnter={startHover}
       onPointerLeave={endHover}
+      onPointerCancel={endHover}
     >
       <button
         type="button"
@@ -104,7 +80,10 @@ export function FavoriteCameraCard({
         disabled={!state.available}
         aria-disabled={!state.available}
         onClick={() => {
-          if (state.available) onOpen(camera);
+          if (state.available) {
+            endHover();
+            onOpen(camera);
+          }
         }}
       >
         <span className="favorite-card-frame">
@@ -112,6 +91,7 @@ export function FavoriteCameraCard({
             <LiveVideo
               camera={camera}
               compact
+              maxVideoKbps={WALL_TILE_KBPS}
               enabled
               deviceName={camera.deviceName}
             />
@@ -160,8 +140,10 @@ export function FavoriteCameraCard({
             type="button"
             className="favorite-card-cta"
             onClick={() => {
-              if (state.available) onOpen(camera);
-              else if (onContinueCamera) onContinueCamera();
+              if (state.available) {
+                endHover();
+                onOpen(camera);
+              } else if (onContinueCamera) onContinueCamera();
               else if (canReconnect) onReconnect(camera.deviceId);
               else onDevice(camera.deviceId);
             }}
@@ -188,6 +170,7 @@ export function FavoriteCameraCard({
               disabled={!state.available}
               onClick={() => {
                 close();
+                endHover();
                 onOpen(camera);
               }}
             >

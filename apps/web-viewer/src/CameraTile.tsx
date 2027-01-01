@@ -1,9 +1,11 @@
 import { type CameraUseCase, cameraUseCase } from './camera-use-case';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { cameraStatus, type CameraAvailability } from './camera-status';
 import { Icon } from './Icon';
 import { InlineRename } from './InlineRename';
 import { LiveVideo } from './LiveVideo';
+import { WALL_TILE_KBPS } from './data-saver';
+import { useHoverPreview } from './useHoverPreview';
 import { OverflowMenu } from './OverflowMenu';
 import './CameraTile.css';
 
@@ -19,14 +21,6 @@ export interface TileCamera extends CameraAvailability {
   lastSeenAt: string | null;
   canRemove?: boolean;
   canLeave?: boolean;
-}
-
-function hoverCapable(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(hover: hover) and (pointer: fine)').matches
-  );
 }
 
 export function CameraTile({
@@ -57,10 +51,11 @@ export function CameraTile({
   conciseStatus?: boolean;
 }) {
   const state = cameraStatus(camera);
-  const [previewing, setPreviewing] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const hoverTimer = useRef<number | null>(null);
-  const canPreview = previewOnHover && state.available && hoverCapable();
+  const { previewing, startHover, endHover } = useHoverPreview(
+    camera.id,
+    previewOnHover && state.available && !renaming,
+  );
   const showRemove = Boolean(onDelete && camera.canRemove);
   const showLeave = Boolean(onLeave && camera.canLeave && !camera.canRemove);
   const hasMenu = Boolean(
@@ -77,29 +72,12 @@ export function CameraTile({
         ? 'Stopped here · open Camera Mode to continue'
         : 'Offline · check camera device';
 
-  useEffect(
-    () => () => {
-      if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    },
-    [],
-  );
-
-  function startHover() {
-    if (!canPreview) return;
-    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setPreviewing(true), 350);
-  }
-
-  function endHover() {
-    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
-    setPreviewing(false);
-  }
-
   return (
     <article
       className={`camera-tile${highlighted ? ' camera-tile-highlight' : ''}`}
       onPointerEnter={startHover}
       onPointerLeave={endHover}
+      onPointerCancel={endHover}
     >
       <button
         type="button"
@@ -108,7 +86,10 @@ export function CameraTile({
         disabled={!state.available}
         aria-disabled={!state.available}
         onClick={() => {
-          if (state.available && !renaming) onOpen(camera);
+          if (state.available && !renaming) {
+            endHover();
+            onOpen(camera);
+          }
         }}
       >
         <span className="camera-tile-frame">
@@ -116,6 +97,7 @@ export function CameraTile({
             <LiveVideo
               camera={camera}
               compact
+              maxVideoKbps={WALL_TILE_KBPS}
               enabled
               deviceName={camera.deviceName}
             />
@@ -146,7 +128,10 @@ export function CameraTile({
         <div
           className="camera-tile-identity-wrapper"
           onClick={() => {
-            if (state.available && !renaming) onOpen(camera);
+            if (state.available && !renaming) {
+              endHover();
+              onOpen(camera);
+            }
           }}
         >
           <span className="camera-tile-identity">
@@ -193,6 +178,7 @@ export function CameraTile({
                   disabled={!state.available}
                   onClick={() => {
                     close();
+                    endHover();
                     onOpen(camera);
                   }}
                 >
