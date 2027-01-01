@@ -17,6 +17,7 @@ type LiveProps = ComponentProps<typeof LiveVideo>;
 interface Claim {
   claim: (props: LiveProps) => void;
   release: () => void;
+  stop: () => void;
 }
 
 const LivePlayerContext = createContext<Claim | null>(null);
@@ -62,6 +63,19 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
     setVersion((value) => value + 1);
   }, []);
 
+  // Authentication/household scope changes are never ordinary navigation.
+  // Release even a parked picture-in-picture peer.
+  const stop = useCallback(() => {
+    floatingRef.current = false;
+    visibleRef.current = false;
+    propsRef.current = null;
+    setFloating(false);
+    setVisible(false);
+    setVersion((value) => value + 1);
+    if (document.pictureInPictureElement)
+      void document.exitPictureInPicture?.().catch(() => undefined);
+  }, []);
+
   // Hidden and no longer floating (its window was closed): let the player go.
   useEffect(() => {
     if (!visible && !floating && propsRef.current) {
@@ -70,7 +84,10 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [visible, floating]);
 
-  const value = useMemo(() => ({ claim, release }), [claim, release]);
+  const value = useMemo(
+    () => ({ claim, release, stop }),
+    [claim, release, stop],
+  );
   const props = propsRef.current;
   void version;
 
@@ -97,6 +114,11 @@ export function LivePlayerProvider({ children }: { children: ReactNode }) {
       )}
     </LivePlayerContext.Provider>
   );
+}
+
+/** Force-close media on logout or a changed household/session. */
+export function useStopLivePlayer(): (() => void) | undefined {
+  return useContext(LivePlayerContext)?.stop;
 }
 
 /** The live page: asks the host to show the live player with these props.
