@@ -58,15 +58,20 @@ export function CameraSettings({
 
   const [tick, refreshTime] = useState(0);
   useEffect(() => {
-    if (!device?.healthReportedAt) return;
-    const age = Date.now() - Date.parse(device.healthReportedAt);
-    if (!Number.isFinite(age) || age < 0) return;
-    const timer = window.setTimeout(
-      () => refreshTime(Date.now()),
-      60_000 - (age % 60_000),
-    );
+    const now = Date.now();
+    let delay = Infinity;
+    for (const timestamp of [device?.lastSeenAt, device?.healthReportedAt]) {
+      if (!timestamp) continue;
+      const age = now - Date.parse(timestamp);
+      if (!Number.isFinite(age) || age < 0 || age >= 86_400_000) continue;
+      // Once the label changes to hours, avoid minute-by-minute renders.
+      const unit = age < 3_600_000 ? 60_000 : 3_600_000;
+      delay = Math.min(delay, unit - (age % unit));
+    }
+    if (!Number.isFinite(delay)) return;
+    const timer = window.setTimeout(() => refreshTime(Date.now()), delay);
     return () => window.clearTimeout(timer);
-  }, [device?.healthReportedAt, tick]);
+  }, [device?.lastSeenAt, device?.healthReportedAt, tick]);
 
   if (!device) {
     return (

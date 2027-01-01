@@ -120,7 +120,7 @@ it.each([
   },
 );
 
-it('expires power in open settings and warns only on confirmed low battery', async () => {
+it('ages last seen independently and expires confirmed low battery in open settings', async () => {
   vi.useFakeTimers();
   try {
     const now = Date.now();
@@ -152,7 +152,21 @@ it('expires power in open settings and warns only on confirmed low battery', asy
         onSwitchSource={vi.fn()}
       />
     );
-    const { rerender } = render(settings({ batteryCharging: null }));
+    const { rerender } = render(
+      settings({
+        online: false,
+        lastSeenAt: new Date(now).toISOString(),
+        healthReportedAt: null,
+      }),
+    );
+    expect(screen.getByText('Just now')).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(screen.getByText('1 min ago')).toBeVisible();
+    expect(screen.getByText('Offline')).toBeVisible();
+
+    rerender(settings({ batteryCharging: null }));
     expect(screen.queryByText('Low battery')).toBeNull();
     expect(screen.getByText('15% · charging unknown')).toBeVisible();
     for (const batteryPercent of [-1, 10.5, 101]) {
@@ -163,7 +177,7 @@ it('expires power in open settings and warns only on confirmed low battery', asy
     rerender(settings({}));
     expect(screen.getByText('Low battery')).toBeVisible();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(600_000);
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
     });
     expect(screen.queryByText('Low battery')).toBeNull();
     expect(screen.getByText('10 min ago')).toBeVisible();
