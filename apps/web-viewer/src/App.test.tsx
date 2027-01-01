@@ -7,9 +7,28 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { App } from './App';
+
+beforeAll(async () => {
+  // Keep cold Vite transforms outside the DOM query deadlines. App still
+  // renders the real lazy screens through Suspense.
+  await Promise.all([
+    import('./CameraBrowser'),
+    import('./FavoriteCameraCard'),
+    import('./BrowserCameraMode'),
+    import('./SettingsPage'),
+  ]);
+});
 
 beforeEach(() => {
   // Most tests exercise post-splash behavior; the splash itself has its own
