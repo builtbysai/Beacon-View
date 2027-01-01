@@ -28,7 +28,6 @@ import {
   SettingsAutosaveProvider,
 } from './SettingsAutosave';
 import { SetPassword } from './SetPassword';
-import { ScreenshotShareSettings } from './ScreenshotShare';
 import { SettingsRow } from './SettingsUI';
 import { PasskeySettings } from './PasskeySettings';
 import type { Camera, HouseholdSession, User } from './domain';
@@ -371,7 +370,6 @@ export function SettingsPage({
     apps: (
       <>
         <UpdateStatusCard />
-        <ScreenshotShareSettings />
       </>
     ),
     account: (
