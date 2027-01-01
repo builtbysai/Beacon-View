@@ -107,6 +107,81 @@ afterEach(() => {
 });
 
 describe('BrowserProducer', () => {
+  it('retires guest media and talk during signaling silence without stopping the owner', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const talking = vi.fn();
+    const producer = new BrowserProducer(
+      'camera',
+      stream,
+      vi.fn(),
+      undefined,
+      undefined,
+      talking,
+    );
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    const ready = { type: 'viewer-ready', iceServers: [] };
+    socket.emit({ ...ready, connectionId: 'owner' });
+    socket.emit({ ...ready, connectionId: 'guest', guestRemainingMs: 1000 });
+    socket.emit({ type: 'talk-state', connectionId: 'guest', active: true });
+    expect(talking).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakePeer.instances[1]!.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakePeer.instances[1]!.closed).toBe(true);
+    expect(talking).toHaveBeenLastCalledWith(false);
+    expect(FakePeer.instances[0]!.closed).toBe(false);
+    expect(socket.readyState).toBe(FakeSocket.OPEN);
+    producer.stop();
+  });
+
+  it('rechecks a long grant after sleep without overflowing the timer', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const producer = new BrowserProducer('camera', stream, vi.fn());
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    const month = 30 * 86_400_000;
+    socket.emit({
+      type: 'viewer-ready',
+      connectionId: 'guest',
+      iceServers: [],
+      guestRemainingMs: month,
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakePeer.instances[0]!.closed).toBe(false);
+    vi.setSystemTime(Date.now() + month);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakePeer.instances[0]!.closed).toBe(true);
+    producer.stop();
+  });
+
+  it('counts wake time and rejects malformed durations before waking', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('RTCPeerConnection', FakePeer);
+    const wake = vi.fn(() => Promise.resolve(stream));
+    const producer = new BrowserProducer('camera', wake, vi.fn());
+    producer.start();
+    const socket = FakeSocket.instances[0]!;
+    const ready = {
+      type: 'viewer-ready',
+      iceServers: [],
+      connectionId: 'guest',
+    };
+    socket.emit({ ...ready, guestRemainingMs: '1000' });
+    expect(wake).not.toHaveBeenCalled();
+    socket.emit({ ...ready, guestRemainingMs: 1000 });
+    vi.setSystemTime(Date.now() + 2000);
+    await Promise.resolve();
+    expect(wake).toHaveBeenCalledOnce();
+    expect(FakePeer.instances).toEqual([]);
+    producer.stop();
+  });
+
   it('retains viewer ICE until the answer is installed without retiring the camera socket', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('RTCPeerConnection', FakePeer);

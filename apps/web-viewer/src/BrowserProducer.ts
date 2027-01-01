@@ -2,6 +2,7 @@ type ProducerState =
   'offline' | 'reconnecting' | 'waiting' | 'streaming' | 'error';
 
 interface ViewerReady {
+  guestRemainingMs?: number;
   canListen: boolean;
   connectionId: string;
   iceServers: RTCIceServer[];
@@ -48,6 +49,7 @@ export class BrowserProducer {
     RTCPeerConnection,
     RTCIceCandidateInit[]
   >();
+  readonly #deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   readonly #peers = new Map<string, RTCPeerConnection>();
   /** Talk audio from each viewer, muted until the server grants that viewer
    * the single talk floor (ADR 0015). */
@@ -99,11 +101,7 @@ export class BrowserProducer {
       // The connection may have failed while stopping. Never delay local
       // capture teardown or claim the server received a message it did not.
     }
-    for (const [connectionId, peer] of this.#peers) {
-      peer.close();
-      this.#dropTalk(connectionId);
-    }
-    this.#peers.clear();
+    this.#closeAll();
     this.#socket?.close(1000, 'Camera mode stopped');
     this.#socket = null;
     this.onState('offline', 0, this.#retry);
@@ -141,8 +139,7 @@ export class BrowserProducer {
         this.#stopped = true;
         this.#generation += 1;
         this.#socket = null;
-        for (const peer of this.#peers.values()) peer.close();
-        this.#peers.clear();
+        this.#closeAll();
         this.onState('error', 0, this.#retry);
         return;
       }
@@ -157,6 +154,20 @@ export class BrowserProducer {
     }
     if (message.type === 'viewer-ready') {
       const generation = this.#generation;
+      const duration = message.guestRemainingMs;
+      const started = performance.now();
+      const wallStart = Date.now();
+      // Some browser monotonic clocks pause during system sleep.
+      const remaining = () =>
+        (duration ?? 0) -
+        Math.max(performance.now() - started, Date.now() - wallStart);
+      if (
+        duration !== undefined &&
+        (!Number.isSafeInteger(duration) || duration <= 0)
+      ) {
+        this.#send({ connectionId: message.connectionId, type: 'disconnect' });
+        return;
+      }
       let stream: MediaStream;
       try {
         stream =
@@ -172,11 +183,31 @@ export class BrowserProducer {
       // Turning the camera on takes a moment; the socket may have closed or
       // reconnected meanwhile, which makes this connection ID stale.
       if (this.#stopped || generation !== this.#generation) return;
+      if (duration !== undefined && remaining() <= 0) {
+        this.#send({ connectionId: message.connectionId, type: 'disconnect' });
+        return;
+      }
       const peer = new RTCPeerConnection({
         iceServers: message.iceServers,
         iceTransportPolicy: message.iceTransportPolicy,
       });
       this.#peers.set(message.connectionId, peer);
+      if (duration !== undefined) {
+        const check = () => {
+          if (this.#peers.get(message.connectionId) !== peer) return;
+          const left = remaining();
+          if (left <= 0) {
+            this.#closePeer(message.connectionId);
+            return;
+          }
+          this.#deadlines.set(
+            message.connectionId,
+            setTimeout(check, Math.min(30_000, Math.ceil(left))),
+          );
+        };
+        check();
+        if (!this.#peers.has(message.connectionId)) return;
+      }
       this.#waitingForAnswer.set(peer, []);
       for (const track of stream.getVideoTracks()) {
         peer.addTrack(track, stream);
@@ -194,7 +225,10 @@ export class BrowserProducer {
         });
       else peer.addTransceiver('audio', { direction: 'recvonly' });
       peer.ontrack = (event) => {
-        if (event.track.kind === 'audio')
+        if (
+          this.#peers.get(message.connectionId) === peer &&
+          event.track.kind === 'audio'
+        )
           this.#playTalk(message.connectionId, event.track);
       };
       peer.onicecandidate = (event) => {
@@ -206,6 +240,7 @@ export class BrowserProducer {
         });
       };
       peer.onconnectionstatechange = () => {
+        if (this.#peers.get(message.connectionId) !== peer) return;
         if (peer.connectionState === 'connected') {
           this.#send({
             connectionId: message.connectionId,
@@ -219,25 +254,7 @@ export class BrowserProducer {
           this.#closePeer(message.connectionId);
         }
       };
-      const offer = await peer.createOffer();
-      if (
-        this.#stopped ||
-        generation !== this.#generation ||
-        this.#peers.get(message.connectionId) !== peer
-      )
-        return;
-      await peer.setLocalDescription(offer);
-      if (
-        this.#stopped ||
-        generation !== this.#generation ||
-        this.#peers.get(message.connectionId) !== peer
-      )
-        return;
-      this.#send({
-        connectionId: message.connectionId,
-        sdp: offer.sdp,
-        type: 'offer',
-      });
+      await this.#offer(message.connectionId, peer);
       return;
     }
     if (message.type === 'ice-restart') {
@@ -250,13 +267,7 @@ export class BrowserProducer {
         ...peer.getConfiguration(),
         iceServers: message.iceServers,
       });
-      const offer = await peer.createOffer({ iceRestart: true });
-      await peer.setLocalDescription(offer);
-      this.#send({
-        connectionId: message.connectionId,
-        sdp: offer.sdp,
-        type: 'offer',
-      });
+      await this.#offer(message.connectionId, peer, { iceRestart: true });
       return;
     }
     if (message.type === 'answer' || message.type === 'ice') {
@@ -307,7 +318,25 @@ export class BrowserProducer {
       return;
     }
     if (message.type === 'talk-state') {
-      this.#setTalking(message.connectionId, message.active);
+      if (this.#peers.has(message.connectionId))
+        this.#setTalking(message.connectionId, message.active);
+    }
+  }
+
+  async #offer(
+    connectionId: string,
+    peer: RTCPeerConnection,
+    options?: RTCOfferOptions,
+  ): Promise<void> {
+    try {
+      const offer = await peer.createOffer(options);
+      if (this.#peers.get(connectionId) !== peer) return;
+      await peer.setLocalDescription(offer);
+      if (this.#peers.get(connectionId) !== peer) return;
+      this.#send({ connectionId, sdp: offer.sdp, type: 'offer' });
+    } catch (error) {
+      // Expiry can close a peer while native negotiation is pending.
+      if (this.#peers.get(connectionId) === peer) throw error;
     }
   }
 
@@ -344,8 +373,20 @@ export class BrowserProducer {
     this.#talkAudio.delete(connectionId);
   }
 
+  #closeAll(): void {
+    for (const [id, peer] of this.#peers) {
+      peer.close();
+      this.#dropTalk(id);
+    }
+    for (const timer of this.#deadlines.values()) clearTimeout(timer);
+    this.#deadlines.clear();
+    this.#peers.clear();
+  }
+
   #closePeer(connectionId: string): void {
     this.#peers.get(connectionId)?.close();
+    clearTimeout(this.#deadlines.get(connectionId));
+    this.#deadlines.delete(connectionId);
     this.#peers.delete(connectionId);
     this.#dropTalk(connectionId);
     this.onState(
@@ -365,11 +406,7 @@ export class BrowserProducer {
       socket.onerror = null;
       socket.close();
     }
-    for (const [connectionId, peer] of this.#peers) {
-      peer.close();
-      this.#dropTalk(connectionId);
-    }
-    this.#peers.clear();
+    this.#closeAll();
     const attempt = this.#retry++;
     const delay = Math.min(1_000 * 2 ** Math.min(attempt, 4), 16_000);
     this.onState(state, 0, this.#retry);

@@ -378,9 +378,11 @@ describe.skipIf(!app || !store)('anonymous guest links', () => {
           connectionId: ready.connectionId,
         });
         expect(JSON.stringify([notice, ready]).includes(token)).toBe(false);
-        return { viewer, connectionId: ready.connectionId };
+        expect(ready).not.toHaveProperty('guestRemainingMs');
+        return { viewer, connectionId: ready.connectionId, notice };
       };
       const independent = await join({ ...headers, Cookie: owner.cookie });
+      expect(independent.notice).not.toHaveProperty('guestRemainingMs');
       // Advance only the grant clock and deadline, leaving socket I/O and polling real.
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
       vi.setSystemTime(Date.parse(expiresAt) - 1000);
@@ -391,7 +393,8 @@ describe.skipIf(!app || !store)('anonymous guest links', () => {
         type: 'peer-left',
         connectionId: cancelled.connectionId,
       });
-      const { viewer, connectionId } = await join(headers);
+      const { viewer, connectionId, notice } = await join(headers);
+      expect(notice).toHaveProperty('guestRemainingMs', 1000);
       const connected = nextMessage(viewer);
       device.send(JSON.stringify({ type: 'connected', connectionId }));
       expect(await connected).toMatchObject({

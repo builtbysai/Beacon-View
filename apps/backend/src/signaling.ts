@@ -257,6 +257,9 @@ export class SignalingHub {
       connectionId,
       iceServers: this.createDeviceIceServers(),
       iceTransportPolicy: this.iceTransportPolicy,
+      ...(session.expiresAt === undefined
+        ? {}
+        : { guestRemainingMs: Math.max(0, session.expiresAt - Date.now()) }),
       type: 'viewer-ready',
     });
     this.#send(socket, {
