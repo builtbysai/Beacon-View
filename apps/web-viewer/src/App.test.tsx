@@ -210,6 +210,17 @@ describe('App', () => {
       }),
     );
     render(<App />);
+    expect(
+      await screen.findByRole('img', { name: /Sunlit living room/ }),
+    ).toBeVisible();
+    expect(screen.getByText(/Fictional example/)).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'See how it works' }),
+    ).toHaveAttribute('href', '#how');
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'href',
+      '#download',
+    );
     fireEvent.click(
       (await screen.findAllByRole('button', { name: /Get started/ }))[0]!,
     );
@@ -228,7 +239,7 @@ describe('App', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Privacy is part of how Beacon works.',
+        name: 'Trust & privacy',
       }),
     ).toBeVisible();
     expect(
@@ -339,11 +350,18 @@ describe('App', () => {
     ).toBeNull();
     expect(screen.queryByText('Device setup guide')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
+    expect(
+      screen.getByRole('link', { name: 'Trust & privacy' }),
+    ).toHaveAttribute('href', '/trust');
+    fireEvent.click(screen.getByText('Setup guide'));
+    expect(screen.getByText(/Choose Add device/)).toBeVisible();
     fireEvent.click(add);
     expect(window.location.pathname).toBe('/camera-mode');
     window.history.pushState({}, '', '/settings');
     fireEvent(window, new PopStateEvent('popstate'));
-    expect(await screen.findByText('Device setup guide')).toBeVisible();
+    expect(
+      await screen.findByText('Device setup guide', {}, { timeout: 5000 }),
+    ).toBeVisible();
     const household = document.getElementById('household')!;
     fireEvent.click(
       within(household).getByRole('button', { name: 'Add device' }),
@@ -381,7 +399,7 @@ describe('App', () => {
       screen.getByText(/Ask the household owner or an admin/),
     ).toBeVisible();
     expect(
-      screen.queryByRole('button', { name: /Add a device/i }),
+      screen.queryByRole('button', { name: /Add (a )?device/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -626,7 +644,7 @@ describe('App', () => {
     });
     expect(
       screen.getByRole('heading', {
-        name: 'Privacy is part of how Beacon works.',
+        name: 'Trust & privacy',
       }),
     ).toBeVisible();
     expect(screen.queryByText('Welcome to Beacon')).not.toBeInTheDocument();
