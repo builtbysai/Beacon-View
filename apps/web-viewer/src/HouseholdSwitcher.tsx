@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
 import type { HouseholdRole } from './domain';
+import './HouseholdSwitcher.css';
 
 interface HouseholdAccess {
   expiresAt: string | null;
