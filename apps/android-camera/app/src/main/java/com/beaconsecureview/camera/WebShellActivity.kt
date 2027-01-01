@@ -210,6 +210,7 @@ class WebShellActivity : ComponentActivity(), NativeBridge.Host {
     private val screenshotPrefs by lazy { getSharedPreferences("beacon-screenshot-hints", MODE_PRIVATE) }
     private var captureRegistration: CaptureRegistration? = null
     private var pendingShare: Pair<String, Long>? = null
+    private val screenshotCooldown = ScreenshotCooldown()
 
     override fun screenshotHintsState(): JSONObject = JSONObject()
         .put("supported", Build.VERSION.SDK_INT >= 34)
@@ -270,7 +271,9 @@ class WebShellActivity : ComponentActivity(), NativeBridge.Host {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || errorPage.visibility == View.VISIBLE) return
         val url = WebShellPolicy.screenshotShareUrl(webView.url, appOrigin) ?: return
         val reply = bridgeProxy ?: return
-        pendingShare = url to (SystemClock.elapsedRealtime() + 15_000)
+        val now = SystemClock.elapsedRealtime()
+        if (!screenshotCooldown.tryStart(now)) return
+        pendingShare = url to (now + 15_000)
         runCatching { reply.postMessage(NativeBridgeProtocol.event("screenshot", JSONObject())) }
             .onFailure { pendingShare = null }
     }

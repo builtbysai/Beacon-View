@@ -9,6 +9,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebShellPolicyTest {
+    @Test
+    fun repeatedScreenshotsDoNotExtendTheSuggestionWindow() {
+        val cooldown = ScreenshotCooldown()
+        assertTrue(cooldown.tryStart(100))
+        assertFalse(cooldown.tryStart(15_099))
+        assertTrue(cooldown.tryStart(15_100))
+    }
+
     private val app = "https://beacon.builtbysai.com"
 
     @Test

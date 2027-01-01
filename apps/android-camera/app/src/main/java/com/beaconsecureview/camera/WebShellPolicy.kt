@@ -181,3 +181,13 @@ internal object WebShellPolicy {
             }
         }.distinct()
 }
+
+internal class ScreenshotCooldown {
+    private var nextAllowed = 0L
+
+    fun tryStart(now: Long): Boolean {
+        if (now < nextAllowed) return false
+        nextAllowed = now + 15_000L
+        return true
+    }
+}
