@@ -97,10 +97,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             showForegroundStatus(captureActive = media != null)
         }
         if (next == lastEcoProfile || CameraRuntime.state.value.recordingActive) return
-        if (media?.adjustProfile(next) == true) {
-            lastEcoProfile = next
-            CameraRuntime.update { it.copy(energyLabel = next.takeUnless { profile -> profile == SensorProfile.Standard }?.label.orEmpty()) }
-        }
+        if (media?.adjustProfile(next) == true) lastEcoProfile = next
     }
 
     private var initializing = false
@@ -619,13 +616,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 device = when {
                     enabled -> DeviceLifecycle.Disabled
                     recovering -> DeviceLifecycle.Offline
-                    else -> DeviceLifecycle.Idle
+                    else -> deviceStateFor(signalingOnline, sessions.size, enabled = true)
                 },
                 diagnostic =
                     when {
                         privacyGate.pendingPause -> "Camera and microphone are off; waiting to sync privacy"
                         enabled -> "Privacy mode is on"
                         recovering -> "Checking this device's connection"
+                        !signalingOnline -> "Connecting to Beacon"
                         else -> "Ready for viewers"
                     },
                 privacyMode = enabled,
@@ -1086,7 +1084,6 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 state.copy(
                     cameraEnabled = true,
                     startIssue = null,
-                    energyLabel = lastEcoProfile.takeUnless { it == SensorProfile.Standard }?.label.orEmpty(),
                     sourceLifecycle = CameraSourceLifecycle.Available,
                     diagnostic =
                         if (signalingOnline) "Live and ready" else "Camera ready; connecting",

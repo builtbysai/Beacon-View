@@ -6,6 +6,15 @@ import kotlin.test.assertNull
 
 class EcoCaptureTest {
     @Test
+    fun activeProfileLabelReportsFallbackAndRequestedRatherThanMeasuredRate() {
+        assertEquals("Eco idle · Standard camera fallback", activeCaptureProfileLabel(SensorProfile.Armed, true, "auto fps"))
+        assertEquals("Eco armed · auto fps", activeCaptureProfileLabel(SensorProfile.Armed, false, "auto fps"))
+        assertEquals("Eco armed · 3-3 fps requested", activeCaptureProfileLabel(SensorProfile.Armed, false, "3-3 fps requested"))
+        assertEquals("Eco live · active", activeCaptureProfileLabel(SensorProfile.Live, false, "active"))
+        assertEquals("", activeCaptureProfileLabel(SensorProfile.Standard, false, "active"))
+    }
+
+    @Test
     fun idleTimeoutAllowsOneStandardAttemptAndIgnoresLateWork() {
         val health = IdleAnalysisHealth()
         assertNull(health.check(0, 9000))

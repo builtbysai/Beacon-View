@@ -420,12 +420,17 @@ internal fun CameraHome(
                             Column {
                                 Text("Eco mode: " + if (ecoEnabled) "On" else "Off")
                                 Text(
-                                    "Lower idle sensor rate. Brief motion may be missed. Severe heat pauses capture.",
+                                    if (ecoEnabled && runtime.cameraEnabled && runtime.energyLabel.isNotBlank()) {
+                                        runtime.energyLabel
+                                    } else {
+                                        "Lower idle sensor rate. Brief motion may be missed. Severe heat pauses capture."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.widthIn(max = 240.dp),
                                 )
                             }
                         },
+                        colors = MenuDefaults.itemColors(textColor = Color(0xFF0F172A), leadingIconColor = Color(0xFF475569)),
                         onClick = {
                             ecoPreference.enabled = !ecoEnabled
                             ecoEnabled = ecoPreference.enabled
@@ -447,6 +452,7 @@ internal fun CameraHome(
                                     }
                                 }
                             },
+                            colors = MenuDefaults.itemColors(textColor = Color(0xFF0F172A), leadingIconColor = Color(0xFF475569)),
                             onClick = {
                                 diagnosticsEnabled = !diagnosticsEnabled
                                 localDiagnostics.consent(diagnosticsEnabled)
@@ -457,6 +463,7 @@ internal fun CameraHome(
                     if (!microphonePermission && runtime.cameraEnabled && !runtime.privacyMode && permissionPrompt == null) {
                         DropdownMenuItem(
                             text = { Text("Enable microphone for live audio and clips") },
+                            colors = MenuDefaults.itemColors(textColor = Color(0xFF0F172A), leadingIconColor = Color(0xFF475569)),
                             onClick = {
                                 settingsOpen = false
                                 onAllowMicrophone()
@@ -475,6 +482,7 @@ internal fun CameraHome(
                                     )
                                 }
                             },
+                            colors = MenuDefaults.itemColors(textColor = Color(0xFF0F172A), leadingIconColor = Color(0xFF475569)),
                             onClick = {
                                 labelConsent.enabled = !shareLabels
                                 shareLabels = labelConsent.enabled
@@ -696,7 +704,7 @@ private fun CameraRuntimeStatus(runtime: CameraRuntimeState) {
         modifier =
             Modifier.semantics {
                     contentDescription =
-                        if (expanded) "Online. Collapse status" else "Online. Expand status"
+                        if (expanded) "${runtime.energyLabel.ifBlank { "Online" }}. Collapse status" else "Online. Expand status"
                 }
                 .clickable(role = Role.Button) { expanded = !expanded },
         shape = RoundedCornerShape(999.dp),

@@ -19,6 +19,15 @@ enum class SensorProfile(val label: String, val fps: Int) {
     Stopped("Cooling: paused", 0),
 }
 
+/** The binding, not requested demand, owns this label. A fallback must never
+ * claim the low sensor rate, and an automatic range is not a measured fps. */
+internal fun activeCaptureProfileLabel(profile: SensorProfile, standardFallback: Boolean, rate: String): String =
+    when {
+        standardFallback && profile == SensorProfile.Armed -> "Eco idle · Standard camera fallback"
+        profile == SensorProfile.Standard -> ""
+        else -> "${profile.label} · $rate"
+    }
+
 internal class EcoCapturePolicy {
     private var holdUntil = 0L
     private var recoverAfter = 0L

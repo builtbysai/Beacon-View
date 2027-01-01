@@ -88,6 +88,8 @@ class CameraXVideoCapturer(
             previous == SensorProfile.Armed || next == SensorProfile.Armed ||
             previous == SensorProfile.Limited || next == SensorProfile.Limited) {
             rebind()
+        } else {
+            CameraRuntime.update { it.copy(energyLabel = activeCaptureProfileLabel(next, false, "active")) }
         }
         return true
     }
@@ -249,12 +251,8 @@ class CameraXVideoCapturer(
                         health.bound(revision, android.os.SystemClock.elapsedRealtime())
                         watchIdle(revision)
                     }
-                    if (idle && health.standard) {
-                        CameraRuntime.update { it.copy(energyLabel = "Eco idle · Standard camera fallback") }
-                    } else if (profile != SensorProfile.Standard) {
-                        val rate = if (restricted) target?.let { "${it.first}–${it.last} fps requested" } ?: "auto fps" else "active"
-                        CameraRuntime.update { it.copy(energyLabel = "${profile.label} · $rate") }
-                    } else CameraRuntime.update { it.copy(energyLabel = "") }
+                    val rate = if (restricted) target?.let { "${it.first}-${it.last} fps requested" } ?: "auto fps" else "active"
+                    CameraRuntime.update { it.copy(energyLabel = activeCaptureProfileLabel(profile, idle && health.standard, rate)) }
                     if (sensorMode != SensorProfile.Armed) onClipBound(revision, recorder != null)
                     observer?.onCapturerStarted(true)
                 }.onFailure {
