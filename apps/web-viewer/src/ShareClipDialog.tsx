@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 
 import { request } from './api';
-import { friendlyError } from './friendly-errors';
 import { Icon } from './Icon';
 import { ModalDialog } from './ModalDialog';
 import './ShareClipDialog.css';
@@ -15,6 +14,22 @@ interface CreatedLink {
   id: string;
   url: string;
   expiresAt: string;
+}
+
+function isCurrentLink(
+  link: ActiveLink | null | undefined,
+): link is ActiveLink {
+  if (
+    typeof link?.id !== 'string' ||
+    !link.id.trim() ||
+    typeof link.expiresAt !== 'string'
+  )
+    return false;
+  const expiry = Date.parse(link.expiresAt);
+  // Both share routes serialize UTC timestamps with Date.toISOString().
+  return (
+    expiry > Date.now() && new Date(expiry).toISOString() === link.expiresAt
+  );
 }
 
 function formatExpiry(value: string): string {
@@ -62,12 +77,16 @@ export function ShareClipDialog({
       `/api/recordings/${recordingId}/share-links`,
     )
       .then((result) => {
-        if (!cancelled) setActiveLink(result.active);
+        if (cancelled) return;
+        if (result.active !== null && !isCurrentLink(result.active)) {
+          setCheckFailed(true);
+          return;
+        }
+        setActiveLink(result.active);
       })
       .catch(() => {
         if (cancelled) return;
         setCheckFailed(true);
-        setError('Couldn’t check for an existing share link. Try again.');
       })
       .finally(() => {
         if (!cancelled) setChecking(false);
@@ -83,13 +102,6 @@ export function ShareClipDialog({
   useEffect(() => {
     if (!expiry) return;
     const remaining = Date.parse(expiry) - Date.now();
-    if (!Number.isFinite(remaining)) {
-      setCreated(null);
-      setActiveLink(null);
-      setCheckFailed(true);
-      setError('The link expiry could not be checked.');
-      return;
-    }
     const timer = window.setTimeout(
       () => {
         setCreated(null);
@@ -97,7 +109,7 @@ export function ShareClipDialog({
         setReplacing(false);
         setConsent(false);
         setCopied(false);
-        setError('The link expired. Create a new one if needed.');
+        setCheckFailed(true);
       },
       Math.max(0, remaining),
     );
@@ -131,11 +143,14 @@ export function ShareClipDialog({
         },
       );
       if (
-        !result.id ||
-        !result.url ||
-        !Number.isFinite(Date.parse(result.expiresAt))
+        !isCurrentLink(result) ||
+        typeof result.url !== 'string' ||
+        !result.url.trim()
       ) {
-        setRetryCheck((count) => count + 1);
+        setCheckFailed(true);
+        setConsent(false);
+        setActiveLink(null);
+        setReplacing(false);
         return;
       }
       setConsent(false);
@@ -146,10 +161,14 @@ export function ShareClipDialog({
         expiresAt: result.expiresAt,
       });
       setActiveLink(null);
-    } catch (caught) {
-      setError(
-        friendlyError(caught, 'The share link couldn’t be created. Try again.'),
-      );
+    } catch {
+      // A lost response is not proof the write failed. Read status before
+      // permitting another creation or replacement.
+      setCheckFailed(true);
+      setConsent(false);
+      setCreated(null);
+      setActiveLink(null);
+      setReplacing(false);
     } finally {
       setBusy(false);
     }
@@ -166,13 +185,14 @@ export function ShareClipDialog({
       setCreated(null);
       setCopied(false);
       setConsent(false);
-    } catch (caught) {
-      setError(
-        friendlyError(
-          caught,
-          'The share link couldn’t be turned off. Try again.',
-        ),
-      );
+    } catch {
+      // The server may already have revoked this link.
+      setCheckFailed(true);
+      setConsent(false);
+      setCreated(null);
+      setActiveLink(null);
+      setReplacing(false);
+      setCopied(false);
     } finally {
       setBusy(false);
     }
@@ -199,9 +219,11 @@ export function ShareClipDialog({
           </button>
         </div>
 
-        {error && (
+        {(checkFailed || error) && (
           <p role="alert" className="share-clip-error">
-            {error}
+            {checkFailed
+              ? 'Couldn’t verify the share link status. Try again.'
+              : error}
           </p>
         )}
 
@@ -211,6 +233,7 @@ export function ShareClipDialog({
           <button
             type="button"
             className="btn secondary"
+            autoFocus
             onClick={() => setRetryCheck((n) => n + 1)}
           >
             Retry check
@@ -273,6 +296,7 @@ export function ShareClipDialog({
                 type="button"
                 className="btn secondary"
                 disabled={busy}
+                autoFocus={retryCheck > 0}
                 onClick={() => void revokeLink(activeLink.id)}
               >
                 {busy ? 'Revoking…' : 'Revoke link'}
@@ -292,6 +316,7 @@ export function ShareClipDialog({
             <label className="share-clip-duration">
               Link expires after
               <select
+                autoFocus={retryCheck > 0}
                 value={hours}
                 onChange={(event) => setHours(Number(event.target.value))}
               >
