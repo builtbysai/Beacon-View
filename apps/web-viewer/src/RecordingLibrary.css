@@ -2,15 +2,176 @@
   padding-bottom: 30px;
   min-width: 0;
 }
-.clips-container .page-heading-inner p {
-  max-width: 760px;
-  font-size: 13px;
-  line-height: 1.45;
+/* Clips has its own compact toolbar: unlike Activity it also has stars. */
+.clips-toolbar {
+  display: grid;
+  grid-template-columns:
+    minmax(140px, 1fr) 44px minmax(110px, 180px) minmax(110px, 150px)
+    auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.clips-toolbar .events-search input,
+.clips-toolbar .events-select,
+.clips-toolbar .btn {
+  height: 44px;
+  min-height: 44px;
+}
+.clips-toolbar .events-search {
+  align-self: auto;
+  grid-row: auto;
+  grid-column: auto;
+}
+.clips-toolbar .events-select {
+  min-width: 0;
+  padding-right: 5px;
+}
+.clips-toolbar .clips-tool {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.clips-star-filter {
+  white-space: nowrap;
+  justify-content: center;
+  gap: 6px;
+}
+.clips-star[aria-pressed='true'],
+.clips-star-filter[aria-pressed='true'] {
+  color: var(--accent-base);
+  border-color: var(--accent-base);
+}
+.clips-star[aria-pressed='true'] .icon,
+.clips-star-filter[aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+.clips-context,
+.clips-storage-details {
   color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.clips-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+.clips-error .recording-library-error {
   margin: 0;
 }
-.clips-container .page-heading > .btn {
-  flex: 0 0 auto;
+.clips-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: clamp(36px, 8vw, 70px) 8px;
+  gap: 9px;
+}
+.clips-empty > .icon {
+  width: 32px;
+  height: 32px;
+  color: var(--text-muted);
+}
+.clips-empty h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.clips-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.clips-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.clips-empty-actions .btn {
+  min-height: 44px;
+}
+.clips-storage-details {
+  margin-top: 18px;
+}
+.clips-storage-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+  width: fit-content;
+  min-height: 36px;
+}
+.clips-storage-details summary::-webkit-details-marker {
+  display: none;
+}
+.clips-storage-details summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+.clips-storage-details[open] summary::after {
+  transform: rotate(45deg);
+}
+.clips-storage-details summary .icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.clips-storage-details p {
+  max-width: 58ch;
+  margin: 8px 0 0;
+}
+.clips-container .events-bottom {
+  gap: 8px;
+}
+.clips-container .events-bottom .clips-context {
+  margin: 0;
+  text-align: center;
+}
+
+@media (max-width: 980px) {
+  .clips-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px 44px;
+    gap: 6px;
+  }
+  .clips-toolbar .events-search {
+    grid-column: 1 / 4;
+    grid-row: 1;
+  }
+  .clips-toolbar .clips-tool {
+    grid-column: 4;
+    grid-row: 1;
+  }
+  .clips-camera-filter {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .clips-time-filter {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .clips-star-filter {
+    grid-column: 3 / 5;
+    grid-row: 2;
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .clips-toolbar .clips-star-filter .icon {
+    display: inline-block;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .recording-library-error {
@@ -30,10 +191,10 @@
 }
 .clips-row {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: 52px minmax(0, 1fr) 44px auto;
+  gap: 10px;
   align-items: center;
-  padding: 13px 15px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border-default);
 }
 .clips-feed .clips-row:last-child {
@@ -78,27 +239,33 @@
   font-weight: 650;
   color: var(--text-muted);
   padding: 1px 7px;
-  border-radius: 99px;
-  background: var(--bg-canvas-hover);
+  border-radius: 4px;
+  background: transparent;
   white-space: nowrap;
 }
 .clips-meta {
   font-size: 12px;
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .clips-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.clips-row > .clips-star {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
 .clips-actions .icon-btn {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
   padding: 0;
   display: inline-grid;
   place-items: center;
@@ -177,16 +344,54 @@
 
 @media (max-width: 720px) {
   .clips-row {
-    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
     row-gap: 8px;
+    padding: 10px 12px;
   }
   .clips-actions {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
+  .clips-actions .icon-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+  .clips-actions .btn {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .clips-actions .icon-btn {
+    padding: 0;
+  }
+  .clips-title {
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
 }
-.clips-bookmark-guidance {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary);
+
+@media (max-width: 375px) {
+  .clips-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .clips-toolbar .events-search {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .clips-camera-filter {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .clips-time-filter {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .clips-toolbar .clips-tool {
+    grid-column: 2;
+    grid-row: 3;
+    justify-self: end;
+  }
+  .clips-star-filter {
+    grid-column: 1;
+    grid-row: 3;
+  }
 }

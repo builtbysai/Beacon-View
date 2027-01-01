@@ -91,6 +91,7 @@ export function RecordingLibrary({
   canDelete = false,
   canShare = false,
   onOpenEvent,
+  onOpenCameras,
   focusRecordingId = null,
   onFocusHandled,
   bookmarkStorageKey,
@@ -107,6 +108,7 @@ export function RecordingLibrary({
   /** Jumps to the Activity entry that caused this clip -- present only
    * when the clip has a `triggerMotionEventId`. */
   onOpenEvent?: (motionEventId: string) => void;
+  onOpenCameras?: () => void;
   /** A recording to scroll to and highlight right after this view mounts,
    * set by the Activity tab's "View clip" action. */
   focusRecordingId?: string | null;
@@ -115,7 +117,9 @@ export function RecordingLibrary({
   const [recordings, setRecordings] = useState<RecordingSummary[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [listError, setListError] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [playback, setPlayback] = useState<{
     clip: RecordingSummary;
@@ -158,7 +162,7 @@ export function RecordingLibrary({
       localStorage.setItem(bookmarkStorageKey, JSON.stringify(next));
     } catch {
       setBookmarkNotice(
-        'Bookmarks work for this visit, but this browser could not save them.',
+        'Stars work for this visit, but this browser could not save them.',
       );
     }
   }
@@ -167,9 +171,7 @@ export function RecordingLibrary({
     if (bookmarks.includes(id))
       saveBookmarks(bookmarks.filter((item) => item !== id));
     else if (bookmarks.length >= 500)
-      setBookmarkNotice(
-        'Remove a bookmark before adding another; this browser can save up to 500.',
-      );
+      setBookmarkNotice('Remove a star before adding another (500 maximum).');
     else saveBookmarks([...bookmarks, id]);
   }
   const [cameraFilter, setCameraFilter] = useState('all');
@@ -189,7 +191,9 @@ export function RecordingLibrary({
 
   async function refresh(append = false) {
     setError('');
+    setListError(false);
     if (append) setLoadingMore(true);
+    else setRefreshing(true);
     try {
       const next = append ? cursor : null;
       const result = await request<{
@@ -225,9 +229,11 @@ export function RecordingLibrary({
       }
     } catch {
       setError('Your clips couldn’t be loaded. Try again.');
+      setListError(true);
       setRecordings((current) => current ?? []);
     } finally {
       if (append) setLoadingMore(false);
+      else setRefreshing(false);
     }
   }
 
@@ -337,7 +343,7 @@ export function RecordingLibrary({
       result = result.filter((r) => new Date(r.createdAt).getTime() >= since);
     }
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const q = search.trim().toLowerCase();
       result = result.filter(
         (r) =>
           r.cameraName.toLowerCase().includes(q) ||
@@ -376,106 +382,169 @@ export function RecordingLibrary({
     onFocusHandled?.();
   }, [focusRecordingId, recordings]);
 
+  const hasClips = Boolean(recordings?.length || cursor);
+  const hasFilters =
+    bookmarkedOnly ||
+    cameraFilter !== 'all' ||
+    timeFilter !== 'all' ||
+    Boolean(search.trim());
+  const clearFilters = () => {
+    setBookmarkedOnly(false);
+    setCameraFilter('all');
+    setTimeFilter('all');
+    setSearch('');
+  };
+
   return (
     <div className="clips-container">
-      <section className="page-heading">
-        <div className="page-heading-inner">
-          <p>
-            Clips your cameras recorded, encrypted before they reach your
-            connected Google Drive. Beacon's server can unlock them to play them
-            back to you; Google cannot read them.
-          </p>
-        </div>
-        <button
-          className="btn secondary"
-          onClick={() => void refresh(false)}
-          type="button"
-        >
-          <Icon name="refresh" />
-          <span>Refresh</span>
-        </button>
-      </section>
-
-      <section className="events-controls">
-        <label>
-          <input
-            type="checkbox"
-            checked={bookmarkedOnly}
-            onChange={(event) => setBookmarkedOnly(event.target.checked)}
-          />{' '}
-          Bookmarked only
-        </label>
-        <label className="events-search">
-          <span className="icon-wrapper">
-            <Icon name="search" />
-          </span>
-          <input
-            type="search"
-            placeholder="Search clips"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </label>
-        <select
-          className="events-select"
-          value={cameraFilter}
-          onChange={(e) => setCameraFilter(e.target.value)}
-          aria-label="Filter clips by camera"
-        >
-          <option value="all">All devices</option>
-          {cameras.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.deviceName}
-            </option>
-          ))}
-        </select>
-        <select
-          className="events-select"
-          value={timeFilter}
-          onChange={(e) => setTimeFilter(e.target.value)}
-          aria-label="Filter clips by time"
-        >
-          <option value="24">Last 24 hours</option>
-          <option value="7">Last 7 days</option>
-          <option value="all">All time</option>
-        </select>
-      </section>
-
-      <div className="events-resultbar">
-        <strong role="status">
-          {filtered.length} {filtered.length === 1 ? 'clip' : 'clips'}
-        </strong>
-      </div>
-      <p className="clips-bookmark-guidance">
-        Bookmarks stay in this browser for this account and household. They do
-        not preserve clips beyond retention. Filters apply to loaded clips; use
-        Load more to search older clips.
-      </p>
-      {bookmarkNotice && <p role="status">{bookmarkNotice}</p>}
-
-      {error && (
-        <p className="recording-library-error" role="alert">
-          {error}
+      {hasClips && (
+        <>
+          <div className="clips-toolbar" role="group" aria-label="Clip filters">
+            <label className="events-search">
+              <span className="icon-wrapper">
+                <Icon name="search" />
+              </span>
+              <input
+                type="search"
+                aria-label="Search clips"
+                placeholder="Search clips"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <button
+              className="clips-tool btn secondary"
+              type="button"
+              aria-label="Refresh"
+              title="Refresh"
+              disabled={refreshing || loadingMore}
+              onClick={() => void refresh(false)}
+            >
+              <Icon name="refresh" />
+            </button>
+            <select
+              className="events-select clips-camera-filter"
+              value={cameraFilter}
+              onChange={(e) => setCameraFilter(e.target.value)}
+              aria-label="Filter clips by camera"
+            >
+              <option value="all">All devices</option>
+              {cameras.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.deviceName}
+                </option>
+              ))}
+            </select>
+            <select
+              className="events-select clips-time-filter"
+              value={timeFilter}
+              onChange={(e) => setTimeFilter(e.target.value)}
+              aria-label="Filter clips by time"
+            >
+              <option value="24">Last 24 hours</option>
+              <option value="7">Last 7 days</option>
+              <option value="all">All time</option>
+            </select>
+            <button
+              type="button"
+              className="clips-star-filter btn secondary"
+              aria-label="Starred"
+              aria-pressed={bookmarkedOnly}
+              onClick={() => setBookmarkedOnly(!bookmarkedOnly)}
+            >
+              <Icon name="star" /> <span>Starred</span>
+            </button>
+          </div>
+          {bookmarkedOnly && (
+            <p className="clips-context">
+              Stars stay in this browser and don't prevent clips from expiring.
+            </p>
+          )}
+        </>
+      )}
+      {bookmarkNotice && (
+        <p className="clips-context" role="status">
+          {bookmarkNotice}
         </p>
       )}
+      {error && (
+        <div className="clips-error">
+          <p className="recording-library-error" role="alert">
+            {error}
+          </p>
+          {listError && (
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={refreshing || loadingMore}
+              onClick={() => void refresh(false)}
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
-      {recordings === null ? (
-        <p role="status">Loading recordings…</p>
-      ) : filtered.length === 0 ? (
-        <div className="events-empty">
-          <i>
-            <Icon name="film" />
-          </i>
+      {recordings === null || (!hasClips && refreshing) ? (
+        <p className="clips-context" role="status">
+          Loading clips…
+        </p>
+      ) : !hasClips && error ? null : filtered.length === 0 ? (
+        <div className="clips-empty">
+          <Icon name={hasClips && bookmarkedOnly ? 'star' : 'film'} />
           <h3>
-            {recordings.length === 0
+            {!hasClips
               ? 'No recorded clips yet.'
-              : 'No matching clips'}
+              : bookmarkedOnly &&
+                  !search.trim() &&
+                  cameraFilter === 'all' &&
+                  timeFilter === 'all'
+                ? 'No starred clips'
+                : 'No matching clips'}
           </h3>
           <p>
-            {recordings.length === 0
-              ? 'A clip appears here once a recording finishes uploading.'
-              : 'No clips match these filters.'}
+            {!hasClips
+              ? 'Record from a camera to see clips here.'
+              : bookmarkedOnly &&
+                  !search.trim() &&
+                  cameraFilter === 'all' &&
+                  timeFilter === 'all'
+                ? 'Star a clip to find it quickly here.'
+                : 'Try a different search or filter.'}
           </p>
+          <div className="clips-empty-actions">
+            {!hasClips ? (
+              <>
+                {onOpenCameras && (
+                  <button
+                    className="btn primary"
+                    type="button"
+                    onClick={onOpenCameras}
+                  >
+                    View cameras
+                  </button>
+                )}
+                <button
+                  className="btn secondary"
+                  type="button"
+                  disabled={refreshing || loadingMore}
+                  onClick={() => void refresh(false)}
+                >
+                  <Icon name="refresh" /> Refresh
+                </button>
+              </>
+            ) : (
+              hasFilters && (
+                <button
+                  className="btn secondary"
+                  type="button"
+                  onClick={clearFilters}
+                >
+                  Clear filters
+                </button>
+              )
+            )}
+          </div>
         </div>
       ) : (
         Array.from(groups, ([day, entries]) => (
@@ -508,25 +577,41 @@ export function RecordingLibrary({
                       </div>
                       <span className="clips-meta">
                         {recording.deviceName} &middot;{' '}
-                        {recordingTime(recording.createdAt)}
+                        <time
+                          dateTime={recording.createdAt}
+                          title={recordingTime(recording.createdAt)}
+                        >
+                          {new Intl.DateTimeFormat(undefined, {
+                            timeStyle: 'short',
+                          }).format(new Date(recording.createdAt))}
+                        </time>
                       </span>
                     </div>
+                    <button
+                      type="button"
+                      className="clips-star btn secondary icon-btn"
+                      aria-label={
+                        bookmarks.includes(recording.id)
+                          ? 'Unstar clip'
+                          : 'Star clip'
+                      }
+                      title={
+                        bookmarks.includes(recording.id)
+                          ? 'Unstar clip'
+                          : 'Star clip'
+                      }
+                      aria-pressed={bookmarks.includes(recording.id)}
+                      disabled={busyId !== null}
+                      onClick={() => toggleBookmark(recording.id)}
+                    >
+                      <Icon name="star" />
+                    </button>
                     <div className="clips-actions">
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        aria-pressed={bookmarks.includes(recording.id)}
-                        disabled={busyId !== null}
-                        onClick={() => toggleBookmark(recording.id)}
-                      >
-                        {bookmarks.includes(recording.id)
-                          ? 'Remove bookmark'
-                          : 'Bookmark clip'}
-                      </button>
                       {recording.status === 'available' ? (
                         <>
                           <button
-                            className="btn secondary"
+                            className="btn secondary clips-play"
+                            aria-label="Play clip"
                             disabled={busyId !== null}
                             onClick={(event) => {
                               triggerRef.current = event.currentTarget;
@@ -537,7 +622,7 @@ export function RecordingLibrary({
                             {busyId === recording.id &&
                             playback?.clip.id !== recording.id
                               ? 'Opening…'
-                              : 'Play clip'}
+                              : 'Play'}
                           </button>
                           <button
                             className="btn secondary icon-btn"
@@ -617,15 +702,31 @@ export function RecordingLibrary({
 
       {cursor && (
         <div className="events-bottom">
+          {hasFilters && (
+            <p className="clips-context">Filters only include loaded clips.</p>
+          )}
           <button
             className="btn secondary"
             onClick={() => void refresh(true)}
-            disabled={loadingMore}
+            disabled={loadingMore || refreshing}
             type="button"
           >
             {loadingMore ? 'Loading…' : 'Load more'}
           </button>
         </div>
+      )}
+
+      {recordings !== null && !error && (
+        <details className="clips-storage-details">
+          <summary>
+            <Icon name="lock" /> Clip storage
+          </summary>
+          <p>
+            Clips are encrypted before upload to your connected Google Drive.
+            Beacon’s server can unlock them for playback; Google cannot read the
+            video. Stars do not change clip retention.
+          </p>
+        </details>
       )}
 
       {playback && (

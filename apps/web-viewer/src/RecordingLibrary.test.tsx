@@ -51,11 +51,11 @@ it('keeps the authorized library usable when bookmark storage is corrupt or bloc
     throw new DOMException('Blocked', 'SecurityError');
   });
   render(<RecordingLibrary bookmarkStorageKey="blocked-bookmarks" />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Bookmark clip' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Star clip' }));
   expect(
     await screen.findByText(/this browser could not save them/),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Bookmarked only' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
   expect(screen.getByRole('button', { name: 'Play clip' })).toBeVisible();
 });
 
@@ -89,14 +89,14 @@ it('keeps bookmarks scoped and only shows authorized clips across reload and pag
   const view = render(
     <RecordingLibrary key="a" bookmarkStorageKey="bookmarks-a" />,
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Bookmark clip' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Bookmarked only' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Star clip' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
   expect(screen.getByRole('button', { name: 'Play clip' })).toBeVisible();
   view.rerender(<RecordingLibrary key="b" bookmarkStorageKey="bookmarks-b" />);
   expect(
-    await screen.findByRole('button', { name: 'Bookmark clip' }),
+    await screen.findByRole('button', { name: 'Star clip' }),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Bookmarked only' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Starred' }));
   expect(
     screen.queryByRole('button', { name: 'Play clip' }),
   ).not.toBeInTheDocument();
@@ -106,14 +106,12 @@ it('keeps bookmarks scoped and only shows authorized clips across reload and pag
       screen.queryByRole('button', { name: 'Load more' }),
     ).not.toBeInTheDocument(),
   );
-  expect(
-    await screen.findByText('No clips match these filters.'),
-  ).toBeVisible();
+  expect(await screen.findByText('No starred clips')).toBeVisible();
   view.rerender(
     <RecordingLibrary key="a-reload" bookmarkStorageKey="bookmarks-a" />,
   );
   expect(
-    await screen.findByRole('button', { name: 'Remove bookmark' }),
+    await screen.findByRole('button', { name: 'Unstar clip' }),
   ).toBeVisible();
   allowed = false;
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -266,7 +264,7 @@ it('forgets bookmarks for clips that no longer exist once the whole list is load
     ),
   );
   render(<RecordingLibrary bookmarkStorageKey="prune-bookmarks" />);
-  await screen.findByRole('button', { name: 'Remove bookmark' });
+  await screen.findByRole('button', { name: 'Unstar clip' });
   await waitFor(() =>
     expect(localStorage.getItem('prune-bookmarks')).toBe('["clip"]'),
   );
@@ -317,4 +315,28 @@ it('cancels a pending download before making a local playback URL', async () => 
   });
   expect(create).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('distinguishes initial error from empty and hides filters until clips exist', async () => {
+  const onOpenCameras = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ recordings: [], nextCursor: null }), {
+          status: 200,
+        }),
+      ),
+  );
+  render(<RecordingLibrary onOpenCameras={onOpenCameras} />);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.queryByText('No recorded clips yet.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('No recorded clips yet.')).toBeVisible();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Starred' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'View cameras' }));
+  expect(onOpenCameras).toHaveBeenCalledOnce();
 });

@@ -2029,6 +2029,7 @@ function AppShell() {
                     <RecordingLibrary
                       key={`clips_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}_${membershipRevision}`}
                       bookmarkStorageKey={`beacon_clip_bookmarks_${user.id}_${household?.id ?? ''}`}
+                      onOpenCameras={() => navigate('cameras')}
                       cameras={cameras}
                       canDelete={household?.role === 'owner'}
                       canShare={household?.role === 'owner'}
