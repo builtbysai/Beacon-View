@@ -166,12 +166,17 @@ describe('mobile sidebar', () => {
       value: 1024,
     });
     fireEvent.resize(window);
+    expect(trigger).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: /Open account menu/ }));
+    expect(screen.getByRole('menuitem', { name: /Trust/ })).toHaveFocus();
     Object.defineProperty(window, 'innerWidth', {
       configurable: true,
       value: 390,
     });
     fireEvent.resize(window);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(sidebar).toHaveAttribute('data-state', 'closed');
+    expect(trigger).toHaveFocus();
   });
 
   it('closes the account menu before closing the drawer on Escape', () => {
@@ -185,7 +190,9 @@ describe('mobile sidebar', () => {
     fireEvent.click(
       screen.getByRole('button', { name: /owner@example\.test/ }),
     );
+    expect(sidebar).toHaveAttribute('aria-owns', screen.getByRole('menu').id);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(sidebar).not.toHaveAttribute('aria-owns');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(sidebar).toHaveAttribute('data-state', 'expanded');
   });
