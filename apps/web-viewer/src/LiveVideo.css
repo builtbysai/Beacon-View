@@ -153,6 +153,13 @@
   pointer-events: auto;
 }
 
+/* Keep keyboard focus visible after the idle timer expires. Separate rule
+ * so browsers without :has() keep normal pointer controls. */
+.video-controls:has(:focus-visible) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .video-control {
   display: flex;
   align-items: center;
