@@ -74,6 +74,19 @@ function fileLabel(option: AppOption, file: NonNullable<AppOption['file']>) {
   return KIND_LABEL[file.kind];
 }
 
+function platformLabel(option: AppOption) {
+  if (option.id === 'ios') return 'iOS';
+  if (option.id === 'macos') return 'macOS';
+  return option.title;
+}
+
+function packageLabel(option: AppOption, file: NonNullable<AppOption['file']>) {
+  if (option.id === 'android') return 'APK';
+  if (option.id === 'windows') return `Windows ${fileLabel(option, file)}`;
+  if (option.id === 'macos') return fileLabel(option, file);
+  return fileLabel(option, file);
+}
+
 /** One platform at a time. A detected platform is a default, never a lock. */
 export function AppDownloads({
   onOpenWeb,
@@ -85,7 +98,7 @@ export function AppDownloads({
   const id = useId();
   const [visitor] = useState(() => detectPlatform());
   const [selected, setSelected] = useState<AppOption['id'] | ''>(() =>
-    visitor === 'other' ? (variant === 'landing' ? 'browser' : '') : visitor,
+    visitor === 'other' ? '' : visitor,
   );
   const [manifest, setManifest] = useState<
     DownloadsManifest | null | undefined
@@ -103,110 +116,83 @@ export function AppDownloads({
     };
   }, [attempt]);
 
-  const options = appOptions(manifest ?? null).filter(
-    (option) => variant === 'landing' || option.id !== 'browser',
-  );
+  const platformOrder = ['android', 'ios', 'windows', 'macos', 'linux'];
+  const options = appOptions(manifest ?? null)
+    .filter((option) => option.id !== 'browser')
+    .sort((a, b) => platformOrder.indexOf(a.id) - platformOrder.indexOf(b.id));
   const option = options.find((entry) => entry.id === selected);
   const files = [option?.file, option?.alternate].filter(
     (file): file is NonNullable<AppOption['file']> => !!file,
   );
-  const multiple = files.length > 1;
   const loading = manifest === undefined;
   const unavailable = manifest === null;
-  const needsManifest = option && option.id !== 'browser' && !option.steps;
+  const needsManifest = option && !option.steps;
 
   return (
     <div className={`app-downloads app-downloads-${variant}`}>
-      {variant === 'app' && <h2 className="app-downloads-title">Downloads</h2>}
-      <div className="app-downloads-platform-field">
-        <label htmlFor={`${id}-platform`}>Platform</label>
-        <select
-          id={`${id}-platform`}
-          value={selected}
-          onChange={(event) => {
-            const next = options.find(
-              (entry) => entry.id === event.target.value,
-            );
-            if (next) setSelected(next.id);
-          }}
-        >
-          <option value="" disabled>
-            Choose a platform
-          </option>
-          {options.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.title}
-              {entry.id === visitor ? ' (this device)' : ''}
-            </option>
-          ))}
-        </select>
-      </div>
+      {variant === 'app' && (
+        <header className="app-downloads-heading">
+          <img src="/icons/icon-192.png" alt="" width={60} height={60} />
+          <h2>Download Beacon</h2>
+          <p>Watch cameras or turn this device into one.</p>
+        </header>
+      )}
+      <fieldset className="app-downloads-platforms">
+        <legend className="app-downloads-sr-only">Platform</legend>
+        {options.map((entry) => (
+          <label className="app-downloads-platform" key={entry.id}>
+            <input
+              type="radio"
+              name={`${id}-platform`}
+              value={entry.id}
+              checked={selected === entry.id}
+              onChange={() => setSelected(entry.id)}
+            />
+            <span>{platformLabel(entry)}</span>
+          </label>
+        ))}
+      </fieldset>
 
       {option && (
         <div className="app-downloads-selection" key={option.id}>
           {option.file && (
-            <p className="app-downloads-meta">
-              {option.version && `Version ${option.version}`}
-              {!multiple && ` · ${formatSize(option.file.bytes)}`}
-            </p>
-          )}
-          {option.id === 'android' && (
-            <p className="app-downloads-purpose">
-              Watch cameras or turn this device into one.
-            </p>
-          )}
-          {option.id === 'ios' && (
-            <p className="app-downloads-purpose">
-              Install from Safari. No separate app download.
-            </p>
-          )}
-          {option.id === 'browser' && (
-            <p className="app-downloads-purpose">
-              Watch or use a camera in your browser. No installation needed.
-            </p>
-          )}
-
-          {files.length > 0 && (
-            <div className="app-downloads-actions">
-              {files.map((file) => (
-                <a
-                  key={file.file}
-                  className={`btn ${multiple ? 'secondary' : 'primary'}`}
-                  href={downloadUrl(file)}
-                  download
-                  aria-label={
-                    multiple
-                      ? `Download for ${option.title} (${fileLabel(option, file)})`
-                      : `Download for ${option.title}`
-                  }
-                >
-                  <Icon name="download" />
-                  <span>
-                    {multiple ? fileLabel(option, file) : 'Download app'}
-                  </span>
-                  {multiple && <small>{formatSize(file.bytes)}</small>}
-                </a>
-              ))}
-            </div>
+            <>
+              <a
+                className="btn primary app-downloads-primary"
+                href={downloadUrl(option.file)}
+                download
+                aria-label={
+                  option.alternate
+                    ? `Download for ${platformLabel(option)} (${fileLabel(option, option.file)})`
+                    : `Download for ${platformLabel(option)}`
+                }
+              >
+                <Icon name="download" />
+                <span>Download for {platformLabel(option)}</span>
+              </a>
+              <p className="app-downloads-meta">
+                {option.version} · {packageLabel(option, option.file)} ·{' '}
+                {formatSize(option.file.bytes)}
+              </p>
+            </>
           )}
           {option.steps && (
-            <ol className="app-downloads-ios-steps">
-              {option.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
-          )}
-          {option.id === 'browser' && onOpenWeb && (
-            <button
-              className="btn primary app-downloads-open"
-              type="button"
-              onClick={onOpenWeb}
-            >
-              Open Beacon
-            </button>
+            <>
+              <h3 className="app-downloads-ios-title">
+                Use the web app on iOS
+              </h3>
+              <p className="app-downloads-purpose">
+                No separate iPhone or iPad app download.
+              </p>
+              <ol className="app-downloads-ios-steps">
+                {option.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </>
           )}
           {needsManifest && loading && (
-            <p role="status">Checking availability…</p>
+            <p role="status">Checking availability.</p>
           )}
           {needsManifest && unavailable && (
             <div className="app-downloads-retry" role="status">
@@ -226,37 +212,57 @@ export function AppDownloads({
           {needsManifest && !loading && !unavailable && !files.length && (
             <p role="status">{option.note}</p>
           )}
-          {files.length > 0 &&
-            (option.id === 'windows' || option.id === 'macos') && (
-              <p className="app-downloads-warning">
-                {option.id === 'windows'
-                  ? 'Unsigned installer.'
-                  : 'Not notarized by Apple.'}{' '}
-                Verify before opening.
-              </p>
-            )}
           {files.length > 0 && (
-            <div className="app-downloads-support">
-              {installHelp[option.id] && (
-                <button type="button" onClick={() => setDialog('help')}>
-                  Installation help
-                </button>
+            <>
+              {(option.id === 'windows' || option.id === 'macos') && (
+                <p className="app-downloads-warning">
+                  <strong>
+                    {option.id === 'windows'
+                      ? 'Unsigned installer.'
+                      : 'Not notarized by Apple.'}
+                  </strong>{' '}
+                  Verify before opening.
+                </p>
               )}
-              <button type="button" onClick={() => setDialog('verify')}>
-                Verify checksum
-              </button>
-            </div>
+              {option.alternate && (
+                <p className="app-downloads-alternate">
+                  <a
+                    href={downloadUrl(option.alternate)}
+                    download
+                    aria-label={`Download for ${platformLabel(option)} (${fileLabel(option, option.alternate)})`}
+                  >
+                    {fileLabel(option, option.alternate)} download
+                  </a>{' '}
+                  <span>· {formatSize(option.alternate.bytes)}</span>
+                </p>
+              )}
+              <div className="app-downloads-support">
+                {installHelp[option.id] && (
+                  <button type="button" onClick={() => setDialog('help')}>
+                    Installation help
+                  </button>
+                )}
+                <button type="button" onClick={() => setDialog('verify')}>
+                  Verify checksum
+                </button>
+              </div>
+            </>
           )}
         </div>
       )}
-
+      {!option && (
+        <p className="app-downloads-empty" role="status">
+          Choose a platform above.
+        </p>
+      )}
       {variant === 'app' &&
         pwa.available &&
+        selected !== 'ios' &&
         (selected === visitor || selected === '') && (
           <div className="app-downloads-web">
             <div>
               <h3>Web app</h3>
-              <p>Add Beacon to your home screen.</p>
+              <p>Add to your home screen.</p>
             </div>
             <button
               type="button"
@@ -267,7 +273,7 @@ export function AppDownloads({
             </button>
           </div>
         )}
-      {variant === 'landing' && selected !== 'browser' && onOpenWeb && (
+      {variant === 'landing' && onOpenWeb && (
         <div className="app-downloads-web">
           <div>
             <h3>Use without installing</h3>
