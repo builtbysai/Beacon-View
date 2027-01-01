@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const source = readFileSync(path.join(process.cwd(), 'public/sw.js'), 'utf8');
 
-function fetchRequest(route: string, offline = false) {
+function fetchRequest(route: string, offline = false, destination = '') {
   const origin = 'https://beacon.example';
   const respondWith = vi.fn();
   const fetch = offline
@@ -25,7 +25,12 @@ function fetchRequest(route: string, offline = false) {
     caches: { match: cacheMatch },
   });
   listeners.get('fetch')?.({
-    request: { url: origin + route, method: 'GET', mode: 'navigate' },
+    request: {
+      url: origin + route,
+      method: 'GET',
+      mode: destination ? 'no-cors' : 'navigate',
+      destination,
+    },
     respondWith,
   });
   return { fetch, cacheMatch, respondWith };
@@ -50,5 +55,44 @@ describe('service worker capability links', () => {
     const result = (await respondWith.mock.calls[0]?.[0]) as Response;
     expect(cacheMatch).toHaveBeenCalledWith('/');
     expect(await result.text()).toBe('cached shell');
+  });
+});
+
+describe('static theme bootstrap', () => {
+  it('prefers the current script online', async () => {
+    const { fetch, cacheMatch, respondWith } = fetchRequest(
+      '/theme.js',
+      false,
+      'script',
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(cacheMatch).not.toHaveBeenCalled();
+    const result = (await respondWith.mock.calls[0]?.[0]) as Response;
+    expect(await result.text()).toBe('network');
+  });
+
+  it('restores the precached script when offline', async () => {
+    const { fetch, cacheMatch, respondWith } = fetchRequest(
+      '/theme.js',
+      true,
+      'script',
+    );
+    expect(fetch).toHaveBeenCalledOnce();
+    const result = (await respondWith.mock.calls[0]?.[0]) as Response;
+    expect(cacheMatch).toHaveBeenCalledWith('/theme.js');
+    expect(await result.text()).toBe('cached shell');
+  });
+
+  it('does not intercept arbitrary query variants or unrelated scripts', () => {
+    for (const route of ['/theme.js?token=synthetic', '/other.js']) {
+      const { fetch, cacheMatch, respondWith } = fetchRequest(
+        route,
+        true,
+        'script',
+      );
+      expect(fetch).not.toHaveBeenCalled();
+      expect(cacheMatch).not.toHaveBeenCalled();
+      expect(respondWith).not.toHaveBeenCalled();
+    }
   });
 });
