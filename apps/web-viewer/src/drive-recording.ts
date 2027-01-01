@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { request } from './api';
+import { readDriveStatus, type DriveStatus } from './drive-status';
 import { desktopBridge } from './desktop-shell';
 
 /** Whether this owner can save recordings to Google Drive right now. */
@@ -28,17 +28,6 @@ export interface DriveRecording {
   refresh: () => void;
 }
 
-/** For screens rendered without a tracker (tests, guest views): recording
- * is assumed possible and the server's own check still applies. */
-export const DRIVE_READY: DriveRecording = {
-  connect: () => undefined,
-  connectError: '',
-  connecting: false,
-  refresh: () => undefined,
-  report: () => undefined,
-  state: 'ready',
-};
-
 /** Server error codes that mean "fix Google Drive", not "try again". */
 export function isDriveProblem(code: string | undefined): boolean {
   return code === 'drive_reconnect_required' || code === 'drive_not_connected';
@@ -52,12 +41,6 @@ const CONNECT_TIMEOUT_MS = 10 * 60_000;
 /** Focus checks are cheap (the server re-checks Google at most hourly), but
  * there's no need to repeat one within this window. */
 const FOCUS_RECHECK_MS = 30_000;
-
-interface DriveStatus {
-  configured: boolean;
-  expired?: boolean;
-  recordingsConnected: boolean;
-}
 
 export function driveRecordingState(status: DriveStatus): DriveRecordingState {
   if (!status.configured) return 'unavailable';
@@ -92,35 +75,50 @@ export function useDriveRecording(
   const stopWaiting = useCallback(() => {
     if (poll.current !== null) window.clearInterval(poll.current);
     poll.current = null;
+    popup.current = null;
     setConnecting(false);
   }, []);
 
-  const refresh = useCallback(async (): Promise<DriveRecordingState | null> => {
-    const check = ++revision.current;
-    try {
-      const next = driveRecordingState(
-        await request<DriveStatus>('/api/drive/status'),
+  const refresh = useCallback(
+    async (afterConsent = false): Promise<void> => {
+      if (!enabled) return;
+      setConnectError('');
+      const check = ++revision.current;
+      setState((current) =>
+        afterConsent || current === 'ready' ? 'checking' : current,
       );
-      if (check !== revision.current) return null;
-      checkedAt.current = Date.now();
-      setState(next);
-      if (next === 'ready') {
-        stopWaiting();
-        setConnectError('');
+      try {
+        const next = driveRecordingState(await readDriveStatus());
+        if (check !== revision.current) return;
+        checkedAt.current = Date.now();
+        setState(next);
+        if (next === 'ready') {
+          stopWaiting();
+          setConnectError('');
+        }
+        if (afterConsent && (next === 'not_connected' || next === 'expired')) {
+          setConnectError(
+            'Recording access was not confirmed. Check Google Drive permissions and try again.',
+          );
+        }
+      } catch {
+        if (check === revision.current) {
+          checkedAt.current = 0;
+          setState('unknown');
+        }
       }
-      return next;
-    } catch {
-      if (check === revision.current) {
-        setState((current) =>
-          current === 'checking' || current === 'ready' ? 'unknown' : current,
-        );
-      }
-      return null;
-    }
-  }, [stopWaiting]);
+    },
+    [enabled, stopWaiting],
+  );
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      stopWaiting();
+      setState('checking');
+      setConnectError('');
+      checkedAt.current = 0;
+      return;
+    }
     const first = window.setTimeout(() => void refresh(), initialDelayMs);
     function recheck() {
       if (document.visibilityState !== 'visible') return;
@@ -139,19 +137,32 @@ export function useDriveRecording(
       window.removeEventListener('focus', recheck);
       document.removeEventListener('visibilitychange', recheck);
     };
-  }, [enabled, initialDelayMs, refresh]);
+  }, [enabled, initialDelayMs, refresh, stopWaiting]);
 
   // The connect popup reports how Google's consent ended.
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin) return;
+      if (
+        !enabled ||
+        !popup.current ||
+        event.source !== popup.current ||
+        event.origin !== window.location.origin
+      )
+        return;
       const data = event.data as { result?: unknown; type?: unknown } | null;
       if (data?.type !== DRIVE_CONNECT_MESSAGE) return;
+      if (
+        data.result !== 'connected' &&
+        data.result !== 'failed' &&
+        data.result !== 'denied'
+      )
+        return;
+      stopWaiting();
       if (data.result === 'connected') {
-        void refresh();
+        void refresh(true);
         return;
       }
-      stopWaiting();
+      revision.current++;
       setConnectError(
         data.result === 'denied'
           ? 'Google Drive permission wasn’t granted. Try again when ready.'
@@ -160,11 +171,18 @@ export function useDriveRecording(
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [refresh, stopWaiting]);
+  }, [enabled, refresh, stopWaiting]);
 
   useEffect(() => stopWaiting, [stopWaiting]);
 
   const connect = useCallback(() => {
+    if (
+      !enabled ||
+      poll.current !== null ||
+      (state !== 'not_connected' && state !== 'expired')
+    )
+      return;
+    revision.current++;
     setConnectError('');
     if (!desktopBridge() && installedWebApp()) {
       window.location.assign(DRIVE_CONNECT_URL);
@@ -186,22 +204,28 @@ export function useDriveRecording(
     popup.current = opened;
     setConnecting(true);
     deadline.current = Date.now() + CONNECT_TIMEOUT_MS;
-    if (poll.current !== null) window.clearInterval(poll.current);
     poll.current = window.setInterval(() => {
       if (Date.now() > deadline.current) {
+        revision.current++;
         stopWaiting();
+        setConnectError('Google Drive access was not confirmed. Try again.');
         return;
       }
       void refresh();
     }, POLL_MS);
-  }, [refresh, stopWaiting]);
+  }, [enabled, refresh, state, stopWaiting]);
 
-  const report = useCallback((code: string | undefined) => {
-    if (!isDriveProblem(code)) return;
-    revision.current++;
-    if (code === 'drive_reconnect_required') setState('expired');
-    else if (code === 'drive_not_connected') setState('not_connected');
-  }, []);
+  const report = useCallback(
+    (code: string | undefined) => {
+      if (!enabled || !isDriveProblem(code)) return;
+      stopWaiting();
+      setConnectError('');
+      revision.current++;
+      if (code === 'drive_reconnect_required') setState('expired');
+      else if (code === 'drive_not_connected') setState('not_connected');
+    },
+    [enabled, stopWaiting],
+  );
 
   const refreshNow = useCallback(() => void refresh(), [refresh]);
 
@@ -219,7 +243,11 @@ export function useDriveRecording(
  * Returns true when this window is that popup. */
 export function finishDriveConnectPopup(): boolean {
   const result = new URLSearchParams(window.location.search).get('drive');
-  if (!result || !window.opener) return false;
+  if (
+    !['connected', 'denied', 'failed'].includes(result ?? '') ||
+    !window.opener
+  )
+    return false;
   try {
     (window.opener as Window).postMessage(
       { result, type: DRIVE_CONNECT_MESSAGE },
