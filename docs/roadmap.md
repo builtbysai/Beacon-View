@@ -1,11 +1,75 @@
 # Beacon View active roadmap
 
-## Production snapshot - January 1, 2027, 06:15 ET
+## Production snapshot - January 1, 2027, 08:15 ET
 
-- **Live web** #252 at `1f2093f83fceee77708fcf075ec464ee81763570`. CI 53128896316 passed. Independently verified the production revision, 57 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
+- **Live web** #257 at `b179ced3ff7719e2b48c55d3c8e51fee97720941`. CI 53140927616 passed. Independently verified the production revision, 58 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
 - **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` remains the scoped granular email preferences backport. The full API on main has separate release gates.
 - **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
 - **Backups:** daily post-success marker confirmed January 1. Weekly marker remains unverified until the first scheduled completion after deploying the marker change.
+
+## Windows View package review (offline only)
+
+The local installer-cleanup VM fixture for 0.4.1 x64 carries a different feed host from this checkout. Verify the release configuration before reuse.
+The fixture's 111,921,943-byte EXE matched both SHA-512 entries and size in
+local `latest.yml`. SHA-256 was
+`2b8b4139498d6f20bb78db09d1b3b36071493b883c6998b98b0a1953a847214b`.
+Its separate blockmap is 118,586 bytes. Public manifest parity, feed
+authentication and Windows publisher trust remain unverified.
+
+The embedded non-solid 7z occupies 111,372,266 bytes. All 76 extracted files
+matched `win-unpacked` by path and SHA-256 (388,182,667 logical bytes before
+installer-created files, disk allocation, user data or updater cache).
+Selected unpacked / packed bytes from the archive listing follow.
+
+| Component        |    Unpacked |     Packed |
+| ---------------- | ----------: | ---------: |
+| Beacon.exe       | 246,588,928 | 72,370,295 |
+| Chromium locales |  50,643,459 |  8,964,238 |
+| resources.pak    |  12,436,085 | 12,320,203 |
+| dxcompiler.dll   |  25,745,408 |  6,457,851 |
+| Chromium notices |  20,477,229 |    570,698 |
+| app.asar         |   2,272,069 |    368,859 |
+| default_app.asar |     110,862 |     82,965 |
+
+The shell loads the hosted viewer. ASAR groups files and supports integrity
+checks. Dependencies account for 2,102,175 bytes inside it. Audit the Electron
+sample archive against clean builder output first. Keep it pending proof of
+non-use and license review. Preserve notices, updater, graphics fallback,
+codecs, locales including RTL, permission resources and all fuses.
+
+### Offline compression experiment
+
+From the same unpacked directory, run cached electron-winstaller vendor
+7-Zip x64 16.04 with its matching DLL in scratch space. Run
+`7z a -mx=9 -md=1m -ms=off -mtc=off -mtm=off -mta=off <absolute-output.7z> .`
+then repeat with a fresh output and only `-md=4m` changed. Both passed
+`7z t` with identical file sizes and CRCs. These are unsigned payloads only.
+Builder 26.15.3's differential NSIS path forces normal compression, non-solid
+and a 1 MiB dictionary (normal already maps to level 9 here). Maximum alone
+offers no new setting. The original uses BCJ2 and LZMA2 with a 1 MiB dictionary.
+
+The matched baseline was 114,432,027 bytes and the candidate 110,423,414,
+saving 4,008,613 (3.50%). The baseline exceeded the original by 3,059,761.
+The candidate beat the original by only 948,852. Encoder parity is unproven.
+Using cached builder buildBlockMap (gzip, separate output), sum target chunk
+sizes whose checksums are absent from the source. Original payload to baseline
+required 111,530,598 unmatched bytes and to candidate 107,591,135. Repacking
+alone disrupts reuse. The same tool reproduced the local installer blockmap
+byte-for-byte. The separate local QA 0.4.2 x64 EXE (111,922,027 bytes) had
+847,088 unmatched bytes against 0.4.1. These estimates exclude request
+overhead and full-download fallback.
+
+Keep defaults. Before approval, reproduce with the release encoder across
+adjacent versions on x64 and ARM64. Compare full NSIS and differential
+transfers, extraction time and peak memory. Installed files are identical,
+so expect no direct cold-start gain. Measure cold launch to offline shell
+separately from hosted viewer readiness in isolated QA. No launch or install
+here. Require owner-approved signed upgrade and rollback proof for session
+and pairing continuity, protocol and file handoff, tray and offline behavior.
+Preserve productName and appId. Rebuild blockmaps and manifest bytes
+and SHA-256 from final artifacts, verify signed Ed25519 feed and installer
+SHA-512 per ADR 0110, test tamper rejection and publish artifacts before
+signed feeds and manifest last. Authenticode remains a separate approval.
 
 ## Live web changes
 
@@ -14,10 +78,12 @@
 - #237 added keyboard operation and focus handling for the Activity modal. #243 corrected camera status and last-seen presentation. #244 improved clip share expiry and ambiguous-request recovery. #245 restored mobile drawer focus and navigation offsets. #246 handled missing and malformed clip dates. #248 made Activity timestamp and merged-feed pagination robust.
 - #250 simplified connection details and validated partial diagnostic payloads, report contents and stale check resets. #251 finds the explicitly requested older Activity clip across bounded pages and preserves stars. #252 verifies Drive callback and disconnect states against authenticated status. Synthetic local Chromium exercised these flows at 320, 390 and 1280 px in light and dark; this does not establish physical media, Drive, or native delivery.
 
+- #254 restored explicit Back/Forward/reload scroll offsets without overriding new user input. #255 consolidated recording Drive readiness, fenced stale popup responses and preserved explicit Record/Stop. #256 updates last-seen age even when offline and no health telemetry exists. #257 keeps keyboard-focused viewer controls visible beyond the idle timeout and preserves pointer auto-hide. Exact scoped CI and synthetic light/dark Chromium layout checks passed. No real media, actual Drive or physical device acceptance.
+
 ## Open decisions and acceptance
 
 - **Notification cleanup:** #249 is a draft, not deployed. A missing or wrong-session response does not confirm cleanup. See [receipt proposal](decisions/0134-notification-cleanup-receipt-proposal.md) and [Android cleanup design](android-alert-cleanup.md). Require scoped idempotent confirmation, session recovery and native callback fencing; no automatic re-enrollment. No new backend contract or provider behavior has been qualified.
-- **Android long screenshots:** [scroll capture review](android-scroll-capture-review.md). Ordinary mobile document extents matched synthetic Chromium capture heights; Android Capture more and stitching need device acceptance. Desktop Settings uses a bounded workspace. Investigate Back/Forward offsets without changing the entire shell on speculative evidence.
+- **Android long screenshots:** [scroll capture review](android-scroll-capture-review.md). Ordinary mobile document extents matched synthetic Chromium capture heights; Android Capture more and stitching need device acceptance. Desktop Settings uses a bounded workspace. Back/Forward offsets and reload restoration were corrected in #254; physical Capture more remains unverified.
 - **Passkey autofill:** #247 is design only; reserve existing manual sign-in capacity atomically and fence stale conditional requests. Do not change verification budget or enable the production flag before separate recovery/security and physical authenticator checks.
 
 ## Earlier qualified work
@@ -63,7 +129,7 @@ Each row ends with its release gate.
   the link handoff. Real scanning, native acceptance and permanent hardware
   proof remain open. Downloads and Add a device have separate routes.
 
-- **Switch and recover.** Draft #240 at `0a8a89f099030820be6d1cd7015fc3a4b1bb5e33` passed focused checks and a local synthetic A → B → A run. Checks covered stale callbacks and the zero-frame deadline. The Windows/Android no-frame issue still requires physical signoff.
+- **Switch and recover.** Draft #240 at `6fccc09812f975e55cbd0ca86917446051ef23d2` passed focused checks and a local synthetic A → B → A run. Checks covered stale callbacks and the zero-frame deadline. The Windows/Android no-frame issue still requires physical signoff.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
@@ -102,7 +168,7 @@ Each row ends with its release gate.
   endpoint, protected credentials, licensed codecs, explicit unsupported streams,
   revocation and no discovery, proxy or unintended relay. Approve household-local
   hosting and authorization under ADR 0076 before pairing or substream selection.
-- **Offline viewing and hub.** Design expiring local trust on owned PC/NAS.
+- **Offline viewing and hub.** Design expiring local trust on owned PC/NAS. The expanded [offline acceptance and trust proposal](decisions/0076-onvif-ip-camera-protocol-and-threat-model.md#p2-offline-acceptance-gaps) is design-only; no local issuer, enrollment or camera bridge is released.
   Disconnect WAN, stop locally, revoke and reconnect. Require previously approved
   devices only, no grant replay, encrypted opt-in clips, quota, deletion, recovery
   and truthful local/cloud status in existing groups and timeline. Review identity
