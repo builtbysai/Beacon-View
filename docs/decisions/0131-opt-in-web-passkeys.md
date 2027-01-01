@@ -14,6 +14,41 @@ The relying party is the exact hostname from the validated configured `WEB_ORIGI
 - A successful sign-in uses Beacon's existing browser session issuance, audit and new-browser security notice. Reauthentication refreshes only the bound session. Add/remove notices follow the existing security-notice system; unfamiliar credentials must be removed explicitly, because a password reset alone does not revoke them. Existing password or linked Google recovery method is required; passkey-only accounts and recovery-code changes are excluded.
 - The settings row lists only safe credential metadata; adding and removing require explicit actions. No automatic credential enrollment or conditional/autofill prompt is introduced. A user with an unsupported shell can manage existing credentials but must open Beacon in a supported web browser to create or use a passkey.
 
+## Conditional browser UI (proposed, not implemented)
+
+A discoverable passkey may eventually appear through the browser's username
+autofill menu rather than requiring a prominent additional button. Keep
+Google, password and explicit manual passkey sign-in. Only an eligible,
+secure top-level web login with the existing capability enabled may request
+conditional UI. Native shells and disabled capability make no such requests.
+The user must explicitly select a credential; never enroll automatically.
+
+The current sign-in options endpoint shares the same rate budget for manual
+and passive requests. A canceled autofill request could consume the last
+manual attempt. Before implementation, design and test an atomic reservation
+for manual capacity within the existing total options ceiling. Do not enlarge
+the existing verification budget, weaken challenges, or expose account or
+credential existence. Reuse a still-valid unsubmitted challenge only where
+the server contract and cancellation rules permit it. No repeated options
+requests on focus, cancellation or timeout.
+
+The pinned browser library awaits a support check before starting its shared
+abort service. A stale conditional attempt may therefore resume after a
+manual request has begun. The client must prove retirement before browser
+access and again before verification, serialize competing ceremony starts,
+and prevent stale or canceled promises from aborting a newer attempt.
+Conditional cancellation should be silent; manual sign-in must remain
+available and use the same server verification and user-verification rules.
+
+Required proof: isolated deferred-response regressions at every asynchronous
+boundary, cancellation on mode change/unmount/page exit/competing login,
+reserved budget under concurrent requests and the last available option,
+challenge expiry, no duplicate verification, disabled/native no requests,
+and explicit selection/fallback with a local Chromium virtual authenticator.
+Repeat on secure staging with a physical authenticator and recovery/security
+review. The existing production feature flag stays false. This section is a
+design constraint, not an activation or change to the current decision.
+
 ## Acceptance and rollout
 
 Run the focused PostgreSQL persistence suite against a disposable `*_test` database, verify the generated additive migration, then build the backend and viewer and run `node scripts/Test-BeaconPasskeys.mjs` with `TEST_DATABASE_URL` pointing to a separate migrated loopback test database on a non-default port. The script serves actual local build assets and an actual backend, uses a Chrome virtual WebAuthn authenticator, blocks external page requests, exercises enrollment/sign-in/replay/reauth/revoke/password fallback and captures synthetic desktop/mobile screenshots. It never connects to production or sends email. Node 22 and a local Chromium browser are required. Use `BEACON_QA_EXECUTABLE` or `BEACON_QA_CHANNEL` if needed.
