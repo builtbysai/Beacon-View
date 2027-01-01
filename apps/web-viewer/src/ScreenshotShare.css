@@ -1,0 +1,35 @@
+.screenshot-share-hint {
+  position: fixed;
+  z-index: 90;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 24px));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--text-sm);
+}
+.screenshot-share-hint span {
+  flex: 1;
+  min-width: 0;
+}
+.screenshot-share-hint button {
+  min-height: 44px;
+}
+.screenshot-share-dismiss {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  flex: 0 0 44px;
+}
+.screenshot-share-dismiss svg {
+  width: 18px;
+  height: 18px;
+}

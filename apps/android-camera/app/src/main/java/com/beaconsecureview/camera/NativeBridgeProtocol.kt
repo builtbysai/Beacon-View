@@ -14,6 +14,9 @@ internal sealed interface BridgeRequest {
     /** The web app says hello and asks what this app is and how the phone's own camera is doing. */
     data object Hello : BridgeRequest
 
+    data class SetScreenshotHints(val enabled: Boolean) : BridgeRequest
+    data object ShareScreenshotContext : BridgeRequest
+
     /** "This device" in Add a device: pair this phone as a camera with a code the signed-in web app just created. */
     data class StartCamera(val code: String) : BridgeRequest
 
@@ -78,6 +81,13 @@ internal object NativeBridgeProtocol {
                         .let(::normalizePairingCodeInput)
                         .takeIf(::isValidPairingCode)
                         ?.let(BridgeRequest::StartCamera)
+                "shareScreenshotContext" -> BridgeRequest.ShareScreenshotContext
+                "screenshotHints" ->
+                    if (json.has("enabled") && json.get("enabled") is Boolean) {
+                        BridgeRequest.SetScreenshotHints(json.getBoolean("enabled"))
+                    } else {
+                        null
+                    }
                 "openCameraScreen" -> BridgeRequest.OpenCameraScreen
                 "setPrivacy" ->
                     if (json.has("enabled") && json.get("enabled") is Boolean) {

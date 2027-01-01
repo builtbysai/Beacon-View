@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { AppErrorBoundary } from './AppErrorBoundary';
 import { UpdateBanner } from './UpdateBanner';
+import { ScreenshotShareHint } from './ScreenshotShare';
 import { finishDriveConnectPopup } from './drive-recording';
 import { VisualTestHarness } from './VisualTestHarness';
 // Inter is served from this origin: no request to a third-party font host (V12).
@@ -33,6 +34,7 @@ if (!finishDriveConnectPopup())
           <App />
         </AppErrorBoundary>
         <UpdateBanner />
+        <ScreenshotShareHint />
       </>
     ),
   );

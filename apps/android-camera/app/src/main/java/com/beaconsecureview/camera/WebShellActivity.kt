@@ -2,6 +2,7 @@ package com.beaconsecureview.camera
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.AlertDialog
 import android.app.PictureInPictureParams
 import android.content.Intent
@@ -12,6 +13,7 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.util.Rational
 import android.view.Gravity
@@ -31,6 +33,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.annotation.RequiresApi
 import androidx.activity.OnBackPressedCallback
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -202,7 +205,90 @@ class WebShellActivity : ComponentActivity(), NativeBridge.Host {
         customViewCallback = null
     }
 
+    // Local, opt-in only. Android provides an event, not the screenshot image.
+    // No media permission, server event, or persistence of a screenshot is needed.
+    private val screenshotPrefs by lazy { getSharedPreferences("beacon-screenshot-hints", MODE_PRIVATE) }
+    private var captureRegistration: CaptureRegistration? = null
+    private var pendingShare: Pair<String, Long>? = null
+
+    override fun screenshotHintsState(): JSONObject = JSONObject()
+        .put("supported", Build.VERSION.SDK_INT >= 34)
+        .put("enabled", Build.VERSION.SDK_INT >= 34 && screenshotPrefs.getBoolean("enabled", false))
+
+    override fun setScreenshotHints(enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return false
+        if (!screenshotPrefs.edit().putBoolean("enabled", enabled).commit()) return false
+        if (enabled && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            if (!startCaptureHints()) {
+                screenshotPrefs.edit().putBoolean("enabled", false).apply()
+                return false
+            }
+        } else {
+            stopCaptureHints()
+        }
+        return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= 34 && screenshotPrefs.getBoolean("enabled", false) && !startCaptureHints()) {
+            screenshotPrefs.edit().putBoolean("enabled", false).apply()
+        }
+    }
+
+    override fun onStop() {
+        stopCaptureHints()
+        super.onStop()
+    }
+
+    @RequiresApi(34)
+    private class CaptureRegistration(private val activity: Activity, onCapture: () -> Unit) {
+        private val callback = Activity.ScreenCaptureCallback { onCapture() }
+
+        fun register() = activity.registerScreenCaptureCallback(activity.mainExecutor, callback)
+        fun unregister() = activity.unregisterScreenCaptureCallback(callback)
+    }
+
+    @RequiresApi(34)
+    private fun startCaptureHints(): Boolean {
+        if (captureRegistration != null) return true
+        return runCatching {
+            val registration = CaptureRegistration(this) { onLocalScreenshot() }
+            registration.register()
+            captureRegistration = registration
+        }.isSuccess
+    }
+
+    private fun stopCaptureHints() {
+        if (Build.VERSION.SDK_INT >= 34) captureRegistration?.let { runCatching { it.unregister() } }
+        captureRegistration = null
+        pendingShare = null
+    }
+
+    private fun onLocalScreenshot() {
+        if (!screenshotPrefs.getBoolean("enabled", false) || isInPictureInPictureMode || customView != null) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || errorPage.visibility == View.VISIBLE) return
+        val url = WebShellPolicy.screenshotShareUrl(webView.url, appOrigin) ?: return
+        val reply = bridgeProxy ?: return
+        pendingShare = url to (SystemClock.elapsedRealtime() + 15_000)
+        runCatching { reply.postMessage(NativeBridgeProtocol.event("screenshot", JSONObject())) }
+            .onFailure { pendingShare = null }
+    }
+
+    override fun shareScreenshotContext(): Boolean {
+        val (url, deadline) = pendingShare ?: return false
+        pendingShare = null
+        if (SystemClock.elapsedRealtime() > deadline || !screenshotPrefs.getBoolean("enabled", false)) return false
+        if (WebShellPolicy.screenshotShareUrl(webView.url, appOrigin) != url) return false
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+        return runCatching {
+            val share = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
+            startActivity(Intent.createChooser(share, "Share Beacon link"))
+        }.isSuccess
+    }
+
     override fun onDestroy() {
+        stopCaptureHints()
         if (customView != null) exitFullscreen()
         fileSaver.abortAll()
         (webView.parent as? ViewGroup)?.removeView(webView)
@@ -497,6 +583,8 @@ class WebShellActivity : ComponentActivity(), NativeBridge.Host {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             errorPage.visibility = View.GONE
+            pendingShare = null
+            bridgeProxy = null
         }
 
         override fun onPageFinished(view: WebView, url: String?) {

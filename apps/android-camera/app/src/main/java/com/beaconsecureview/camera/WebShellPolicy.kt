@@ -47,6 +47,17 @@ internal object WebShellPolicy {
         return origin == originOf(appOrigin)
     }
 
+    /** A share suggestion is only a link, never a screenshot or access grant.
+     * Only known routes, with no query, fragment, credentials or private resource identifiers. */
+    fun screenshotShareUrl(url: String?, appOrigin: String): String? {
+        if (!isAppUrl(url, appOrigin)) return null
+        val uri = runCatching { URI(url!!) }.getOrNull() ?: return null
+        if (uri.rawQuery != null || uri.rawFragment != null || uri.userInfo != null) return null
+        val path = uri.rawPath.takeIf { it in setOf("/", "/downloads", "/cameras", "/events", "/settings", "/trust", "/contact") }
+            ?: return null
+        return originOf(appOrigin)?.takeIf { it.startsWith("https://") }?.plus(path)
+    }
+
     fun classify(url: String?, appOrigin: String): Navigation {
         if (isAppUrl(url, appOrigin)) {
             val uri = runCatching { URI(url!!) }.getOrNull() ?: return Navigation.Blocked

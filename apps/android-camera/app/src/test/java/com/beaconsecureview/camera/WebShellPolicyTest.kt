@@ -128,4 +128,13 @@ class WebShellNavigationTest {
         assertTrue(WebShellPolicy.exchangeNeedsLinking(literal("""{"ok":true,"body":{"status":"linkRequired"}}""")))
         assertFalse(WebShellPolicy.exchangeNeedsLinking(literal("""{"ok":true,"body":{"redirect":"/"}}""")))
     }
+
+    @Test
+    fun screenshotSuggestionsNeverShareBearerLinksOrPrivateResourcePaths() {
+        val origin = "https://beacon.builtbysai.com"
+        assertEquals("$origin/downloads", WebShellPolicy.screenshotShareUrl("$origin/downloads", origin))
+        for (url in listOf("$origin/cameras/private-id", "$origin/shared/sensitive-token", "$origin/pair?code=secret", "$origin/settings?token=secret", "$origin/downloads#token", "https://other.example/downloads", "https://user@beacon.builtbysai.com/downloads")) {
+            assertNull(WebShellPolicy.screenshotShareUrl(url, origin))
+        }
+    }
 }

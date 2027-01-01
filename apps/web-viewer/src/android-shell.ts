@@ -22,6 +22,7 @@ interface AndroidHello {
   pip?: boolean;
   /** Phone alerts: on or off, and whether Firebase changed the token since this web app last registered it. */
   push?: { enabled: boolean; stale: boolean };
+  screenshotHints?: { supported: boolean; enabled: boolean };
   version: string;
 }
 
@@ -68,6 +69,7 @@ type Pending = {
 const pending = new Map<string, Pending>();
 const cameraListeners = new Set<(state: AndroidCameraState) => void>();
 const pipListeners = new Set<(active: boolean) => void>();
+const screenshotListeners = new Set<() => void>();
 let attachedTo: BeaconAndroidBridge | null = null;
 let counter = 0;
 
@@ -99,6 +101,14 @@ function handleMessage(event: { data: unknown }): void {
   if (value.event === 'pip' && value.data && typeof value.data === 'object') {
     const active = (value.data as { active?: unknown }).active === true;
     for (const listener of pipListeners) listener(active);
+    return;
+  }
+  if (
+    value.event === 'screenshot' &&
+    value.data &&
+    typeof value.data === 'object'
+  ) {
+    for (const listener of screenshotListeners) listener();
     return;
   }
   if (typeof value.id !== 'string') return;
@@ -164,6 +174,11 @@ export const androidApp = {
   /** While true, the app floats the video on its own when the person leaves it. */
   pipReady: (ready: boolean) => sendToAndroid('pipReady', { ready }),
   openUpdate: () => sendToAndroid('openUpdate'),
+  screenshotHints: (enabled: boolean) =>
+    sendToAndroid<{ supported: boolean; enabled: boolean }>('screenshotHints', {
+      enabled,
+    }),
+  shareScreenshotContext: () => sendToAndroid('shareScreenshotContext'),
   setPrivacy: (enabled: boolean) => sendToAndroid('setPrivacy', { enabled }),
   /** Pairs this phone as a camera with a code the signed-in person just created, then shows the camera screen. */
   startCamera: (code: string) => sendToAndroid('startCamera', { code }),
@@ -251,4 +266,15 @@ export async function saveBlobToAndroid(
     await sendToAndroid('saveFileChunk', { data, token });
   }
   await sendToAndroid('saveFileEnd', { token });
+}
+
+/** Opt-in, foreground-only native event. No image, account or device identifiers. */
+export function onAndroidScreenshot(listener: () => void): () => void {
+  const bridge = androidBridge();
+  if (!bridge) return () => {};
+  attach(bridge);
+  screenshotListeners.add(listener);
+  return () => {
+    screenshotListeners.delete(listener);
+  };
 }
