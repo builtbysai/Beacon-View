@@ -76,6 +76,78 @@ afterEach(() => {
 });
 
 describe('BrowserCameraMode', () => {
+  it('ignores a late permission denial after a successful retry', async () => {
+    let deny!: (error: DOMException) => void;
+    const stop = vi.fn();
+    const getUserMedia = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          deny = reject;
+        }),
+      )
+      .mockResolvedValueOnce({ getTracks: () => [{ stop }] });
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia,
+        enumerateDevices: () =>
+          Promise.resolve([
+            { kind: 'videoinput', deviceId: 'desk', label: 'Desk' },
+          ]),
+      },
+    });
+    render(<BrowserCameraMode onBack={() => undefined} />);
+    const allow = screen.getByRole('button', { name: 'Allow camera access' });
+    fireEvent.click(allow);
+    fireEvent.click(allow);
+    await screen.findByRole('option', { name: 'Desk' });
+    await act(async () => {
+      deny(new DOMException('Denied', 'NotAllowedError'));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(stop).toHaveBeenCalledOnce();
+    expect(CameraSocket.instances).toHaveLength(0);
+  });
+
+  it('stops a stale successful probe after a newer permission denial', async () => {
+    let resolveProbe!: (stream: {
+      getTracks: () => { stop: () => void }[];
+    }) => void;
+    const stop = vi.fn();
+    const getUserMedia = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveProbe = resolve;
+        }),
+      )
+      .mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    const enumerateDevices = vi
+      .fn()
+      .mockResolvedValue([
+        { kind: 'videoinput', deviceId: 'retired', label: 'Retired' },
+      ]);
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('navigator', {
+      mediaDevices: { getUserMedia, enumerateDevices },
+    });
+    render(<BrowserCameraMode onBack={() => undefined} />);
+    const allow = screen.getByRole('button', { name: 'Allow camera access' });
+    fireEvent.click(allow);
+    fireEvent.click(allow);
+    await screen.findByRole('alert');
+    await act(async () => {
+      resolveProbe({ getTracks: () => [{ stop }] });
+      await Promise.resolve();
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(enumerateDevices).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('option', { name: 'Retired' })).toBeNull();
+    expect(CameraSocket.instances).toHaveLength(0);
+  });
   it('ignores a granted list overtaken by explicit discovery', async () => {
     let resolveList!: (devices: unknown[]) => void;
     const enumerateDevices = vi.fn(
