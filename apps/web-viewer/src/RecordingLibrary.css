@@ -270,17 +270,12 @@
   display: inline-grid;
   place-items: center;
 }
-.clips-view-event {
-  border: 0;
-  background: transparent;
-  color: var(--accent-base);
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  padding: 0;
+.clips-overflow-anchor {
+  margin-left: auto;
 }
-.clips-view-event:hover {
-  text-decoration: underline;
+.clips-overflow-popup [role='menuitem'] {
+  min-height: 44px;
+  justify-content: flex-start;
 }
 
 .recording-library-player {

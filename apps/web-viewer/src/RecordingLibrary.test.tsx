@@ -236,9 +236,18 @@ it('hides delete controls for a viewer without delete access, but still allows p
   expect(
     screen.queryByRole('button', { name: 'Remove' }),
   ).not.toBeInTheDocument();
+  const options = screen.getByRole('button', {
+    name: 'Clip options for Front door',
+  });
+  fireEvent.click(options);
   expect(
-    screen.getByRole('button', { name: 'Download clip' }),
+    await screen.findByRole('menuitem', { name: 'Download clip' }),
   ).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'Delete clip' })).toBeNull();
+  expect(screen.queryByRole('menuitem', { name: 'Share clip' })).toBeNull();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(options).toHaveFocus();
 });
 
 it('forgets bookmarks for clips that no longer exist once the whole list is loaded', async () => {

@@ -5,6 +5,7 @@ import { friendlyError } from './friendly-errors';
 import { ModalDialog } from './ModalDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Icon } from './Icon';
+import { OverflowMenu } from './OverflowMenu';
 import { downloadBlob } from './browser-download';
 import {
   extensionForRecordingMime,
@@ -624,40 +625,6 @@ export function RecordingLibrary({
                               ? 'Opening…'
                               : 'Play'}
                           </button>
-                          <button
-                            className="btn secondary icon-btn"
-                            disabled={busyId !== null}
-                            onClick={() => void downloadRecording(recording)}
-                            type="button"
-                            aria-label="Download clip"
-                            title="Download clip"
-                          >
-                            <Icon name="download" />
-                          </button>
-                          {canShare && (
-                            <button
-                              className="btn secondary icon-btn"
-                              disabled={busyId !== null}
-                              onClick={() => setShareTarget(recording)}
-                              type="button"
-                              aria-label="Share clip"
-                              title="Share clip"
-                            >
-                              <Icon name="share" />
-                            </button>
-                          )}
-                          {canDelete && (
-                            <button
-                              className="btn secondary icon-btn"
-                              disabled={busyId !== null}
-                              onClick={() => setConfirmDelete(recording)}
-                              type="button"
-                              aria-label="Delete clip"
-                              title="Delete clip"
-                            >
-                              <Icon name="trash" />
-                            </button>
-                          )}
                         </>
                       ) : recording.status === 'failed' ? (
                         <>
@@ -680,16 +647,77 @@ export function RecordingLibrary({
                           {recordingStatusLabels[recording.status]}
                         </span>
                       )}
-                      {recording.triggerMotionEventId && onOpenEvent && (
-                        <button
-                          className="clips-view-event"
-                          type="button"
-                          onClick={() =>
-                            onOpenEvent(recording.triggerMotionEventId!)
-                          }
+                      {(recording.status === 'available' ||
+                        (recording.triggerMotionEventId && onOpenEvent)) && (
+                        <OverflowMenu
+                          label={`Clip options for ${recording.cameraName}`}
+                          buttonClassName="btn secondary icon-btn"
+                          anchorClassName="clips-overflow-anchor"
+                          menuClassName="camera-tile-menu clips-overflow-popup"
                         >
-                          View event
-                        </button>
+                          {(close) => (
+                            <>
+                              {recording.status === 'available' && (
+                                <>
+                                  <button
+                                    role="menuitem"
+                                    type="button"
+                                    disabled={busyId !== null}
+                                    onClick={() => {
+                                      close();
+                                      void downloadRecording(recording);
+                                    }}
+                                  >
+                                    <Icon name="download" /> Download clip
+                                  </button>
+                                  {canShare && (
+                                    <button
+                                      role="menuitem"
+                                      type="button"
+                                      disabled={busyId !== null}
+                                      onClick={() => {
+                                        close();
+                                        setShareTarget(recording);
+                                      }}
+                                    >
+                                      <Icon name="share" /> Share clip
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {recording.triggerMotionEventId &&
+                                onOpenEvent && (
+                                  <button
+                                    role="menuitem"
+                                    type="button"
+                                    onClick={() => {
+                                      close();
+                                      onOpenEvent(
+                                        recording.triggerMotionEventId!,
+                                      );
+                                    }}
+                                  >
+                                    <Icon name="activity" /> View event
+                                  </button>
+                                )}
+                              {recording.status === 'available' &&
+                                canDelete && (
+                                  <button
+                                    role="menuitem"
+                                    className="danger"
+                                    type="button"
+                                    disabled={busyId !== null}
+                                    onClick={() => {
+                                      close();
+                                      setConfirmDelete(recording);
+                                    }}
+                                  >
+                                    <Icon name="trash" /> Delete clip
+                                  </button>
+                                )}
+                            </>
+                          )}
+                        </OverflowMenu>
                       )}
                     </div>
                   </li>
