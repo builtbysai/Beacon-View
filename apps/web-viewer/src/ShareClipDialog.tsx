@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 
 import { request } from './api';
-import { friendlyError } from './friendly-errors';
 import { Icon } from './Icon';
 import { ModalDialog } from './ModalDialog';
 import './ShareClipDialog.css';
@@ -162,10 +161,14 @@ export function ShareClipDialog({
         expiresAt: result.expiresAt,
       });
       setActiveLink(null);
-    } catch (caught) {
-      setError(
-        friendlyError(caught, 'The share link couldn’t be created. Try again.'),
-      );
+    } catch {
+      // A lost response is not proof the write failed. Read status before
+      // permitting another creation or replacement.
+      setCheckFailed(true);
+      setConsent(false);
+      setCreated(null);
+      setActiveLink(null);
+      setReplacing(false);
     } finally {
       setBusy(false);
     }
@@ -182,13 +185,14 @@ export function ShareClipDialog({
       setCreated(null);
       setCopied(false);
       setConsent(false);
-    } catch (caught) {
-      setError(
-        friendlyError(
-          caught,
-          'The share link couldn’t be turned off. Try again.',
-        ),
-      );
+    } catch {
+      // The server may already have revoked this link.
+      setCheckFailed(true);
+      setConsent(false);
+      setCreated(null);
+      setActiveLink(null);
+      setReplacing(false);
+      setCopied(false);
     } finally {
       setBusy(false);
     }

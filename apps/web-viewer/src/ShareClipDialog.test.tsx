@@ -123,3 +123,24 @@ it('withholds an expired creation result and rechecks before fresh consent', asy
   fireEvent.click(retry);
   expect(await screen.findByText('Create link')).toBeDisabled();
 });
+
+it('does not repeat an uncertain creation or revoke without a fresh read', async () => {
+  api
+    .mockResolvedValueOnce({ active: null })
+    .mockRejectedValueOnce(new Error('lost create response'))
+    .mockResolvedValueOnce({ active: { id: 'fixture', expiresAt: expiry } })
+    .mockRejectedValueOnce(new Error('lost revoke response'))
+    .mockResolvedValueOnce({ active: null });
+  open();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByText('Create link'));
+  fireEvent.click(await screen.findByText('Retry check'));
+  expect(await screen.findByText('Revoke link')).toBeVisible();
+  expect(screen.queryByLabelText('Share link')).toBeNull();
+  fireEvent.click(screen.getByText('Revoke link'));
+  fireEvent.click(await screen.findByText('Retry check'));
+  expect(await screen.findByText('Create link')).toBeDisabled();
+  expect(api.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual(
+    ['GET', 'POST', 'GET', 'DELETE', 'GET'],
+  );
+});
