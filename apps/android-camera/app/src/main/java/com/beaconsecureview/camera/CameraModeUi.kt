@@ -275,30 +275,23 @@ internal enum class CameraPermissionPrompt(
 ) {
     Camera(
         title = "Camera access needed",
-        description = "Allow camera access to show the local preview and share live video.",
+        description = "Allow Camera in Settings or below to show the local preview and share live video.",
         action = "Allow camera",
     ),
     Notification(
         title = "Status notification needed",
-        description = "Allow Beacon's ongoing status notification before Camera mode starts.",
+        description = "Allow notifications below or in Settings so Beacon can show camera status.",
         action = "Allow status notification",
-    ),
-    Microphone(
-        title = "Microphone is off",
-        description = "Video remains available. Allow microphone access for Listen and recordings with sound.",
-        action = "Allow microphone",
     ),
 }
 
 internal fun cameraPermissionPrompt(
     cameraAllowed: Boolean,
     notificationsAllowed: Boolean,
-    microphoneAllowed: Boolean,
 ): CameraPermissionPrompt? =
     when {
         !cameraAllowed -> CameraPermissionPrompt.Camera
         !notificationsAllowed -> CameraPermissionPrompt.Notification
-        !microphoneAllowed -> CameraPermissionPrompt.Microphone
         else -> null
     }
 
@@ -329,8 +322,8 @@ internal fun CameraHome(
         cameraPermissionPrompt(
             cameraAllowed = cameraPermission,
             notificationsAllowed = notificationPermission,
-            microphoneAllowed = microphonePermission,
         )
+    val issue = runtime.visibleStartIssue(permissionPrompt)
     val selectedSource = runtime.cameras.find { it.id == runtime.selectedCameraId }
     val selectedIndex = runtime.cameras.indexOfFirst { it.id == runtime.selectedCameraId }
     val switchTarget =
@@ -338,7 +331,7 @@ internal fun CameraHome(
         else runtime.cameras[(selectedIndex.takeIf { it >= 0 }?.plus(1) ?: 0) % runtime.cameras.size]
 
     Box(modifier = Modifier.fillMaxSize().background(BeaconCanvas)) {
-        if (shouldShowLocalPreview(runtime.privacyMode, CameraRuntime.previewView != null)) {
+        if (permissionPrompt == null && issue == null && shouldShowLocalPreview(runtime.privacyMode, CameraRuntime.previewView != null)) {
             AndroidView(
                 factory = {
                     (CameraRuntime.previewView
@@ -372,6 +365,7 @@ internal fun CameraHome(
                         runtime.privacyMode -> "Paused"
                         permissionPrompt == CameraPermissionPrompt.Camera -> "Camera permission needed"
                         permissionPrompt == CameraPermissionPrompt.Notification -> "Status notification needed"
+                        issue != null -> "Camera unavailable"
                         else -> "Starting camera…"
                     },
                     color = Color.White,
@@ -418,6 +412,15 @@ internal fun CameraHome(
                     onDismissRequest = { settingsOpen = false },
                     containerColor = Color(0xFFF8FAFC),
                 ) {
+                    if (!microphonePermission && runtime.cameraEnabled && !runtime.privacyMode && permissionPrompt == null) {
+                        DropdownMenuItem(
+                            text = { Text("Enable microphone for live audio and clips") },
+                            onClick = {
+                                settingsOpen = false
+                                onAllowMicrophone()
+                            },
+                        )
+                    }
                     if (BuildConfig.SMART_DETECTION_ENABLED && !runtime.privacyMode) {
                         DropdownMenuItem(
                             text = {
@@ -484,6 +487,21 @@ internal fun CameraHome(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (issue != null) {
+                Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(issue.guidance, color = Color(0xFF0F172A))
+                        if (issue != CameraStartIssue.Registration) {
+                            Button(
+                                onClick = { CameraForegroundService.start(appContext) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Retry camera")
+                            }
+                        }
+                    }
+                }
+            }
             if (permissionPrompt != null) {
                 Surface(shape = RoundedCornerShape(16.dp), color = Color(0xEFFFFFFF)) {
                     Column(
@@ -505,7 +523,6 @@ internal fun CameraHome(
                                 when (permissionPrompt) {
                                     CameraPermissionPrompt.Camera -> onAllowCamera
                                     CameraPermissionPrompt.Notification -> onAllowNotifications
-                                    CameraPermissionPrompt.Microphone -> onAllowMicrophone
                                 },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -514,7 +531,7 @@ internal fun CameraHome(
                     }
                 }
             }
-            if (runtime.batteryOptimizationRestricted) {
+            if (issue == null && permissionPrompt == null && runtime.batteryOptimizationRestricted) {
                 Surface(shape = RoundedCornerShape(16.dp), color = Color(0xF2FFF4D6)) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -562,7 +579,7 @@ internal fun CameraHome(
                 }
                 Button(
                     onClick = onPrivacy,
-                    enabled = !runtime.privacyChangePending,
+                    enabled = !runtime.privacyChangePending && (runtime.cameraEnabled || runtime.selectedCameraId != null),
                     colors =
                         if (runtime.privacyMode) ButtonDefaults.buttonColors(containerColor = BeaconActionBright, contentColor = Color(0xFF04101C))
                         else ButtonDefaults.buttonColors(containerColor = Color(0xE6FFFFFF), contentColor = Color(0xFF071522)),
@@ -622,7 +639,8 @@ internal fun CameraHome(
 @Composable
 private fun CameraRuntimeStatus(runtime: CameraRuntimeState) {
     val compactOnline =
-        !runtime.privacyMode &&
+        runtime.startIssue == null && !runtime.privacyMode &&
+            runtime.sourceLifecycle != CameraSourceLifecycle.Switching &&
             runtime.activeViewers == 0 &&
             (runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online)
     if (!compactOnline) {
@@ -662,10 +680,16 @@ private fun CameraRuntimeStatus(runtime: CameraRuntimeState) {
     }
 }
 
+internal fun CameraRuntimeState.visibleStartIssue(prompt: CameraPermissionPrompt?): CameraStartIssue? =
+    startIssue?.takeUnless { cameraEnabled || prompt != null || (privacyMode && selectedCameraId != null) }
+
 internal fun cameraRuntimeLabel(runtime: CameraRuntimeState): String =
     when {
         runtime.privacyMode -> "PRIVACY ON"
         runtime.recordingActive -> "RECORDING"
+        runtime.startIssue == CameraStartIssue.Registration -> "CONNECTING"
+        runtime.startIssue != null -> "UNAVAILABLE"
+        runtime.sourceLifecycle == CameraSourceLifecycle.Switching -> "STARTING"
         runtime.activeViewers > 0 -> "LIVE"
         runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online -> "ONLINE"
         runtime.device == DeviceLifecycle.Reconnecting -> "RECONNECTING"
@@ -677,6 +701,7 @@ private fun cameraRuntimeColor(runtime: CameraRuntimeState): Color =
     when {
         runtime.privacyMode -> BeaconPrivacy
         runtime.recordingActive -> BeaconLive
+        runtime.startIssue != null || runtime.sourceLifecycle == CameraSourceLifecycle.Switching -> BeaconWarning
         runtime.activeViewers > 0 -> BeaconLive
         runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online -> BeaconOnline
         runtime.device == DeviceLifecycle.Reconnecting -> BeaconWarning

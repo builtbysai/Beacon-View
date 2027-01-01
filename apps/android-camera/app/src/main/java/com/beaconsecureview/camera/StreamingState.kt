@@ -49,10 +49,26 @@ enum class StreamingState {
     PermissionRequired,
 }
 
+internal fun cameraInventoryIssue(sourceCount: Int?): CameraStartIssue? =
+    when {
+        sourceCount == null -> CameraStartIssue.Capture
+        sourceCount == 0 -> CameraStartIssue.NoCamera
+        else -> null
+    }
+
+enum class CameraStartIssue(val guidance: String) {
+    NoCamera("Android found no usable camera. Check camera access in Settings or try a device with a camera."),
+    Capture("Camera couldn’t start. Close other camera apps, check camera access in Settings, then retry."),
+    Service("Camera service couldn’t start. Keep Beacon open, check camera and notification permissions in Settings, then retry."),
+    Registration("Can’t register this camera yet. Check your connection. Beacon will retry automatically."),
+    NoSources("No cameras are shared. Check this device’s camera settings, then retry."),
+}
+
 data class CameraRuntimeState(
     val device: DeviceLifecycle = DeviceLifecycle.Offline,
     val activeViewers: Int = 0,
     val retryAttempt: Int = 0,
+    val startIssue: CameraStartIssue? = null,
     val cameraEnabled: Boolean = false,
     val diagnostic: String = "Camera service stopped",
     val cameras: List<RegisteredCameraSource> = emptyList(),
