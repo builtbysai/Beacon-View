@@ -18,7 +18,11 @@ import { alertDestination, resolveAlert, takeAlertId } from './alert-link';
 import { useDriveRecording } from './drive-recording';
 import { CameraWall } from './CameraWall';
 import { wallStorageKey } from './wall-layouts';
-import { LivePlayerProvider, LivePlayerSlot } from './LivePlayerHost';
+import {
+  LivePlayerProvider,
+  LivePlayerSlot,
+  useStopLivePlayer,
+} from './LivePlayerHost';
 import { DriveExpiredNotice } from './DriveExpiredNotice';
 import { ErrorNotice } from './ErrorNotice';
 import { nextPairingState } from './lifecycle';
@@ -372,14 +376,24 @@ function AppShell() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [cameras]);
 
-  const clearLocalSession = useCallback((message = '') => {
-    setUser(null);
-    setHousehold(null);
-    setCameras([]);
-    setDevices([]);
-    setSelectedCamera(null);
-    if (message) setError(message);
-  }, []);
+  // A late inventory response must not restore cameras after sign-out.
+  const stopLivePlayer = useStopLivePlayer();
+  const sessionRevision = useRef(0);
+  const inventoryRevision = useRef(0);
+  const clearLocalSession = useCallback(
+    (message = '') => {
+      stopLivePlayer?.();
+      ++sessionRevision.current;
+      ++inventoryRevision.current;
+      setUser(null);
+      setHousehold(null);
+      setCameras([]);
+      setDevices([]);
+      setSelectedCamera(null);
+      if (message) setError(message);
+    },
+    [stopLivePlayer],
+  );
 
   const signedIn = user !== null;
   // The desktop tray lists the favorite cameras as shortcuts (ADR 0095).
@@ -401,11 +415,17 @@ function AppShell() {
   // The activation route acknowledges dispatch, not capture. Ignore a
   // previous source's presence while the requested producer is starting.
   const requestedSource = useRef<{ id: string; until: number } | null>(null);
-  const loadCameras = useCallback(async () => {
+  const loadCameras = useCallback(async (shouldApply?: () => boolean) => {
+    const session = sessionRevision.current;
+    const revision = ++inventoryRevision.current;
     const [cameraResult, deviceResult] = await Promise.all([
       request<{ cameras: Camera[] }>('/api/cameras'),
       request<{ devices: Device[] }>('/api/devices'),
     ]);
+    if (session !== sessionRevision.current || (shouldApply && !shouldApply()))
+      return [];
+    // A newer event/manual refresh can arrive while a foreground request is pending.
+    if (revision !== inventoryRevision.current) return cameraResult.cameras;
     setCameras(cameraResult.cameras);
     setDevices(deviceResult.devices);
     setCamerasError('');
@@ -555,34 +575,86 @@ function AppShell() {
       .catch(() => setCapabilities(null));
   }, [capabilities, loading, page, user]);
 
-  // Account state (email verification, Google/Drive links, household role)
-  // can change in another tab -- the verify-email and OAuth-callback pages
-  // are typically opened from an email link or popup, not this tab. Refetch
-  // whenever the user returns to this tab instead of leaving it stale until
-  // a manual reload.
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    function resync() {
-      if (document.visibilityState !== 'visible') return;
-      void request<{ household: HouseholdSession; user: User }>('/api/auth/me')
-        .then((result) => {
-          if (cancelled) return;
+  // Account state and camera presence can change while the tab is in the
+  // background. The management event socket can look connected after sleep
+  // even if it missed events. Check the session first, then refresh its lists.
+  const foregroundUserId = user?.id;
+  const foregroundHouseholdId = household?.id;
+  const foregroundRole = household?.role;
+  const applyRefreshedSession = useCallback(
+    (result: { household: HouseholdSession; user: User }) => {
+      const next = validatedHouseholdSession(result.household);
+      if (
+        !next ||
+        result.user.id !== foregroundUserId ||
+        next.id !== foregroundHouseholdId ||
+        next.role !== foregroundRole
+      ) {
+        // Never show the old household's thumbnails, controls or inventory
+        // while a different identity or authorization scope loads.
+        clearLocalSession();
+        if (next) retryStartup();
+        else {
           setUser(result.user);
-          setHousehold(validatedHouseholdSession(result.household));
-        })
-        .catch(() => {
-          /* Transient failure; the next focus or poll resyncs. */
-        });
+          setHousehold(null);
+        }
+        return null;
+      }
+      setUser(result.user);
+      setHousehold(next);
+      return next;
+    },
+    [
+      foregroundUserId,
+      foregroundHouseholdId,
+      foregroundRole,
+      clearLocalSession,
+      retryStartup,
+    ],
+  );
+  useEffect(() => {
+    if (!foregroundUserId) return;
+    let cancelled = false;
+    let inFlight = false;
+    let lastStartedAt = -Infinity;
+    const session = sessionRevision.current;
+    const current = () => !cancelled && session === sessionRevision.current;
+    async function resync() {
+      if (
+        document.visibilityState !== 'visible' ||
+        inFlight ||
+        Date.now() - lastStartedAt < 250
+      )
+        return;
+      inFlight = true;
+      lastStartedAt = Date.now();
+      try {
+        const result = await request<{
+          household: HouseholdSession;
+          user: User;
+        }>('/api/auth/me');
+        if (!current()) return;
+        const next = applyRefreshedSession(result);
+        if (!next) return;
+        // Viewer and guest visibility polling already refreshes inventory.
+        if (next.role === 'owner' || next.role === 'admin')
+          await loadCameras(current);
+      } catch {
+        // Keep the existing list on a transient failure; retry on the next
+        // focus/visibility event or household socket refresh.
+      } finally {
+        inFlight = false;
+      }
     }
-    document.addEventListener('visibilitychange', resync);
-    window.addEventListener('focus', resync);
+    const onForeground = () => void resync();
+    document.addEventListener('visibilitychange', onForeground);
+    window.addEventListener('focus', onForeground);
     return () => {
       cancelled = true;
-      document.removeEventListener('visibilitychange', resync);
-      window.removeEventListener('focus', resync);
+      document.removeEventListener('visibilitychange', onForeground);
+      window.removeEventListener('focus', onForeground);
     };
-  }, [user !== null]);
+  }, [foregroundUserId, applyRefreshedSession, loadCameras]);
 
   // Only the household owner records. Drive readiness is tracked while a
   // record control can be on screen (a live view or Camera Mode), so it
@@ -749,7 +821,7 @@ function AppShell() {
               ).catch(() => undefined)
             : Promise.resolve();
         void applied
-          .then(loadCameras)
+          .then(() => loadCameras())
           .then(() => {
             if (message.type === 'camera-paired' && message.cameraId) {
               setActivityNotice('A new camera is connected and ready to use.');
@@ -799,17 +871,19 @@ function AppShell() {
     [clearLocalSession],
   );
   const handleRefreshNeeded = useCallback(() => {
-    // A background refresh; the next event or focus refreshes again.
-    void loadCameras().catch(() => undefined);
+    // On a household socket authorization refresh, validate identity and
+    // scope before applying any inventory. Ignore a response after sign-out.
+    const session = sessionRevision.current;
+    const current = () => session === sessionRevision.current;
     setMotionEventRevision((revision) => revision + 1);
     setMembershipRevision((revision) => revision + 1);
     void request<{ household: HouseholdSession; user: User }>('/api/auth/me')
-      .then((result) => {
-        setUser(result.user);
-        setHousehold(validatedHouseholdSession(result.household));
+      .then(async (result) => {
+        if (current() && applyRefreshedSession(result))
+          await loadCameras(current);
       })
       .catch(() => undefined);
-  }, [loadCameras]);
+  }, [applyRefreshedSession, loadCameras]);
   useHouseholdEvents({
     enabled:
       user !== null &&
