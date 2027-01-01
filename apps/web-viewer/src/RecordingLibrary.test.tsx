@@ -253,33 +253,70 @@ it('hides delete controls for a viewer without delete access, but still allows p
   expect(options).toHaveFocus();
 });
 
-it('forgets bookmarks for clips that no longer exist once the whole list is loaded', async () => {
-  localStorage.setItem('prune-bookmarks', '["clip","gone"]');
+it('keeps stars changed during pagination even when another clip is absent', async () => {
+  localStorage.setItem('stars', '["gone"]');
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const page = (id: string, nextCursor: string | null) =>
+    Response.json({
+      recordings: [
+        { id, cameraName: id, deviceName: 'Phone', status: 'available' },
+      ],
+      nextCursor,
+    });
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          recordings: [
-            {
-              id: 'clip',
-              cameraName: 'Door',
-              deviceName: 'Phone',
-              status: 'available',
-              createdAt: '2026-09-24T12:00:00Z',
-            },
-          ],
-          nextCursor: null,
-        }),
-        { status: 200 },
-      ),
-    ),
+    vi
+      .fn()
+      .mockResolvedValueOnce(page('recent', 'older'))
+      .mockReturnValueOnce(pending),
   );
-  render(<RecordingLibrary bookmarkStorageKey="prune-bookmarks" />);
-  await screen.findByRole('button', { name: 'Unstar clip' });
+  render(<RecordingLibrary bookmarkStorageKey="stars" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Star clip' }));
+  finish(page('older', null));
+  await screen.findByText('older');
+  expect(localStorage.getItem('stars')).toBe('["gone","recent"]');
+});
+
+it('opens only the requested Activity clip after a bounded search and continuation', async () => {
+  let index = 0;
+  const fetchPage = vi.fn(() => {
+    const id = String(++index);
+    return Promise.resolve(
+      Response.json({
+        recordings: [
+          { id, cameraName: id, deviceName: 'Phone', status: 'available' },
+        ],
+        nextCursor: id,
+      }),
+    );
+  });
+  vi.stubGlobal('fetch', fetchPage);
+  playback.load.mockRejectedValue(new Error('offline'));
+  render(<RecordingLibrary focusRecordingId="5" />);
+  const more = await screen.findByRole('button', {
+    name: 'Continue searching',
+  });
+  expect(playback.load).not.toHaveBeenCalled();
+  fireEvent.click(more);
   await waitFor(() =>
-    expect(localStorage.getItem('prune-bookmarks')).toBe('["clip"]'),
+    expect(playback.load).toHaveBeenCalledWith('5', expect.anything()),
   );
+  expect(playback.load).toHaveBeenCalledTimes(1);
+});
+
+it('stops at a repeated cursor without playing another clip', async () => {
+  const list = vi.fn(() =>
+    Promise.resolve(Response.json({ recordings: [], nextCursor: 'same' })),
+  );
+  vi.stubGlobal('fetch', list);
+  render(<RecordingLibrary focusRecordingId="missing" />);
+  await screen.findByText(/load older clips/i);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(playback.load).not.toHaveBeenCalled();
 });
 
 it('cancels a pending download before making a local playback URL', async () => {
@@ -432,4 +469,69 @@ it('keeps a clip with invalid metadata playable and suggests a sanitized downloa
       'beacon--front-porch-unknown-date.webm',
     ),
   );
+});
+
+it('lets the user stop an older-clip search after the bounded batch', async () => {
+  let index = 0;
+  const fetchPage = vi.fn(() => {
+    const id = String(++index);
+    return Promise.resolve(
+      Response.json({
+        recordings: [
+          { id, cameraName: id, deviceName: 'Phone', status: 'available' },
+        ],
+        nextCursor: id,
+      }),
+    );
+  });
+  vi.stubGlobal('fetch', fetchPage);
+  render(<RecordingLibrary focusRecordingId="missing" />);
+  await screen.findByRole('button', { name: 'Continue searching' });
+  expect(fetchPage).toHaveBeenCalledTimes(4);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(
+    screen.queryByRole('button', { name: 'Continue searching' }),
+  ).toBeNull();
+  expect(screen.getByRole('button', { name: 'Load more' })).toBeVisible();
+  expect(fetchPage).toHaveBeenCalledTimes(4);
+  expect(playback.load).not.toHaveBeenCalled();
+});
+
+it('does not overwrite another star changed while a removal is pending', async () => {
+  localStorage.setItem('stars', '["failed"]');
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          recordings: [
+            {
+              id: 'failed',
+              cameraName: 'Failed clip',
+              deviceName: 'Phone',
+              status: 'failed',
+            },
+            {
+              id: 'keep',
+              cameraName: 'Keep clip',
+              deviceName: 'Phone',
+              status: 'available',
+            },
+          ],
+          nextCursor: null,
+        }),
+      )
+      .mockReturnValueOnce(pending),
+  );
+  render(<RecordingLibrary canDelete bookmarkStorageKey="stars" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Star clip' }));
+  finish(new Response(null, { status: 204 }));
+  await waitFor(() => expect(screen.queryByText('Failed clip')).toBeNull());
+  expect(localStorage.getItem('stars')).toBe('["keep"]');
 });
