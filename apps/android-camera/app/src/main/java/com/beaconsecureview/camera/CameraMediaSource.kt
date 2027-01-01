@@ -25,9 +25,11 @@ class CameraMediaSource(
     previewView: PreviewView,
     facing: String,
     audioEnabled: Boolean,
+    onClipBound: (Long, Boolean) -> Unit,
     onCaptureStarted: (Boolean) -> Unit,
     onMotionDetected: (Float, List<String>) -> Unit,
     motionSettings: () -> MotionSettings,
+    initialProfile: SensorProfile = SensorProfile.Standard,
 ) {
     private val eglBase = EglBase.create()
     private val source: VideoSource
@@ -67,9 +69,11 @@ class CameraMediaSource(
                 } else {
                     CameraSelector.DEFAULT_BACK_CAMERA
                 },
+                onClipBound,
                 onCaptureStarted,
                 onMotionDetected,
                 motionSettings,
+                initialProfile,
             )
         capturer.initialize(null, context, source.capturerObserver)
         // Camera mode is intentionally capture-ready even with no remote viewer. This powers the
@@ -83,6 +87,8 @@ class CameraMediaSource(
      * 3rd concurrent Recorder use case may or may not be available on this
      * device's camera HAL. */
     /** False when this phone's camera cannot run the extra stream clip recording needs (V72). */
+    internal val bindingRevision: Long get() = capturer.bindingRevision
+
     val clipRecordingAvailable: Boolean
         get() = capturer.clipRecordingAvailable
 
@@ -92,6 +98,8 @@ class CameraMediaSource(
         audioEnabled: Boolean,
         onFinalized: (durationMs: Long, success: Boolean) -> Unit,
     ): Boolean = capturer.startClipRecording(outputFile, maxDurationMs, audioEnabled, onFinalized)
+
+    internal fun adjustProfile(profile: SensorProfile): Boolean = capturer.adjustProfile(profile)
 
     @Synchronized
     fun acquire() {

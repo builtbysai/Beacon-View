@@ -40,15 +40,74 @@ class CameraXVideoCapturer(
     private val lifecycleOwner: LifecycleOwner,
     private val previewView: PreviewView,
     private val cameraSelector: CameraSelector,
+    private val onClipBound: (Long, Boolean) -> Unit,
     private val onCaptureStarted: (Boolean) -> Unit,
     private val onMotionDetected: (Float, List<String>) -> Unit,
     private val motionSettings: () -> MotionSettings,
+    initialProfile: SensorProfile = SensorProfile.Standard,
 ) : VideoCapturer {
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private var observer: CapturerObserver? = null
     private var provider: ProcessCameraProvider? = null
     private var analysis: ImageAnalysis? = null
     private var lastFrameTimestamp = 0L
+    private var lastAnalysisTimestamp = Long.MIN_VALUE
+    @Volatile private var profile = initialProfile
+    @Volatile private var binding = 0L
+    internal val bindingRevision: Long get() = binding
+    private var initialWidth = 0
+    private var initialHeight = 0
+    private var initialFps = 0
+    private val health = IdleAnalysisHealth()
+    private val monitor = Handler(Looper.getMainLooper())
+    private val sensorMode: SensorProfile
+        get() = if (profile == SensorProfile.Armed && health.standard) SensorProfile.Standard else profile
+
+    private fun watchIdle(revision: Long) {
+        if (disposed.get() || revision != binding || profile != SensorProfile.Armed) return
+        when (health.check(revision, android.os.SystemClock.elapsedRealtime())) {
+            IdleAnalysisHealth.Action.Wait -> monitor.postDelayed({ watchIdle(revision) }, 1000L)
+            IdleAnalysisHealth.Action.RebindStandard -> {
+                CameraRuntime.update { it.copy(energyLabel = "Eco idle stalled · recovering") }
+                rebind()
+            }
+            IdleAnalysisHealth.Action.Fail -> onCaptureStarted(false)
+            null -> Unit
+        }
+    }
+
+    internal fun adjustProfile(next: SensorProfile): Boolean {
+        if (disposed.get() || next == SensorProfile.Stopped) return false
+        if (next == profile) return true
+        val previous = profile
+        if (activeRecording != null) return false
+        profile = next
+        // Never unbind a recorder from a clip in progress. Its Finalize
+        // callback re-evaluates demand. Severe heat uses full service stop.
+        if (previous == SensorProfile.Standard || next == SensorProfile.Standard ||
+            previous == SensorProfile.Armed || next == SensorProfile.Armed ||
+            previous == SensorProfile.Limited || next == SensorProfile.Limited) {
+            rebind()
+        }
+        return true
+    }
+
+    private fun rebind() {
+        if (initialWidth == 0 || disposed.get()) return
+        binding++
+        recorder = null
+        monitor.removeCallbacksAndMessages(null)
+        health.cancel()
+        val small = sensorMode == SensorProfile.Armed || sensorMode == SensorProfile.Limited
+        attemptBind(
+            if (small) minOf(initialWidth, 640) else initialWidth,
+            if (small) minOf(initialHeight, 480) else initialHeight,
+            if (small) minOf(initialFps, profile.fps) else initialFps,
+            attempt = 0,
+            revision = binding,
+        )
+    }
+
     private val disposed = AtomicBoolean(false)
     private val captureStartReported = AtomicBoolean(false)
     private val motionDetector = ConfiguredMotionDetector()
@@ -56,6 +115,7 @@ class CameraXVideoCapturer(
     private var smartDetector: SmartDetector? = null
     private var smartDetectorInitAttempted = false
     @Volatile
+    private var readyRevision = -1L
     private var recorder: Recorder? = null
     private var activeRecording: Recording? = null
     private val recordingHandler = Handler(Looper.getMainLooper())
@@ -67,7 +127,7 @@ class CameraXVideoCapturer(
      * on-device clip recording just silently stays unavailable there, the
      * same as it would if the motion-triggering setting were off. */
     val clipRecordingAvailable: Boolean
-        get() = recorder != null
+        get() = !disposed.get() && recorder != null && readyRevision == binding
 
     override fun initialize(
         surfaceTextureHelper: SurfaceTextureHelper?,
@@ -77,8 +137,12 @@ class CameraXVideoCapturer(
         observer = capturerObserver
     }
 
-    override fun startCapture(width: Int, height: Int, framerate: Int) =
-        attemptBind(width, height, framerate, attempt = 0)
+    override fun startCapture(width: Int, height: Int, framerate: Int) {
+        initialWidth = width
+        initialHeight = height
+        initialFps = framerate
+        rebind()
+    }
 
     // A prior lens's Camera2 session close (from ProcessCameraProvider.unbindAll()
     // during a flip) completes asynchronously on the camera HAL -- there is no
@@ -88,12 +152,13 @@ class CameraXVideoCapturer(
     // (e.g. CAMERA_IN_USE) instead of the crash this used to surface as. One
     // bounded retry after a short backoff resolves that without giving up on
     // the flip outright.
-    private fun attemptBind(width: Int, height: Int, framerate: Int, attempt: Int) {
+    private fun attemptBind(width: Int, height: Int, framerate: Int, attempt: Int, revision: Long) {
         if (disposed.get()) return
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener(
             {
                 runCatching {
+                    if (disposed.get() || revision != binding || activeRecording != null) return@runCatching
                     val cameraProvider = future.get()
                     provider = cameraProvider
                     val resolutionSelector =
@@ -101,12 +166,24 @@ class CameraXVideoCapturer(
                             .setResolutionStrategy(
                                 ResolutionStrategy(
                                     Size(width, height),
-                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                    if (sensorMode == SensorProfile.Armed || sensorMode == SensorProfile.Limited)
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                                    else ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                                 ),
                             )
                             .build()
+                    val idle = profile == SensorProfile.Armed
+                    val restricted = sensorMode == SensorProfile.Armed || sensorMode == SensorProfile.Limited
+                    val advertised = if (restricted && attempt == 0) runCatching {
+                        cameraSelector.filter(cameraProvider.availableCameraInfos).first().supportedFrameRateRanges
+                            .map { it.lower..it.upper }
+                    }.getOrDefault(emptyList()) else emptyList()
+                    val target = requestedSensorRange(sensorMode, advertised, attempt)
                     val preview =
                         Preview.Builder()
+                            .apply {
+                                if (target != null) setTargetFrameRate(android.util.Range(target.first, target.last))
+                            }
                             .setResolutionSelector(resolutionSelector)
                             .build()
                             .also { it.setSurfaceProvider(previewView.surfaceProvider) }
@@ -118,9 +195,11 @@ class CameraXVideoCapturer(
                             .build()
                             .also {
                                 it.setAnalyzer(analysisExecutor) { image ->
-                                    publish(image, framerate)
+                                    if (revision != binding || disposed.get()) image.close()
+                                    else publish(image, framerate, revision)
                                 }
                             }
+                    analysis?.clearAnalyzer()
                     analysis = imageAnalysis
                     cameraProvider.unbindAll()
                     // Clip recording rides as a 3rd concurrent use case
@@ -144,7 +223,7 @@ class CameraXVideoCapturer(
                     val videoCapture = VideoCapture.withOutput(recorderCandidate)
                     val boundWithRecorder =
                         runCatching {
-                            cameraProvider.bindToLifecycle(
+                            if (sensorMode != SensorProfile.Armed) cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
                                 cameraSelector,
                                 preview,
@@ -152,7 +231,8 @@ class CameraXVideoCapturer(
                                 videoCapture,
                             )
                         }
-                    if (boundWithRecorder.isSuccess) {
+                    if (sensorMode != SensorProfile.Armed && boundWithRecorder.isSuccess) {
+                        readyRevision = revision
                         recorder = recorderCandidate
                     } else {
                         recorder = null
@@ -164,19 +244,30 @@ class CameraXVideoCapturer(
                             imageAnalysis,
                         )
                     }
+                    if (disposed.get() || revision != binding) return@runCatching
+                    if (idle) {
+                        health.bound(revision, android.os.SystemClock.elapsedRealtime())
+                        watchIdle(revision)
+                    }
+                    if (idle && health.standard) {
+                        CameraRuntime.update { it.copy(energyLabel = "Eco idle · Standard camera fallback") }
+                    } else if (profile != SensorProfile.Standard) {
+                        val rate = if (restricted) target?.let { "${it.first}–${it.last} fps requested" } ?: "auto fps" else "active"
+                        CameraRuntime.update { it.copy(energyLabel = "${profile.label} · $rate") }
+                    } else CameraRuntime.update { it.copy(energyLabel = "") }
+                    if (sensorMode != SensorProfile.Armed) onClipBound(revision, recorder != null)
                     observer?.onCapturerStarted(true)
                 }.onFailure {
+                    if (disposed.get() || revision != binding) return@onFailure
                     if (attempt < MAX_BIND_ATTEMPTS && !disposed.get()) {
                         Handler(Looper.getMainLooper()).postDelayed(
-                            { attemptBind(width, height, framerate, attempt + 1) },
+                            { attemptBind(width, height, framerate, attempt + 1, revision) },
                             BIND_RETRY_DELAY_MS * (attempt + 1),
                         )
                         return@onFailure
                     }
                     observer?.onCapturerStarted(false)
-                    if (captureStartReported.compareAndSet(false, true)) {
-                        onCaptureStarted(false)
-                    }
+                    onCaptureStarted(false)
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -184,6 +275,10 @@ class CameraXVideoCapturer(
     }
 
     override fun stopCapture() {
+        binding++
+        monitor.removeCallbacksAndMessages(null)
+        health.cancel()
+        initialWidth = 0
         stopClipRecording()
         recorder = null
         val stopped = CountDownLatch(1)
@@ -231,6 +326,7 @@ class CameraXVideoCapturer(
         audioEnabled: Boolean,
         onFinalized: (durationMs: Long, success: Boolean) -> Unit,
     ): Boolean {
+        if (!clipRecordingAvailable) return false
         val activeRecorder = recorder ?: return false
         if (activeRecording != null) return false
         val pending =
@@ -253,6 +349,7 @@ class CameraXVideoCapturer(
                     if (event is VideoRecordEvent.Finalize) {
                         recordingTimeout?.let { recordingHandler.removeCallbacks(it) }
                         recordingTimeout = null
+                        if (activeRecording == null) return@start
                         activeRecording = null
                         onFinalized(
                             TimeUnit.NANOSECONDS.toMillis(event.recordingStats.recordedDurationNanos),
@@ -290,9 +387,12 @@ class CameraXVideoCapturer(
         return smartDetector
     }
 
-    private fun publish(image: ImageProxy, framerate: Int) {
+    private fun publish(image: ImageProxy, framerate: Int, revision: Long) {
         try {
-            if (disposed.get()) return
+            if (disposed.get() || revision != binding) return
+            val mode = profile
+            if (!analysisDue(lastAnalysisTimestamp, image.imageInfo.timestamp, mode)) return
+            lastAnalysisTimestamp = image.imageInfo.timestamp
             val settings = motionSettings()
             val confidence = motionDetector.analyze(
                 settings,
@@ -304,14 +404,24 @@ class CameraXVideoCapturer(
                 image.imageInfo.timestamp,
                 rotationDegrees = image.imageInfo.rotationDegrees,
             )
+            if (disposed.get() || revision != binding) return
+            if (mode == SensorProfile.Armed) health.completed(revision, android.os.SystemClock.elapsedRealtime())
             if (confidence != null) {
                 val categories = motionCategories(
-                    BuildConfig.SMART_DETECTION_ENABLED && labelConsent.enabled,
+                    allowsEventClassification(mode) && BuildConfig.SMART_DETECTION_ENABLED && labelConsent.enabled,
                     settings,
                 ) { smartDetectorOrNull()?.analyze(image) }
-                if (!disposed.get()) onMotionDetected(confidence, categories)
+                if (!disposed.get() && revision == binding) onMotionDetected(confidence, categories)
             }
-            val minimumInterval = 1_000_000_000L / framerate.coerceAtLeast(1)
+            if (disposed.get() || revision != binding) return
+            if (mode == SensorProfile.Armed) {
+                // The local CameraX preview remains visible. No I420 allocation,
+                // color copies or WebRTC submission while no one is viewing.
+                if (captureStartReported.compareAndSet(false, true)) onCaptureStarted(true)
+                return
+            }
+            val frameLimit = if (mode == SensorProfile.Limited) minOf(15, framerate) else framerate
+            val minimumInterval = 1_000_000_000L / frameLimit.coerceAtLeast(1)
             if (image.imageInfo.timestamp - lastFrameTimestamp < minimumInterval) return
             lastFrameTimestamp = image.imageInfo.timestamp
             val buffer = JavaI420Buffer.allocate(image.width, image.height)
@@ -348,7 +458,7 @@ class CameraXVideoCapturer(
                     image.imageInfo.rotationDegrees,
                     image.imageInfo.timestamp,
                 )
-            observer?.onFrameCaptured(frame)
+            if (!disposed.get() && revision == binding) observer?.onFrameCaptured(frame)
             if (captureStartReported.compareAndSet(false, true)) {
                 onCaptureStarted(true)
             }

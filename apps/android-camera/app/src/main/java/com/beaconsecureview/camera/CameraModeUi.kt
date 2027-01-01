@@ -321,6 +321,9 @@ internal fun CameraHome(
     val appContext = LocalContext.current.applicationContext
     val labelConsent = remember(appContext) { EventLabelConsent(appContext) }
     var shareLabels by remember { mutableStateOf(labelConsent.enabled) }
+    val ecoPreference = remember(appContext) { EcoPreference(appContext) }
+    var ecoEnabled by remember { mutableStateOf(ecoPreference.enabled) }
+    var diagnosticsEnabled by remember { mutableStateOf(localDiagnostics.optedIn()) }
     var settingsOpen by remember { mutableStateOf(false) }
     val qualityStore = CaptureQualityStore(androidx.compose.ui.platform.LocalContext.current)
     var quality by remember { mutableStateOf(qualityStore.read()) }
@@ -418,6 +421,45 @@ internal fun CameraHome(
                     onDismissRequest = { settingsOpen = false },
                     containerColor = Color(0xFFF8FAFC),
                 ) {
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("Eco mode: " + if (ecoEnabled) "On" else "Off")
+                                Text(
+                                    "Lower idle sensor rate. Brief motion may be missed. Severe heat pauses capture.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.widthIn(max = 240.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            ecoPreference.enabled = !ecoEnabled
+                            ecoEnabled = ecoPreference.enabled
+                            settingsOpen = false
+                        },
+                    )
+                    if (BuildConfig.DEBUG) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(if (diagnosticsEnabled) "Clear and stop diagnostics" else "Enable local diagnostics")
+                                    Text("Connection times only · until process ends", style = MaterialTheme.typography.bodySmall)
+                                    if (diagnosticsEnabled) {
+                                        Text("Under 1s / 1–3s / 3s+ / failed", style = MaterialTheme.typography.bodySmall)
+                                        LocalDiagnostics.Phase.values().forEach { phase ->
+                                            Text("$phase: ${localDiagnostics.snapshot(phase).joinToString(" / ")}",
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            },
+                            onClick = {
+                                diagnosticsEnabled = !diagnosticsEnabled
+                                localDiagnostics.consent(diagnosticsEnabled)
+                                settingsOpen = false
+                            },
+                        )
+                    }
                     if (BuildConfig.SMART_DETECTION_ENABLED && !runtime.privacyMode) {
                         DropdownMenuItem(
                             text = {
@@ -656,7 +698,7 @@ private fun CameraRuntimeStatus(runtime: CameraRuntimeState) {
                     .background(BeaconOnline, RoundedCornerShape(999.dp)),
             )
             if (expanded) {
-                Text("Online", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text(runtime.energyLabel.ifBlank { "Online" }, color = Color.White, style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -665,7 +707,10 @@ private fun CameraRuntimeStatus(runtime: CameraRuntimeState) {
 internal fun cameraRuntimeLabel(runtime: CameraRuntimeState): String =
     when {
         runtime.privacyMode -> "PRIVACY ON"
+        runtime.energyLabel == "Cooling: paused" -> runtime.energyLabel
+        runtime.sourceLifecycle == CameraSourceLifecycle.Disabled -> "CAMERA OFF"
         runtime.recordingActive -> "RECORDING"
+        runtime.energyLabel == "Heat limited" -> runtime.energyLabel
         runtime.activeViewers > 0 -> "LIVE"
         runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online -> "ONLINE"
         runtime.device == DeviceLifecycle.Reconnecting -> "RECONNECTING"
@@ -676,6 +721,7 @@ internal fun cameraRuntimeLabel(runtime: CameraRuntimeState): String =
 private fun cameraRuntimeColor(runtime: CameraRuntimeState): Color =
     when {
         runtime.privacyMode -> BeaconPrivacy
+        runtime.sourceLifecycle == CameraSourceLifecycle.Disabled -> BeaconOffline
         runtime.recordingActive -> BeaconLive
         runtime.activeViewers > 0 -> BeaconLive
         runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online -> BeaconOnline
