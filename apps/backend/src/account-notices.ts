@@ -42,7 +42,7 @@ export function createTell(
         kind,
       });
       if (!saved || !config.RESEND_API_KEY || !config.RESEND_FROM) return;
-      if ('optional' in NOTICES[kind] && !saved.optionalMail) return;
+      if ('optional' in NOTICES[kind] && saved.optionalMail !== true) return;
       void deliverResendEmail(config, {
         from: config.RESEND_FROM,
         to: saved.email,
@@ -62,7 +62,20 @@ export function createTell(
 }
 
 const noticeParameterSchema = z.object({ noticeId: z.string().uuid() });
-const mailChoiceSchema = z.object({ optional: z.boolean() }).strict();
+const mailChoiceSchema = z.union([
+  z.strictObject({ optional: z.boolean() }),
+  z
+    .strictObject({
+      'camera-added': z.boolean(),
+      'camera-removed': z.boolean(),
+      'member-removed': z.boolean(),
+      'guest-link': z.boolean(),
+      driveReminders: z.boolean(),
+      driveRestored: z.boolean(),
+    })
+    .partial()
+    .refine((value) => Object.keys(value).length > 0),
+]);
 
 export function registerAccountNoticeRoutes(
   app: FastifyInstance,
@@ -96,7 +109,15 @@ export function registerAccountNoticeRoutes(
   app.get('/api/account/mail', async (request, reply) => {
     const session = await auth.authenticate(request, reply);
     if (!session) return;
-    return { optional: await store.optionalMail(session.userId) };
+    const choices = await store.mailPreferences(session.userId);
+    return {
+      optional:
+        choices['camera-added'] &&
+        choices['camera-removed'] &&
+        choices['member-removed'] &&
+        choices['guest-link'],
+      ...choices,
+    };
   });
 
   app.put('/api/account/mail', async (request, reply) => {
@@ -105,7 +126,7 @@ export function registerAccountNoticeRoutes(
     const body = mailChoiceSchema.safeParse(request.body);
     if (!body.success)
       return reply.code(400).send({ error: 'Invalid email choice' });
-    await store.setOptionalMail(session.userId, body.data.optional);
+    await store.setMailPreferences(session.userId, body.data);
     return reply.code(204).send();
   });
 

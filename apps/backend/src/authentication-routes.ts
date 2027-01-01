@@ -2,7 +2,8 @@ import { OAuth2Client } from 'google-auth-library';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
-import { driveBackMail, requestedMail } from './account-mail.js';
+import { sendDriveConfirmation } from './drive-expiry-job.js';
+import { requestedMail } from './account-mail.js';
 import type { Tell } from './account-notices.js';
 import { askedFrom } from './asked-from.js';
 import { deliverResendEmail } from './contact.js';
@@ -547,16 +548,13 @@ export function registerAuthenticationRoutes(
             userId: session.userId,
           });
           app.log.info('google drive connection completed');
-          if (wasReminded && config.RESEND_FROM)
-            void deliverResendEmail(config, {
-              from: config.RESEND_FROM,
-              to: session.email,
-              ...driveBackMail({
-                origin: config.WEB_ORIGIN,
-                timeZone: await store.accountTimeZone(session.userId),
-                to: session.email,
-              }),
-            }).catch((error: unknown) =>
+          if (wasReminded)
+            void sendDriveConfirmation(
+              store,
+              config,
+              session.userId,
+              session.email,
+            ).catch((error: unknown) =>
               app.log.warn({ err: error }, 'Drive reconnected email failed'),
             );
           return reply.redirect('/settings?section=storage&drive=connected');

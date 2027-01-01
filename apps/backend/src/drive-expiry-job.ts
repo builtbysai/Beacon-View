@@ -1,10 +1,28 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
 
-import { driveExpiredMail } from './account-mail.js';
+import { driveBackMail, driveExpiredMail } from './account-mail.js';
 import type { AppConfig } from './config.js';
 import { deliverResendEmail } from './contact.js';
 import type { DriveHealth } from './drive-connection-health.js';
 import type { MilestoneStore } from './store.js';
+
+// Called only for a previously reminded owner, after credentials have been saved.
+export async function sendDriveConfirmation(
+  store: MilestoneStore,
+  config: Pick<AppConfig, 'RESEND_API_KEY' | 'RESEND_FROM' | 'WEB_ORIGIN'>,
+  userId: string,
+  to: string,
+  send: typeof deliverResendEmail = deliverResendEmail,
+) {
+  if (!config.RESEND_API_KEY || !config.RESEND_FROM) return;
+  const timeZone = await store.accountTimeZone(userId);
+  if ((await store.mailPreferences(userId)).driveRestored !== true) return;
+  await send(config, {
+    from: config.RESEND_FROM,
+    to,
+    ...driveBackMail({ origin: config.WEB_ORIGIN, timeZone, to }),
+  });
+}
 
 const DEFAULT_INTERVAL_MS = 60 * 60 * 1_000;
 /** Reminders go out when a connection expires and then at this spacing. */
@@ -41,6 +59,8 @@ export async function runDriveExpirySweep(
   });
   for (const target of targets) {
     try {
+      if ((await store.mailPreferences(target.userId)).driveReminders !== true)
+        continue;
       await send(config, {
         from: config.RESEND_FROM,
         to: target.email,
