@@ -27,4 +27,18 @@ describe('camera availability presented to viewers', () => {
     });
     expect(cameraStatus({ ...camera, streaming: false }).label).toBe('Ready');
   });
+  it('offers local recovery only for the actual offline state', () => {
+    const offline = { ...camera, online: false };
+    expect(cameraStatus(offline, true).hint).toBe('Resume here');
+    expect(cameraStatus(offline).hint).toBe('Check connection');
+    expect(cameraStatus({ ...offline, privacyMode: true }, true).hint).toBe(
+      'Viewing blocked',
+    );
+    expect(cameraStatus({ ...offline, enabled: false }, true).hint).toBe(
+      'Check settings',
+    );
+    expect(
+      cameraStatus({ ...offline, credentialRevoked: true }, true).hint,
+    ).toBe('Access removed');
+  });
 });

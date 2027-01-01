@@ -50,7 +50,7 @@ export function CameraTile({
   previewOnHover?: boolean;
   conciseStatus?: boolean;
 }) {
-  const state = cameraStatus(camera);
+  const state = cameraStatus(camera, Boolean(onContinueCamera));
   const [renaming, setRenaming] = useState(false);
   const { previewing, startHover, endHover } = useHoverPreview(
     camera.id,
@@ -62,15 +62,6 @@ export function CameraTile({
     onDevice || onReconnect || onRename || showRemove || showLeave,
   );
   const primaryName = groupedByHost ? camera.deviceName : camera.name;
-  const secondaryStatus = state.available
-    ? onContinueCamera
-      ? 'Camera running in this browser'
-      : 'Online · ready to view'
-    : state.label === 'Privacy on'
-      ? 'Online · privacy on'
-      : onContinueCamera
-        ? 'Stopped here · open Camera Mode to continue'
-        : 'Offline · check camera device';
 
   return (
     <article
@@ -160,7 +151,7 @@ export function CameraTile({
               {camera.useCase && camera.useCase !== 'general' && (
                 <> · {cameraUseCase(camera.useCase).label}</>
               )}
-              {!conciseStatus && <> · {secondaryStatus}</>}
+              {!conciseStatus && <> · {state.hint}</>}
             </span>
           </span>
         </div>

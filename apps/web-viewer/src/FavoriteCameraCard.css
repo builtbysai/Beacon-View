@@ -30,6 +30,7 @@
 
 .favorite-card-surface:disabled {
   cursor: default;
+  opacity: 1;
 }
 
 .favorite-card-surface:focus-visible {
@@ -91,11 +92,11 @@
 }
 
 .favorite-card-badge.status-online {
-  color: var(--accent-base);
+  color: var(--accent-ink);
 }
 
 .favorite-card-badge.status-warning {
-  color: var(--status-warning);
+  color: var(--status-warning-text);
 }
 
 .favorite-card-badge.status-offline,
@@ -181,6 +182,10 @@
   border-radius: 50%;
   background-color: var(--status-success);
   flex-shrink: 0;
+}
+
+.favorite-card-signal-privacy i {
+  background-color: currentColor;
 }
 
 .favorite-card-signal-warn {

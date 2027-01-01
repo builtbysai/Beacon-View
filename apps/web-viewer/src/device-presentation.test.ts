@@ -7,6 +7,8 @@ describe('device presentation', () => {
 
   it('presents missing and recent presence without leaking protocol values', () => {
     expect(relativeLastSeen(null, now)).toBe('Never');
+    expect(relativeLastSeen('broken', now)).toBe('Unknown');
+    expect(relativeLastSeen('2026-09-11T00:00:01Z', now)).toBe('Unknown');
     expect(relativeLastSeen('2026-09-10T23:59:30.000Z', now)).toBe('Just now');
     expect(relativeLastSeen('2026-09-10T23:45:00.000Z', now)).toBe(
       '15 min ago',
