@@ -1,8 +1,8 @@
 # Beacon View active roadmap
 
-## Production snapshot - January 1, 2027, 08:15 ET
+## Production snapshot - January 1, 2027, 09:10 ET
 
-- **Live web** #257 at `b179ced3ff7719e2b48c55d3c8e51fee97720941`. CI 53140927616 passed. Independently verified the production revision, 58 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
+- **Live web** #262 at `a33a94aefd5d74cd5fe600c8cef726099f61a6d8`. CI 53149218350 passed. Independently verified the production revision, 58 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
 - **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` remains the scoped granular email preferences backport. The full API on main has separate release gates.
 - **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
 - **Backups:** daily post-success marker confirmed January 1. Weekly marker remains unverified until the first scheduled completion after deploying the marker change.
@@ -80,6 +80,8 @@ signed feeds and manifest last. Authenticode remains a separate approval.
 
 - #254 restored explicit Back/Forward/reload scroll offsets without overriding new user input. #255 consolidated recording Drive readiness, fenced stale popup responses and preserved explicit Record/Stop. #256 updates last-seen age even when offline and no health telemetry exists. #257 keeps keyboard-focused viewer controls visible beyond the idle timeout and preserves pointer auto-hide. Exact scoped CI and synthetic light/dark Chromium layout checks passed. No real media, actual Drive or physical device acceptance.
 
+- #259 retained keyboard focus on playback retry and cancellation. #260 rejects equal or incomplete quiet hours locally and saves a corrected overnight window; #261 fences stale permission probes and stops their tracks; #262 simplifies browser camera setup and retains explicit capture choice, 44px input/action sizing and stable scroll behavior. Independent synthetic Chrome tests exercised both permission outcomes at narrow/mobile and desktop widths in both themes. None establishes actual media or provider behavior.
+
 ## Open decisions and acceptance
 
 - **Notification cleanup:** #249 is a draft, not deployed. A missing or wrong-session response does not confirm cleanup. See [receipt proposal](decisions/0134-notification-cleanup-receipt-proposal.md) and [Android cleanup design](android-alert-cleanup.md). Require scoped idempotent confirmation, session recovery and native callback fencing; no automatic re-enrollment. No new backend contract or provider behavior has been qualified.
@@ -129,7 +131,7 @@ Each row ends with its release gate.
   the link handoff. Real scanning, native acceptance and permanent hardware
   proof remain open. Downloads and Add a device have separate routes.
 
-- **Switch and recover.** Draft #240 at `6fccc09812f975e55cbd0ca86917446051ef23d2` passed focused checks and a local synthetic A → B → A run. Checks covered stale callbacks and the zero-frame deadline. The Windows/Android no-frame issue still requires physical signoff.
+- **Switch and recover.** Draft #240 at `6fccc09812f975e55cbd0ca86917446051ef23d2` passed focused checks and a local synthetic A → B → A run. A local reconciliation against #261 preserved newer permission and keyboard fixes. Mock signaling/transport with generated canvas measured 124/32/16 ms attachment-to-frame callback, and a zero-frame replacement timed out at 15.015 s without reporting Live. A separate loopback ICE harness timed out; exact pinned-toolchain and real-device direct/relay qualification remain open. Checks covered stale callbacks and the zero-frame deadline. The Windows/Android no-frame issue still requires physical signoff.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
@@ -142,7 +144,7 @@ Each row ends with its release gate.
 
 ## P1 — Everyday monitoring
 
-- **Eco and wall.** Combined draft #238 at `df1afa50c4aa6ea9c22170dbfe6550cb5f16a41b` integrates Eco and readiness. Original drafts #193 and #235 remain. JVM checks and lint passed offline. Synthetic Android validation used local fake previews with networking deliberately offline. Privacy stopped both fake cameras and resuming required explicit action. No microphone was used. Menu contrast and truthful capture status fixes passed CI; fresh visual review remains. Remote operation, heat and savings remain unverified.
+- **Eco and wall.** Combined draft #238 at `df1afa50c4aa6ea9c22170dbfe6550cb5f16a41b` integrates Eco and readiness. Original drafts #193 and #235 remain. JVM checks and lint passed offline. Synthetic Android validation used local fake previews with networking deliberately offline. Privacy stopped both fake cameras and resuming required explicit action. No microphone was used. Menu contrast and truthful capture status fixes passed CI; a local readiness color candidate improved static text contrast, while rendered visual acceptance remains open. Remote operation, heat and savings remain unverified.
   Measure actual sensor rate, power, heat, missed events and wake delay on older
   phones across idle, configured event, viewer and cooldown. Require visible
   capture, safe severe shutdown and clip finalization. Gate low-resolution wall
@@ -186,7 +188,7 @@ Each row ends with its release gate.
   obstruction and unstable charging. Require unknown state and confirmed recovery.
 - **Temporary shares.** Draft #228 adds guest expiry and revocation. Local synthetic checks covered targeted revocation over direct and relay sessions. Verify legacy and native clients on physical devices. Require expiry during viewing and reconnect
   denial without persistent renewal.
-- **Doorbell.** Add a visible authorized ring action using existing two-way media.
+- **Doorbell.** [ADR 0135](decisions/0135-visible-doorbell.md) proposes a visible, owner-enabled local ring button, stand-alone opt-in in-app alert and short expiry before separately qualified push/history. Video and audio require separate local consent; no media or recording on ring. Design only.
   Verify deduplication and access denial before adding owned local chimes.
 - **Baby and pet.** Test audio-first power and disconnect alerts. Gate opt-in local
   sound thresholds on false alerts, no saved audio, speech analysis or health claims.
