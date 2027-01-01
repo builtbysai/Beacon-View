@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
 import { Icon } from './Icon';
-import { PublicHeader } from './PublicHeader';
+import { EditorialHeader } from './EditorialHeader';
 import './ContactPage.css';
 
 export function ContactPage({
@@ -54,63 +54,14 @@ export function ContactPage({
     ? 'Send a request and we will verify account control before acting.'
     : "Send a support, privacy, or account question. We'll use your email only to respond to your request.";
 
-  const contactAction = (
-    <a href="/" className="ph-back-action">
-      &larr; Back to Beacon
-    </a>
-  );
-
   return (
-    <>
-      <PublicHeader
-        action={contactAction}
-        sticky={false}
-        alignContainer="contact"
-      />
+    <div className="public-editorial">
+      <EditorialHeader />
       <main className="contact-v4">
         <section className="main wrap">
           <div className="intro">
-            <p className="eyebrow">{accountDeletion ? 'Privacy' : 'Contact'}</p>
             <h1>{title}</h1>
             <p className="lede">{lede}</p>
-
-            {!accountDeletion && (
-              <div className="options">
-                <div className="option">
-                  <div className="ico">
-                    <Icon name="info" />
-                  </div>
-                  <div>
-                    <h2>Product support</h2>
-                    <p>
-                      Setup, cameras, connections, or something not working as
-                      expected.
-                    </p>
-                  </div>
-                </div>
-                <div className="option">
-                  <div className="ico">
-                    <Icon name="user" />
-                  </div>
-                  <div>
-                    <h2>Account</h2>
-                    <p>
-                      Questions about signing in or managing your Beacon
-                      account.
-                    </p>
-                  </div>
-                </div>
-                <div className="option">
-                  <div className="ico">
-                    <Icon name="lock" />
-                  </div>
-                  <div>
-                    <h2>Privacy</h2>
-                    <p>Privacy questions or requests related to your data.</p>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
           <section className="card" aria-live="polite">
@@ -126,12 +77,6 @@ export function ContactPage({
             )}
 
             <div className={`form ${sent ? 'hide' : ''}`} id="form">
-              <div className="cardhead">
-                <div>
-                  <h2>Send a message</h2>
-                  <p>All fields except name are required.</p>
-                </div>
-              </div>
               <form onSubmit={(e) => void submit(e)}>
                 <div className="twocol">
                   <div className="field">
@@ -163,19 +108,6 @@ export function ContactPage({
                     />
                   </div>
                 </div>
-
-                {!accountDeletion && (
-                  <div className="field">
-                    <label htmlFor="topic">What can we help with?</label>
-                    <select id="topic" required disabled={busy || !available}>
-                      <option value="">Choose a topic</option>
-                      <option>Product support</option>
-                      <option>Account</option>
-                      <option>Privacy</option>
-                      <option>Other</option>
-                    </select>
-                  </div>
-                )}
 
                 <div className="field">
                   <label htmlFor="subject">Subject</label>
@@ -258,6 +190,6 @@ export function ContactPage({
           </div>
         </footer>
       </main>
-    </>
+    </div>
   );
 }

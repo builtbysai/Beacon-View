@@ -44,6 +44,163 @@ class TestSocket {
 }
 
 describe('App', () => {
+  it('refreshes camera inventory on foreground return and ignores an older response after a newer device event', async () => {
+    window.history.replaceState({}, '', '/cameras');
+    vi.stubGlobal('WebSocket', TestSocket);
+    const camera = {
+      credentialRevoked: false,
+      deviceId: 'd',
+      deviceName: 'Initial camera',
+      id: 'c',
+      lastSeenAt: null,
+      name: 'Rear',
+      online: true,
+      platform: 'browser',
+      enabled: true,
+      streaming: false,
+      viewerCount: 0,
+      facing: 'rear',
+    };
+    let list = [camera];
+    let delayNext = false;
+    let finishOld: (() => void) | undefined;
+    const response = (body: unknown) => ({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(body),
+    });
+    const fetch = vi.fn((path: string) => {
+      if (path === '/api/auth/me')
+        return Promise.resolve(
+          response({
+            user: { id: 'u', email: 'owner@example.com' },
+            household: { id: 'h', role: 'owner' },
+          }),
+        );
+      if (path === '/api/cameras') {
+        if (delayNext) {
+          delayNext = false;
+          const snapshot = list;
+          return new Promise<ReturnType<typeof response>>((resolve) => {
+            finishOld = () => resolve(response({ cameras: snapshot }));
+          });
+        }
+        return Promise.resolve(response({ cameras: list }));
+      }
+      if (path === '/api/devices')
+        return Promise.resolve(response({ devices: [] }));
+      return Promise.resolve(response({}));
+    });
+    vi.stubGlobal('fetch', fetch);
+    render(<App />);
+    await screen.findByRole('button', { name: /View live: Initial camera/ });
+    list = [{ ...camera, deviceName: 'Stale camera' }];
+    delayNext = true;
+    fireEvent(window, new Event('focus'));
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(finishOld).toBeDefined());
+    expect(
+      fetch.mock.calls.filter(([path]) => path === '/api/auth/me'),
+    ).toHaveLength(2);
+    list = [{ ...camera, deviceName: 'Fresh camera' }];
+    await act(async () => {
+      TestSocket.instance?.emit({
+        type: 'device-management-changed',
+        cameraId: 'c',
+      });
+      await Promise.resolve();
+    });
+    await screen.findByRole('button', { name: /View live: Fresh camera/ });
+    await act(async () => {
+      finishOld?.();
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByRole('button', { name: /View live: Stale camera/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /View live: Fresh camera/ }),
+    ).toBeVisible();
+  });
+
+  it.each(['focus', 'socket'] as const)(
+    'clears old camera inventory when %s authentication returns a different household',
+    async (source) => {
+      window.history.replaceState({}, '', '/cameras');
+      vi.stubGlobal('WebSocket', TestSocket);
+      let household = 'old';
+      const response = (body: unknown) => ({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(body),
+      });
+      const camera = {
+        credentialRevoked: false,
+        deviceId: 'd',
+        deviceName: 'Old household camera',
+        id: 'c',
+        lastSeenAt: null,
+        name: 'Rear',
+        online: true,
+        platform: 'browser',
+        enabled: true,
+        streaming: false,
+        viewerCount: 0,
+        facing: 'rear',
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((path: string) =>
+          Promise.resolve(
+            response(
+              path === '/api/auth/me'
+                ? {
+                    user: { id: 'u', email: 'owner@example.com' },
+                    household: { id: household, role: 'owner' },
+                  }
+                : path === '/api/cameras'
+                  ? {
+                      cameras:
+                        household === 'old'
+                          ? [camera]
+                          : [
+                              {
+                                ...camera,
+                                id: 'new',
+                                deviceId: 'new-d',
+                                deviceName: 'New household camera',
+                              },
+                            ],
+                    }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+          ),
+        ),
+      );
+      render(<App />);
+      await screen.findByRole('button', {
+        name: /View live: Old household camera/,
+      });
+      household = 'new';
+      if (source === 'focus') fireEvent(window, new Event('focus'));
+      else
+        await act(async () => {
+          TestSocket.instance?.onclose?.({ code: 4002 } as CloseEvent);
+          await Promise.resolve();
+        });
+      await screen.findByRole('button', {
+        name: /View live: New household camera/,
+      });
+      expect(
+        screen.queryByRole('button', {
+          name: /View live: Old household camera/,
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it.each([
     undefined,
     { id: 'h', role: 'unexpected' },
@@ -211,27 +368,92 @@ describe('App', () => {
     );
     render(<App />);
     expect(
-      await screen.findByRole('img', { name: /Sunlit living room/ }),
+      await screen.findByRole('img', {
+        name: /A spare phone rests in a stand/,
+      }),
     ).toBeVisible();
-    expect(screen.getByText(/Fictional example/)).toBeVisible();
-    expect(
-      screen.getByRole('link', { name: 'See how it works' }),
-    ).toHaveAttribute('href', '#how');
+    expect(screen.getByText(/Illustrative camera and viewer/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'How it works' })).toHaveAttribute(
+      'href',
+      '#how',
+    );
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'href',
       '#download',
     );
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: /Get started/ }))[0]!,
+      (await screen.findAllByRole('button', { name: /Open Beacon/ }))[0]!,
     );
     expect(localStorage.getItem('beacon.splash.seen.v1')).toBe('true');
     expect(
       await screen.findByRole('heading', {
-        name: 'See what matters, from wherever you are.',
+        name: 'Sign in to Beacon.',
       }),
     ).toBeVisible();
   });
 
+  it('offers downloads before the welcome screen and a direct sign-in route', async () => {
+    localStorage.removeItem('beacon.splash.seen.v1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: () =>
+          Promise.resolve({ code: 'session_required', error: 'Sign in' }),
+      }),
+    );
+    window.history.replaceState({}, '', '/downloads');
+    const downloads = render(<App />);
+    expect(await screen.findByRole('radio', { name: 'Android' })).toBeVisible();
+    const href = screen
+      .getByRole('link', { name: 'Sign in' })
+      .getAttribute('href')!;
+    downloads.unmount();
+    window.history.replaceState({}, '', href);
+    render(<App />);
+    expect(
+      await screen.findByRole('form', { name: 'Password sign in' }),
+    ).toBeVisible();
+  });
+  it('keeps public installer downloads available during an account API outage', async () => {
+    window.history.replaceState({}, '', '/downloads');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          url === '/downloads/manifest.json'
+            ? {
+                ok: true,
+                json: () =>
+                  Promise.resolve({
+                    version: 'test',
+                    files: [
+                      {
+                        file: 'Beacon-test.apk',
+                        platform: 'android',
+                        kind: 'apk',
+                        arch: 'universal',
+                        bytes: 1,
+                        sha256: 'a',
+                      },
+                    ],
+                  }),
+              }
+            : {
+                ok: false,
+                status: 503,
+                json: () => Promise.resolve({ error: 'Unavailable' }),
+              },
+        ),
+      ),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Android' }));
+    expect(
+      await screen.findByRole('link', { name: 'Download for Android' }),
+    ).toHaveAttribute('href', '/downloads/Beacon-test.apk');
+  });
   it('shows the public trust page without requiring a session', async () => {
     window.history.replaceState({}, '', '/trust');
     vi.stubGlobal('fetch', vi.fn());
@@ -266,7 +488,11 @@ describe('App', () => {
     expect(screen.getByLabelText('Pairing code ABCD234567')).toHaveTextContent(
       'ABCD234567',
     );
-    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.every(([url]) => url === '/downloads/manifest.json'),
+    ).toBe(true);
   });
 
   it('shows the empty camera state for an authenticated household', async () => {
@@ -681,7 +907,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     await screen.findByRole('form', { name: 'Password sign in' });
-    fireEvent.change(screen.getByLabelText('Email'), {
+    fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'owner@example.com' },
     });
     fireEvent.change(screen.getByLabelText('Password'), {

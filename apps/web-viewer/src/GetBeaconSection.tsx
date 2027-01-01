@@ -1,17 +1,26 @@
 import { AppDownloads } from './AppDownloads';
 
-/** "Get Beacon" on the landing page (ADR 0083, ADR 0118). The downloads come from the self-hosted manifest, so
- * only builds that were actually published are offered. */
+/** The self-hosted manifest supplies the actual published release and checksums. */
 export function GetBeaconSection({ onOpenWeb }: { onOpenWeb: () => void }) {
   return (
-    <section className="section get-beacon" id="download">
-      <div className="wrap">
-        <div className="section-head">
-          <h2>Downloads</h2>
-          <p className="sub">Choose an app or open Beacon in your browser.</p>
-        </div>
-        <AppDownloads onOpenWeb={onOpenWeb} variant="landing" />
-      </div>
+    <section
+      className="bl-download"
+      id="download"
+      aria-labelledby="download-title"
+    >
+      <img
+        className="bl-download-icon"
+        src="/icons/icon-192.png"
+        width={64}
+        height={64}
+        alt=""
+      />
+      <h2 id="download-title">Download Beacon.</h2>
+      <p className="bl-download-intro">
+        Choose your device or open Beacon in your browser.
+      </p>
+      <AppDownloads onOpenWeb={onOpenWeb} variant="landing" />
+      <p className="bl-alpha">Currently in private alpha.</p>
     </section>
   );
 }

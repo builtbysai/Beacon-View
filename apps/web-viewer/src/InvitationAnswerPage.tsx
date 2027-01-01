@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
-import { Brand } from './Icon';
+import { EditorialHeader } from './EditorialHeader';
 import type { InvitationDetails } from './email-links';
 import { InvitationFacts } from './InvitationFacts';
 
@@ -63,54 +63,68 @@ export function InvitationAnswerPage() {
     gone: 'That invitation is no longer open.',
   }[state];
   return (
-    <main className="shell trust-shell pair-link-shell">
-      <section className="trust-page" aria-labelledby="invitation-title">
-        <a className="trust-brand" href="/" aria-label="Beacon View home">
-          <Brand />
-        </a>
-        <p className="eyebrow">Invitation</p>
-        <h1 id="invitation-title">{title}</h1>
-        {state === 'gone' && (
-          <p className="trust-lead">
-            It was already answered, cancelled or has expired. There is nothing
-            to do.
-          </p>
-        )}
-        {state === 'declined' && (
-          <p className="trust-lead">Nothing was shared with you.</p>
-        )}
-        {state === 'reported' && (
-          <p className="trust-lead">
-            That household can’t invite you again. The person who runs this
-            Beacon View was told.
-          </p>
-        )}
-        {invitation && (state === 'ready' || state === 'busy') && (
-          <>
-            <InvitationFacts invitation={invitation} />
-            {error && <p role="alert">{error}</p>}
-            <button
-              className="btn-primary w-full mt-4"
-              disabled={state === 'busy'}
-              onClick={() => void answer(false)}
-              type="button"
-            >
-              Decline
-            </button>
-            <button
-              className="btn-secondary w-full mt-4"
-              disabled={state === 'busy'}
-              onClick={() => void answer(true)}
-              type="button"
-            >
-              Decline and report
-            </button>
-            <p className="pair-link-note">
-              Reporting also stops this household from inviting you again.
+    <div className="public-editorial">
+      <EditorialHeader />
+      <main className="editorial-status-shell">
+        <section className="trust-page" aria-labelledby="invitation-title">
+          <img
+            className="ed-pair-icon"
+            src="/icons/icon-192.png"
+            alt=""
+            width={64}
+            height={64}
+          />
+
+          <h1 id="invitation-title">{title}</h1>
+          {state === 'gone' && (
+            <p className="trust-lead">
+              It was already answered, cancelled or has expired. There is
+              nothing to do.
             </p>
-          </>
-        )}
-      </section>
-    </main>
+          )}
+          {state === 'declined' && (
+            <p className="trust-lead">Nothing was shared with you.</p>
+          )}
+          {state === 'reported' && (
+            <p className="trust-lead">
+              That household can’t invite you again. The person who runs this
+              Beacon View was told.
+            </p>
+          )}
+          {(state === 'gone' ||
+            state === 'declined' ||
+            state === 'reported') && (
+            <a className="btn-primary w-full" href="/">
+              Return to Beacon
+            </a>
+          )}
+          {invitation && (state === 'ready' || state === 'busy') && (
+            <>
+              <InvitationFacts invitation={invitation} />
+              {error && <p role="alert">{error}</p>}
+              <button
+                className="btn-primary w-full mt-4"
+                disabled={state === 'busy'}
+                onClick={() => void answer(false)}
+                type="button"
+              >
+                Decline
+              </button>
+              <button
+                className="btn-secondary w-full mt-4"
+                disabled={state === 'busy'}
+                onClick={() => void answer(true)}
+                type="button"
+              >
+                Decline and report
+              </button>
+              <p className="pair-link-note">
+                Reporting also stops this household from inviting you again.
+              </p>
+            </>
+          )}
+        </section>
+      </main>
+    </div>
   );
 }

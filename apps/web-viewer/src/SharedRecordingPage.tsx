@@ -4,6 +4,7 @@ import { ApiError, request } from './api';
 import { friendlyError } from './friendly-errors';
 import { downloadBlob } from './browser-download';
 import { Brand } from './Icon';
+import './PublicEditorial.css';
 import {
   extensionForRecordingMime,
   loadSharedRecordingForPlayback,
@@ -183,12 +184,18 @@ export function SharedRecordingPage() {
 
   if (status === 'checking')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="shared-clip-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared clip</p>
+
           <h1 id="shared-clip-title">Checking link…</h1>
         </section>
       </main>
@@ -196,12 +203,18 @@ export function SharedRecordingPage() {
 
   if (status === 'invalid')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="shared-clip-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared clip</p>
+
           <h1 id="shared-clip-title">This link is no longer available.</h1>
           <p className="trust-lead">
             It may have expired or been revoked by whoever shared it. Ask them
@@ -216,12 +229,18 @@ export function SharedRecordingPage() {
 
   if (status === 'unavailable')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="shared-clip-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared clip</p>
+
           <h1 id="shared-clip-title">Couldn’t connect right now.</h1>
           <p className="trust-lead">
             Check your connection and try again. Your link may still be valid.
