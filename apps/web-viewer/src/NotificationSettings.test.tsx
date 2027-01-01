@@ -8,14 +8,17 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { request } from './api';
+import { ApiError, request } from './api';
 import { NotificationSettings } from './NotificationSettings';
 import {
   AutosaveIndicator,
   SettingsAutosaveProvider,
 } from './SettingsAutosave';
 
-vi.mock('./api', () => ({ request: vi.fn() }));
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  request: vi.fn(),
+}));
 
 afterEach(cleanup);
 
@@ -412,7 +415,121 @@ describe('NotificationSettings', () => {
     }
   });
 
+  it('reports a rejected phone disable without requesting enrollment', async () => {
+    const bridge: NonNullable<Window['BeaconAndroid']> = {
+      postMessage(message) {
+        const { id, type } = JSON.parse(message) as {
+          id: string;
+          type: string;
+        };
+        bridge.onmessage?.({
+          data: { id, ok: type === 'hello', data: { push: { enabled: true } } },
+        });
+      },
+    };
+    window.BeaconAndroid = bridge;
+    try {
+      renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(screen.getByRole('button', { name: /retry/i })).toBeEnabled();
+      expect(request).toHaveBeenCalledWith('/api/notification-preferences');
+    } finally {
+      delete window.BeaconAndroid;
+    }
+  });
+
+  it('rechecks an unknown channel state without implicitly disabling alerts', async () => {
+    const key = 'beacon.notification.subscription.v1';
+    localStorage.setItem(key, 'web-id');
+    const unsubscribe = vi.fn();
+    const getSubscription = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('temporary status failure'))
+      .mockResolvedValue({ unsubscribe });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: () =>
+          Promise.resolve({ pushManager: { getSubscription } }),
+      },
+    });
+    vi.mocked(request).mockResolvedValue({ preferences: [] });
+    try {
+      renderNotificationSettings();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /status could not be checked/i,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(
+        await screen.findByRole('button', { name: 'Turn off' }),
+      ).toBeEnabled();
+      expect(unsubscribe).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(request).mock.calls.every(([, options]) => !options),
+      ).toBe(true);
+      expect(localStorage.getItem(key)).toBe('web-id');
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      localStorage.removeItem(key);
+    }
+  });
+
+  it('keeps browser cleanup retryable across an uncertain unsubscribe and failed DELETE', async () => {
+    const key = 'beacon.notification.subscription.v1';
+    localStorage.setItem(key, 'web-id');
+    const unsubscribe = vi
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    const getSubscription = vi.fn().mockResolvedValue({ unsubscribe });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        getRegistration: () =>
+          Promise.resolve({ pushManager: { getSubscription } }),
+      },
+    });
+    const remove = vi
+      .fn<(path: string) => Promise<undefined>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    vi.mocked(request).mockImplementation((path, options) => {
+      if (options?.method === 'DELETE') return remove(path);
+      return Promise.resolve({ preferences: [] });
+    });
+    try {
+      const view = renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /couldn’t confirm/i,
+      );
+      expect(localStorage.getItem(key)).toBe('web-id');
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+      expect(await screen.findByText(/off in this browser/i)).toBeVisible();
+      expect(localStorage.getItem(key)).toBe('web-id');
+      view.unmount();
+      getSubscription.mockResolvedValue(null);
+      renderNotificationSettings();
+      fireEvent.click(await screen.findByRole('button', { name: /retry/i }));
+      await screen.findByRole('button', { name: 'Turn on' });
+      expect(remove.mock.calls).toEqual([
+        ['/api/notification-subscriptions/web-id'],
+        ['/api/notification-subscriptions/web-id'],
+      ]);
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(request).not.toHaveBeenCalledWith(
+        '/api/notification-subscriptions',
+        expect.anything(),
+      );
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      localStorage.clear();
+    }
+  });
+
   it('turns desktop alerts on and off through the desktop channel', async () => {
+    let failed = false;
     window.beaconDesktop = {
       setCaptureActive: vi.fn(),
       showAlert: vi.fn(),
@@ -424,7 +541,11 @@ describe('NotificationSettings', () => {
       if (path === '/api/notification-subscriptions')
         return Promise.resolve({ id: 'desktop-subscription-1' });
       expect(options?.method).toBe('DELETE');
-      return Promise.resolve(undefined);
+      if (!failed) {
+        failed = true;
+        return Promise.reject(new Error('lost response'));
+      }
+      return Promise.reject(new ApiError('Subscription not found', 404));
     });
     try {
       renderNotificationSettings();
@@ -447,6 +568,11 @@ describe('NotificationSettings', () => {
       ).toBe('desktop-subscription-1');
 
       fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+      await screen.findByRole('alert');
+      expect(
+        localStorage.getItem('beacon.notification.desktop-subscription.v1'),
+      ).toBe('desktop-subscription-1');
+      fireEvent.click(screen.getByRole('button', { name: /retry/i }));
       expect(
         await screen.findByRole('button', { name: 'Turn on' }),
       ).toBeVisible();

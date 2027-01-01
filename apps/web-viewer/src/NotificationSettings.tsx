@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { request } from './api';
+import { ApiError, request } from './api';
 import { friendlyError } from './friendly-errors';
 import { registerAndroidAlerts, removeAndroidAlerts } from './android-push';
 import { androidApp, isAndroidApp } from './android-shell';
@@ -50,6 +50,13 @@ function installationId(): string {
   }
 }
 
+async function browserSubscription() {
+  if (!('serviceWorker' in navigator))
+    throw new Error('Browser status unavailable');
+  const registration = await navigator.serviceWorker.getRegistration('/');
+  return registration?.pushManager.getSubscription();
+}
+
 export async function disableWebNotifications(): Promise<void> {
   // Inside the Android app, alerts are the app's own (Firebase), not a browser push subscription.
   if (isAndroidApp()) {
@@ -72,11 +79,12 @@ export async function disableWebNotifications(): Promise<void> {
   localStorage.removeItem('beacon.notification.subscription.v1');
 }
 
+const WEB_KEY = 'beacon.notification.subscription.v1';
 const DESKTOP_SUBSCRIPTION_KEY = 'beacon.notification.desktop-subscription.v1';
 
-function storedDesktopSubscription(): string | null {
+function storedSubscription(key: string): string | null {
   try {
-    return localStorage.getItem(DESKTOP_SUBSCRIPTION_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
@@ -101,7 +109,18 @@ export function NotificationSettings({
   const { run } = useSettingsAutosave();
   const [preferences, setPreferences] = useState<Preference[] | null>(null);
   const [enabled, setEnabled] = useState(
-    () => desktopAlerts && storedDesktopSubscription() !== null,
+    () =>
+      desktopAlerts && storedSubscription(DESKTOP_SUBSCRIPTION_KEY) !== null,
+  );
+  const [pending, setPending] = useState<
+    '' | 'check' | 'local' | 'server' | 'missing'
+  >('');
+  const [checkRevision, setCheckRevision] = useState(0);
+  const [checking, setChecking] = useState(
+    androidAlerts ||
+      desktopAlerts ||
+      (webPushAvailable && 'serviceWorker' in navigator) ||
+      (!desktopShell && Boolean(storedSubscription(WEB_KEY))),
   );
   const [channelBusy, setChannelBusy] = useState(false);
   const [channelError, setChannelError] = useState('');
@@ -131,22 +150,50 @@ export function NotificationSettings({
 
   useEffect(() => {
     loadPreferences();
-    if (androidAlerts) {
-      void androidApp.hello().then(
-        (hello) => setEnabled(hello.push?.enabled === true),
-        () => setEnabled(false),
-      );
-    } else if (!desktopShell && 'serviceWorker' in navigator) {
-      void navigator.serviceWorker
-        .getRegistration('/')
-        .then(async (registration) => {
-          setEnabled(
-            Boolean(await registration?.pushManager.getSubscription()),
-          );
-        })
-        .catch(() => setEnabled(false));
-    }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    async function checkChannel() {
+      try {
+        if (androidAlerts) {
+          const hello = await androidApp.hello();
+          if (active) {
+            setEnabled(hello.push?.enabled === true);
+            setPending('');
+          }
+        } else if (desktopAlerts) {
+          const id = localStorage.getItem(DESKTOP_SUBSCRIPTION_KEY);
+          if (active) {
+            setEnabled(Boolean(id));
+            setPending('');
+          }
+        } else if (
+          !desktopShell &&
+          ((webPushAvailable && 'serviceWorker' in navigator) ||
+            storedSubscription(WEB_KEY))
+        ) {
+          const subscription = await browserSubscription();
+          if (!active) return;
+          setEnabled(Boolean(subscription));
+          setPending(
+            !subscription && localStorage.getItem(WEB_KEY) ? 'server' : '',
+          );
+        } else if (active) {
+          setEnabled(false);
+          setPending('');
+        }
+      } catch {
+        if (active) setPending('check');
+      } finally {
+        if (active) setChecking(false);
+      }
+    }
+    void checkChannel();
+    return () => {
+      active = false;
+    };
+  }, [checkRevision]);
 
   async function enableDesktopAlerts() {
     const result = await request<{ id: string }>(
@@ -161,16 +208,6 @@ export function NotificationSettings({
       },
     );
     localStorage.setItem(DESKTOP_SUBSCRIPTION_KEY, result.id);
-  }
-
-  async function disableDesktopAlerts() {
-    const id = storedDesktopSubscription();
-    if (id)
-      await request(
-        `/api/notification-subscriptions/${encodeURIComponent(id)}`,
-        { method: 'DELETE' },
-      ).catch(() => undefined);
-    localStorage.removeItem(DESKTOP_SUBSCRIPTION_KEY);
   }
 
   async function enableChannel() {
@@ -232,11 +269,48 @@ export function NotificationSettings({
   async function disableChannel() {
     setChannelBusy(true);
     setChannelError('');
+    let localOff = false;
     try {
       if (androidAlerts) await removeAndroidAlerts();
-      else if (desktopAlerts) await disableDesktopAlerts();
-      else await disableWebNotifications();
+      else {
+        const key = desktopAlerts ? DESKTOP_SUBSCRIPTION_KEY : WEB_KEY;
+        const id = localStorage.getItem(key);
+        if (!desktopAlerts) {
+          const subscription = await browserSubscription();
+          if (subscription && !(await subscription.unsubscribe())) {
+            setPending('local');
+            return;
+          }
+          localOff = true;
+          setPending('server');
+          setEnabled(false);
+        }
+        if (localStorage.getItem(key) !== id)
+          throw new Error('Subscription changed');
+        if (id) {
+          try {
+            await request(
+              `/api/notification-subscriptions/${encodeURIComponent(id)}`,
+              { method: 'DELETE' },
+            );
+          } catch (error) {
+            // The scoped DELETE returns 404 if the subscription is already
+            // revoked or absent in this authenticated session.
+            if (!(error instanceof ApiError && error.status === 404))
+              throw error;
+          }
+          if (localStorage.getItem(key) !== id)
+            throw new Error('Subscription changed');
+          localStorage.removeItem(key);
+        } else {
+          setPending('missing');
+          return;
+        }
+      }
+      setPending('');
       setEnabled(false);
+    } catch {
+      setPending(localOff ? 'server' : 'local');
     } finally {
       setChannelBusy(false);
     }
@@ -349,30 +423,61 @@ export function NotificationSettings({
         <div className="notification-channel-action">
           <span
             className={
-              enabled
+              enabled && !pending && !checking
                 ? 'pill pill-on'
                 : channelAvailable
                   ? 'pill'
                   : 'pill pill-warn'
             }
           >
-            {enabled ? 'On' : channelAvailable ? 'Off' : 'Unavailable'}
+            {checking
+              ? 'Checking…'
+              : pending
+                ? 'Pending'
+                : enabled
+                  ? 'On'
+                  : channelAvailable
+                    ? 'Off'
+                    : 'Unavailable'}
           </span>
           <button
             className="secondary"
-            disabled={channelBusy || !channelAvailable}
-            onClick={() => void (enabled ? disableChannel() : enableChannel())}
+            disabled={
+              checking || channelBusy || (!channelAvailable && !pending)
+            }
+            onClick={() => {
+              if (pending === 'check') {
+                setChecking(true);
+                setCheckRevision((revision) => revision + 1);
+              } else
+                void (pending || enabled ? disableChannel() : enableChannel());
+            }}
           >
-            {channelBusy
-              ? 'Updating…'
-              : enabled
-                ? 'Turn off'
-                : channelAvailable
-                  ? 'Turn on'
-                  : 'Unavailable'}
+            {checking
+              ? 'Checking…'
+              : channelBusy
+                ? 'Updating…'
+                : pending
+                  ? 'Retry'
+                  : enabled
+                    ? 'Turn off'
+                    : channelAvailable
+                      ? 'Turn on'
+                      : 'Unavailable'}
           </button>
         </div>
       </SettingsRow>
+      {pending && !channelBusy && (
+        <p role="alert" className="settings-card-inline-message">
+          {pending === 'check'
+            ? 'Alert status could not be checked. Retry to check again.'
+            : pending === 'missing'
+              ? 'The saved subscription ID is missing. We couldn’t verify server cleanup.'
+              : pending === 'server'
+                ? 'Alerts are off in this browser. Server cleanup is pending. Retry to finish.'
+                : 'We couldn’t confirm alerts are off. Try again.'}
+        </p>
+      )}
       {channelError && (
         <p role="alert" className="settings-card-inline-message">
           {channelError}
