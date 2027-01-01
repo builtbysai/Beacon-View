@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { CameraShortcutDialog, CameraShortcutItem } from './CameraShortcutItem';
 import { cameraStatus } from './camera-status';
 import type { TileCamera } from './CameraTile';
 import { relativeLastSeen } from './device-presentation';
@@ -49,6 +51,7 @@ export function FavoriteCameraCard({
   onRemoveFavorite: (deviceId: string) => void;
   onContinueCamera?: () => void;
 }) {
+  const [shortcutOpen, setShortcutOpen] = useState(false);
   const state = cameraStatus(camera, Boolean(onContinueCamera));
   const lastSeen = relativeLastSeen(camera.lastSeenAt);
   const { previewing, startHover, endHover } = useHoverPreview(
@@ -167,6 +170,14 @@ export function FavoriteCameraCard({
               <Icon name="eye" />
               Open live view
             </button>
+            <CameraShortcutItem
+              camera={camera}
+              open={() => {
+                close();
+                endHover();
+                setShortcutOpen(true);
+              }}
+            />
             <button
               role="menuitem"
               type="button"
@@ -217,6 +228,12 @@ export function FavoriteCameraCard({
           </>
         )}
       </OverflowMenu>
+      {shortcutOpen && (
+        <CameraShortcutDialog
+          camera={camera}
+          onDismiss={() => setShortcutOpen(false)}
+        />
+      )}
     </article>
   );
 }

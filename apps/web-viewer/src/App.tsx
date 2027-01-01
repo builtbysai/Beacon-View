@@ -182,7 +182,16 @@ export function App() {
   );
 }
 
+function safeCameraRouteId(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 function AppShell() {
+  const directCamera = /^\/cameras\/[^/]+$/.test(window.location.pathname);
   const [user, setUser] = useState<User | null>(null);
   const [household, setHousehold] = useState<HouseholdSession | null>(null);
   const [cameras, setCameras] = useState<Camera[]>([]);
@@ -424,7 +433,7 @@ function AppShell() {
       const cameraId = settingsId
         ? overlayState?.cameraSettingsBackgroundCameraId
         : cameraMatch
-          ? decodeURIComponent(cameraMatch[1]!)
+          ? safeCameraRouteId(cameraMatch[1]!)
           : null;
       setSelectedCamera(
         cameraId
@@ -496,7 +505,7 @@ function AppShell() {
     if (cameraMatch) {
       setSelectedCamera((current) => {
         const routeCamera = cameraResult.cameras.find(
-          (camera) => camera.id === decodeURIComponent(cameraMatch[1]!),
+          (camera) => camera.id === safeCameraRouteId(cameraMatch[1]!),
         );
         const pending = requestedSource.current;
         if (
@@ -508,7 +517,7 @@ function AppShell() {
         const next = current
           ? reconcileLiveCamera(current, cameraResult.cameras)
           : (routeCamera ?? null);
-        if (next && next.id !== decodeURIComponent(cameraMatch[1]!)) {
+        if (next && next.id !== safeCameraRouteId(cameraMatch[1]!)) {
           replaceRoute(`/cameras/${encodeURIComponent(next.id)}`);
         }
         return next;
@@ -1475,8 +1484,8 @@ function AppShell() {
       </main>
     );
 
-  // Someone checking on their account needs the sign-in form, not the welcome page.
-  if (!user && !splashSeen && !noticeId)
+  // Direct account and camera links go straight to sign-in.
+  if (!user && !splashSeen && !noticeId && !directCamera)
     return (
       <SplashScreen
         onContinue={() => {
@@ -1505,7 +1514,12 @@ function AppShell() {
         busy={authBusy}
         error={error}
         notice={
-          authNotice || (noticeId ? 'Sign in to review this change.' : '')
+          authNotice ||
+          (noticeId
+            ? 'Sign in to review this change.'
+            : directCamera
+              ? 'Sign in to open this camera.'
+              : '')
         }
         googleAvailable={capabilities?.auth.google !== false}
         passkeysAvailable={capabilities?.auth.passkeys === true}
@@ -2173,6 +2187,19 @@ function AppShell() {
 
             {page === 'cameras' && (
               <section className="camera-catalog" aria-label="Your cameras">
+                {directCamera && !camerasError && (
+                  <p role="status">
+                    Camera unavailable. Check your account or choose another
+                    camera.{' '}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => navigate('cameras')}
+                    >
+                      Go to Cameras
+                    </button>
+                  </p>
+                )}
                 <HouseholdModeBar />
                 {groupCamerasByDevice(cameras).length > 1 && (
                   <div className="camera-catalog-tools">

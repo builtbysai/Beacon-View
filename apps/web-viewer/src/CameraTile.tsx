@@ -1,3 +1,4 @@
+import { CameraShortcutDialog, CameraShortcutItem } from './CameraShortcutItem';
 import { type CameraUseCase, cameraUseCase } from './camera-use-case';
 import { useState } from 'react';
 import { cameraStatus, type CameraAvailability } from './camera-status';
@@ -50,6 +51,7 @@ export function CameraTile({
   previewOnHover?: boolean;
   conciseStatus?: boolean;
 }) {
+  const [shortcutOpen, setShortcutOpen] = useState(false);
   const state = cameraStatus(camera, Boolean(onContinueCamera));
   const [renaming, setRenaming] = useState(false);
   const { previewing, startHover, endHover } = useHoverPreview(
@@ -176,6 +178,14 @@ export function CameraTile({
                   <Icon name="eye" />
                   Open live view
                 </button>
+                <CameraShortcutItem
+                  camera={camera}
+                  open={() => {
+                    close();
+                    endHover();
+                    setShortcutOpen(true);
+                  }}
+                />
                 {onDevice && (
                   <button
                     role="menuitem"
@@ -257,6 +267,12 @@ export function CameraTile({
           <Icon name="camera" />{' '}
           {state.available ? 'Open Camera Mode' : 'Continue as camera'}
         </button>
+      )}
+      {shortcutOpen && (
+        <CameraShortcutDialog
+          camera={camera}
+          onDismiss={() => setShortcutOpen(false)}
+        />
       )}
     </article>
   );
