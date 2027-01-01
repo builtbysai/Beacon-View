@@ -45,6 +45,22 @@ const props = {
 };
 
 describe('Activity timeline', () => {
+  it('keeps keyboard activation of View clip separate from event details', async () => {
+    const onViewClip = vi.fn();
+    const motion = {
+      ...event('gate'),
+      recordingStatus: 'available',
+      recordingId: 'clip',
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response([motion])));
+    render(<MotionEventList {...props} onViewClip={onViewClip} />);
+    const clip = await screen.findByRole('button', { name: 'View clip' });
+    expect(fireEvent.keyDown(clip, { key: 'Enter' })).toBe(true);
+    fireEvent.click(clip);
+    expect(onViewClip).toHaveBeenCalledWith('clip');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('requests category-filtered saved motion without exposing arbitrary model text', async () => {
     const fetch = vi.fn(() =>
       Promise.resolve(

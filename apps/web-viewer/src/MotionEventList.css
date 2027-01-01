@@ -115,15 +115,14 @@
   color: var(--status-error);
 }
 
-.activity-v3-drawerbg {
-  position: fixed;
-  inset: 0;
-  background: rgba(16, 24, 40, 0.25);
-  display: none;
-  z-index: 50;
+.modal-backdrop.activity-v3-drawerbg[open] {
+  padding: 0;
+  animation: none;
+  color: inherit;
 }
-.activity-v3-drawerbg.show {
-  display: block;
+.modal-backdrop.activity-v3-drawerbg::backdrop {
+  background: rgba(16, 24, 40, 0.25);
+  backdrop-filter: none;
 }
 .activity-v3-drawer {
   position: absolute;
