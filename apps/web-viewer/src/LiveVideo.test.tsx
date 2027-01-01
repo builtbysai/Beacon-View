@@ -166,7 +166,7 @@ describe('LiveVideo', () => {
       vi.useRealTimers();
     }
   });
-  it('ends an intentionally stopped current session without retrying, ignores stale stop events, and allows a fresh attempt', async () => {
+  it('ends an intentionally stopped current session without retrying, ignores stale stop events, and allows a fresh attempt', () => {
     vi.useFakeTimers();
     FakeWebSocket.instances = [];
     FakePeer.instances = [];
