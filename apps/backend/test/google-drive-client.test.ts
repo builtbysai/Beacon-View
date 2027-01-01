@@ -186,25 +186,28 @@ describe('Google Drive OAuth client', () => {
     ).rejects.toThrow('metadata did not match');
   });
 
-  it('deletes only the selected Drive recording file', async () => {
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', fetch);
+  it.each([204, 404])(
+    'treats Drive deletion status %i as complete',
+    async (status) => {
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValue(new Response(null, { status }));
+      vi.stubGlobal('fetch', fetch);
 
-    await expect(
-      deleteDriveRecordingFile('recording-token', 'provider/file id'),
-    ).resolves.toBeUndefined();
+      await expect(
+        deleteDriveRecordingFile('recording-token', 'provider/file id'),
+      ).resolves.toBeUndefined();
 
-    const [url, options] = fetch.mock.calls[0]!;
-    expect(url).toBe(
-      'https://www.googleapis.com/drive/v3/files/provider%2Ffile%20id',
-    );
-    expect(options?.method).toBe('DELETE');
-    expect(new Headers(options?.headers).get('authorization')).toBe(
-      'Bearer recording-token',
-    );
-  });
+      const [url, options] = fetch.mock.calls[0]!;
+      expect(url).toBe(
+        'https://www.googleapis.com/drive/v3/files/provider%2Ffile%20id',
+      );
+      expect(options?.method).toBe('DELETE');
+      expect(new Headers(options?.headers).get('authorization')).toBe(
+        'Bearer recording-token',
+      );
+    },
+  );
 
   it('revokes a refresh token without placing it in the URL', async () => {
     const fetch = vi

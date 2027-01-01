@@ -570,14 +570,22 @@ export function registerRecordingRoutes(
         });
       try {
         const accessToken = await recordingAccessToken(claim.userId);
-        await deleteDriveRecordingFile(accessToken, claim.providerFileId);
+        // Drive deletes are idempotent; retain both IDs until both removals
+        // succeed so an owner can retry after a failed or interrupted removal.
+        for (const fileId of new Set([
+          claim.providerFileId,
+          claim.thumbnailProviderFileId,
+        ])) {
+          if (fileId) await deleteDriveRecordingFile(accessToken, fileId);
+        }
         deleted = await store.finishRecordingDeletion(
           session.householdId,
           claim.recordingId,
           actor,
         );
       } catch (error) {
-        await store.cancelRecordingDeletion(claim.recordingId);
+        // Keep a potentially partially removed clip inaccessible. The owner
+        // can retry the same request without restoring playback.
         app.log.warn(
           {
             errorName: error instanceof Error ? error.name : 'UnknownError',

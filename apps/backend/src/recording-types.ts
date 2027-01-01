@@ -68,7 +68,8 @@ export interface RecordingUploadClaim {
 }
 
 export interface RecordingDeletionClaim {
-  providerFileId: string;
+  providerFileId: string | null;
+  thumbnailProviderFileId: string | null;
   recordingId: string;
   userId: string;
 }
