@@ -3,10 +3,15 @@
   color-scheme: light dark;
 }
 body {
-  max-width: 44rem;
+  max-width: 1120px;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 44rem);
+  column-gap: 44px;
+  align-items: start;
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 32px 20px 64px;
-  background: light-dark(#f9fafb, #090d16);
+  background: light-dark(#fafafa, #0b0c0e);
   color: light-dark(#111827, #e8ebf2);
   font:
     17px/1.6 system-ui,
@@ -27,4 +32,103 @@ h2 {
 }
 li {
   margin: 6px 0;
+}
+.contents-link {
+  display: none;
+}
+
+body > nav {
+  grid-column: 1/-1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid light-dark(#ddd, #292b30);
+  padding-bottom: 18px;
+  margin-bottom: 38px;
+  font-size: 14px;
+}
+nav a:first-child {
+  margin-right: auto;
+  font-weight: 800;
+  color: inherit;
+  text-decoration: none;
+  font-size: 20px;
+}
+details {
+  position: sticky;
+  top: 24px;
+  max-height: 88vh;
+  overflow: auto;
+  font-size: 14px;
+}
+summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding: 10px 0;
+}
+details a {
+  display: block;
+  padding: 7px 10px;
+  border-left: 1px solid light-dark(#ddd, #303338);
+  color: inherit;
+  text-decoration: none;
+}
+details a:hover,
+details a:focus-visible {
+  border-color: #398aff;
+  text-decoration: underline;
+}
+h1 {
+  margin-top: 0;
+  font-size: clamp(2.1rem, 5vw, 3.3rem);
+  letter-spacing: -0.05em;
+}
+h1 + p {
+  font-size: 14px;
+  margin: 0 0 30px;
+  color: light-dark(#505562, #a2adbc);
+}
+h2 {
+  border-top: 1px solid light-dark(#ddd, #292b30);
+  padding-top: 24px;
+  scroll-margin-top: 18px;
+  font-size: 1.45rem;
+}
+@media (max-width: 850px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  details {
+    position: static;
+    max-height: none;
+    width: 100%;
+  }
+  body {
+    padding: 16px;
+    align-items: stretch;
+  }
+  body > nav {
+    gap: 8px 14px;
+    margin-bottom: 20px;
+  }
+  body > nav a:first-child {
+    width: 100%;
+  }
+  body > nav a {
+    padding-block: 5px;
+  }
+  .contents-link {
+    display: inline;
+  }
+  details {
+    order: 1;
+    scroll-margin-top: 20px;
+  }
+
+  main h1 + p {
+    margin-bottom: 16px;
+  }
 }

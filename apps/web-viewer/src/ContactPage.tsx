@@ -49,22 +49,15 @@ export function ContactPage({
     }
   }
 
-  const title = accountDeletion
-    ? 'Request account deletion'
-    : 'How can we help?';
+  const title = accountDeletion ? 'Request account deletion' : 'Contact Beacon';
   const lede = accountDeletion
     ? 'Send a request and we will verify account control before acting.'
     : "Send a support, privacy, or account question. We'll use your email only to respond to your request.";
 
-  const onBack = (e: React.MouseEvent) => {
-    e.preventDefault();
-    window.history.back();
-  };
-
   const contactAction = (
-    <button onClick={onBack} className="ph-back-action">
+    <a href="/" className="ph-back-action">
       &larr; Back to Beacon
-    </button>
+    </a>
   );
 
   return (

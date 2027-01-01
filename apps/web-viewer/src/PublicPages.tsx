@@ -221,12 +221,25 @@ export function PublicTrustPage({
         <section className="hero wrap">
           <div className="hero-main">
             <div>
-              <p className="eyebrow">Trust & privacy</p>
-              <h1>Privacy is part of how Beacon works.</h1>
+              <h1>Trust &amp; privacy</h1>
               <p className="lede">
                 Beacon connects your devices for live viewing without building a
                 cloud archive of your camera or microphone.
               </p>
+            </div>
+            <div className="media-path">
+              <span>
+                <Icon name="phone" />
+                Camera
+              </span>
+              <span>
+                <Icon name="lock" />
+                Encrypted WebRTC
+              </span>
+              <span>
+                <Icon name="browser" />
+                Authorized viewer
+              </span>
             </div>
             <div className="commitments">
               <article className="commitment">
@@ -263,6 +276,19 @@ export function PublicTrustPage({
                   <p>
                     Live media uses encrypted WebRTC and is available to
                     authenticated viewers.
+                  </p>
+                </div>
+              </article>
+              <article className="commitment">
+                <div className="icon">
+                  <Icon name="shield" />
+                </div>
+                <div>
+                  <h2>Optional recordings</h2>
+                  <p>
+                    Clips are encrypted in your Google Drive. Playback requires
+                    valid Drive access and the playback key. Beacon can unlock
+                    the clips.
                   </p>
                 </div>
               </article>
@@ -360,8 +386,8 @@ export function PublicTrustPage({
               <dd>
                 Live viewing alone saves no video or audio. If you enable clips,
                 encrypted recordings and thumbnails go to your Google Drive.
-                Beacon can unlock clips for playback. Clips are not end-to-end
-                encrypted.
+                Beacon can unlock clips for playback with valid Drive access and
+                the playback key. Clips are not end-to-end encrypted.
               </dd>
               <dt>What does Beacon keep?</dt>
               <dd>

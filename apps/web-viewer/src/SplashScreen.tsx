@@ -4,15 +4,11 @@ import { PublicHeader } from './PublicHeader';
 import { GetBeaconSection } from './GetBeaconSection';
 
 export function SplashScreen({ onContinue }: { onContinue: () => void }) {
-  const listening = false;
-  const talking = false;
-  const recording = false;
-  const demoCamera: 'living' | 'entry' = 'living';
   const splashLinks = [
     { label: 'How it works', href: '#how' },
     { label: 'Download', href: '#download' },
-    { label: 'Privacy', href: '#privacy' },
-    { label: 'Trust', href: '/trust' },
+    { label: 'Contact', href: '/contact' },
+    { label: 'Trust & privacy', href: '/trust' },
   ];
 
   const splashAction = (
@@ -24,7 +20,7 @@ export function SplashScreen({ onContinue }: { onContinue: () => void }) {
         onContinue();
       }}
     >
-      Get started
+      Sign in
     </a>
   );
 
@@ -40,11 +36,10 @@ export function SplashScreen({ onContinue }: { onContinue: () => void }) {
         <main>
           <section className="hero wrap">
             <div className="hero-copy">
-              <p className="eyebrow">Your space, within reach</p>
-              <h1>Turn a spare device into your camera.</h1>
+              <h1>Turn a spare device into a camera.</h1>
               <p className="lede">
-                Use a phone, tablet, or computer as a live camera and view it
-                securely from another device. No dedicated hardware required.
+                Watch from another phone or computer. No dedicated hardware
+                needed.
               </p>
               <div className="ctas">
                 <button
@@ -58,183 +53,18 @@ export function SplashScreen({ onContinue }: { onContinue: () => void }) {
                   See how it works
                 </a>
               </div>
-              <div className="micro" aria-label="Beacon highlights">
-                <span>
-                  <Icon name="check" />
-                  Live viewing
-                </span>
-                <span>
-                  <Icon name="check" />
-                  Encrypted connection
-                </span>
-                <span>
-                  <Icon name="check" />
-                  Optional cloud recording
-                </span>
-              </div>
+              <small>Private alpha</small>
             </div>
-
-            <div className="demo" aria-label="Beacon live viewer preview">
-              <div className="window splash-demo-window">
-                <div className="windowbar">
-                  <div className="dots" aria-hidden="true">
-                    <i></i>
-                    <i></i>
-                    <i></i>
-                  </div>
-                  <div className="demo-window-title">
-                    <Icon name="lock" />
-                    <span>Beacon Live</span>
-                  </div>
-                  <span className="live">LIVE</span>
-                </div>
-                <div className="feed">
-                  <div
-                    className={`demo-scene demo-scene-${demoCamera}`}
-                    aria-hidden="true"
-                  >
-                    <div className="scene-wall">
-                      <span className="scene-frame scene-frame-a"></span>
-                      <span className="scene-frame scene-frame-b"></span>
-                    </div>
-                    <div className="scene-window">
-                      <i></i>
-                      <i></i>
-                      <i></i>
-                      <i></i>
-                    </div>
-                    <div className="scene-sofa">
-                      <span></span>
-                      <span></span>
-                      <span></span>
-                    </div>
-                    <div className="scene-table">
-                      <i></i>
-                    </div>
-                    <div className="scene-plant">
-                      <i></i>
-                      <i></i>
-                      <i></i>
-                      <i></i>
-                    </div>
-                    <div className="scene-lamp">
-                      <i></i>
-                    </div>
-                    <div className="scene-floor"></div>
-                    <div className="scene-vignette"></div>
-                  </div>
-                  <div className="feed-topline" aria-hidden="true">
-                    <span className="feed-quality">Live</span>
-                    <span className="feed-secure">
-                      <Icon name="lock" />
-                      Encrypted
-                    </span>
-                  </div>
-                  <div className="feed-identity">
-                    <span className="feed-camera-icon">
-                      <Icon name="camera" />
-                    </span>
-                    <span>
-                      <strong>
-                        {demoCamera === 'living'
-                          ? 'Living room'
-                          : 'Front entry'}
-                      </strong>
-                      <small>
-                        {demoCamera === 'living'
-                          ? 'Spare phone · Rear camera'
-                          : 'Tablet · Wide camera'}
-                      </small>
-                    </span>
-                  </div>
-                  <div className="feed-time" aria-hidden="true">
-                    <span className="feed-pulse"></span>Live now
-                  </div>
-                </div>
-                <div className="controls demo-controls">
-                  <div className="device">
-                    <span className="avatar">
-                      <Icon
-                        name={demoCamera === 'living' ? 'phone' : 'browser'}
-                      />
-                    </span>
-                    <span className="demo-device-copy">
-                      <strong>
-                        {demoCamera === 'living'
-                          ? 'Spare phone'
-                          : 'Entry tablet'}
-                      </strong>
-                      <small>Online · Wi-Fi</small>
-                    </span>
-                  </div>
-                  <div
-                    className="controlset"
-                    aria-label="Example live view controls"
-                  >
-                    <span className="control" title="Listen">
-                      <Icon name="speaker" />
-                    </span>
-                    <span className="control" title="Talk">
-                      <Icon name="mic" />
-                    </span>
-                    <span
-                      className="control demo-record-control"
-                      title="Record"
-                    >
-                      <Icon name="record" />
-                    </span>
-                    <span className="control" title="Full screen">
-                      <Icon name="maximize" />
-                    </span>
-                  </div>
-                </div>
-                <div className="demo-statusbar" aria-hidden="true">
-                  <span>
-                    <i className="status-dot"></i>Direct connection
-                  </span>
-                  <span>
-                    {recording
-                      ? 'Recording'
-                      : listening
-                        ? 'Listening'
-                        : talking
-                          ? 'Talking'
-                          : '1 viewer'}
-                  </span>
-                  <span>
-                    {recording
-                      ? 'REC'
-                      : demoCamera === 'living'
-                        ? '00:18'
-                        : '00:07'}
-                  </span>
-                </div>
-              </div>
-              <div
-                className="demo-float-card demo-float-secure"
-                aria-hidden="true"
-              >
-                <span>
-                  <Icon name="lock" />
-                </span>
-                <div>
-                  <strong>Private connection</strong>
-                  <small>Media is encrypted in transit</small>
-                </div>
-              </div>
-              <div
-                className="demo-float-card demo-float-device"
-                aria-hidden="true"
-              >
-                <span>
-                  <Icon name="phone" />
-                </span>
-                <div>
-                  <strong>Camera active</strong>
-                  <small>Visible on the source device</small>
-                </div>
-              </div>
-            </div>
+            <figure className="room-example">
+              <figcaption>
+                Living room <span>Example view</span>
+              </figcaption>
+              <img
+                src="/example.webp"
+                alt="Sunlit living room with a sofa and coffee table"
+              />
+              <div>Fictional example · Demo image</div>
+            </figure>
           </section>
 
           <section className="section" id="how">

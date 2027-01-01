@@ -61,7 +61,11 @@ export function AddDevicePage({
   );
   const [showingCode, setShowingCode] = useState(false);
   const [step, setStep] = useState<Step>(() =>
-    enteringCode ? 'another' : 'start',
+    enteringCode
+      ? 'another'
+      : new URLSearchParams(window.location.search).get('device') === 'this'
+        ? 'this'
+        : 'start',
   );
   const heading = useRef<HTMLHeadingElement>(null);
   const previous = useRef(step);
@@ -93,7 +97,13 @@ export function AddDevicePage({
         <button
           className="add-device-back"
           onClick={() => {
-            if (step === 'start') onBack();
+            if (
+              step === 'start' ||
+              (step === 'this' &&
+                new URLSearchParams(window.location.search).get('device') ===
+                  'this')
+            )
+              onBack();
             else setStep(step === 'computer' ? 'another' : 'start');
           }}
           type="button"

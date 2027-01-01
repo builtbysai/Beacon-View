@@ -1644,29 +1644,71 @@ function AppShell() {
               cameras.length === 0 &&
               !camerasError &&
               (household?.role === 'owner' || household?.role === 'admin' ? (
-                <section className="dash-empty first-device-guide">
-                  <h1>
-                    {pendingDevices.length
-                      ? 'Finish device setup'
-                      : 'Add your first device'}
-                  </h1>
-                  {pendingDevices.length ? (
-                    <button
-                      className="btn primary"
-                      onClick={() => navigate('cameras')}
-                    >
-                      View pending devices
-                    </button>
-                  ) : (
-                    <button
-                      className="btn primary"
-                      onClick={() => navigate('camera mode')}
-                    >
-                      <Icon name="plus" />
-                      Add device
-                    </button>
-                  )}
-                </section>
+                <div className="welcome-home">
+                  <h1>Home</h1>
+                  <section className="welcome-panel">
+                    <div>
+                      <h2>
+                        {pendingDevices.length
+                          ? 'Finish device setup'
+                          : 'Add your first device'}
+                      </h2>
+                      <p>Connect a spare device to watch it from here.</p>
+                      {pendingDevices.length ? (
+                        <button
+                          className="btn primary"
+                          onClick={() => navigate('cameras')}
+                        >
+                          View pending devices
+                        </button>
+                      ) : (
+                        <div className="welcome-actions">
+                          <button
+                            className="btn primary"
+                            onClick={() => navigate('camera mode')}
+                          >
+                            <Icon name="plus" />
+                            Add device
+                          </button>
+                          <button
+                            className="btn secondary"
+                            onClick={() =>
+                              navigate('camera mode', '?device=this')
+                            }
+                          >
+                            Use this device as a camera
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="media-path" aria-hidden="true">
+                      <span>
+                        <Icon name="phone" />
+                        Camera device
+                      </span>
+                      <Icon name="arrow" />
+                      <span>
+                        <Icon name="browser" />
+                        Your viewer
+                      </span>
+                    </div>
+                  </section>
+                  <h2>Getting started</h2>
+                  <button
+                    onClick={() => navigate('settings', '?section=household')}
+                  >
+                    <Icon name="info" />
+                    Setup guide
+                  </button>
+                  <button onClick={() => navigate('downloads')}>
+                    <Icon name="download" />
+                    Get the app
+                  </button>
+                  <a href="/trust">
+                    <Icon name="shield" />
+                    Trust &amp; privacy
+                  </a>
+                </div>
               ) : (
                 <section className="dash-empty">
                   <h1>No cameras shared with you yet</h1>
