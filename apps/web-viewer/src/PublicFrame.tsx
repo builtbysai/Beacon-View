@@ -6,12 +6,16 @@ import './AuthScreen.css';
 export function PublicFrame({
   children,
   downloads = false,
+  authForm = false,
 }: {
   children: ReactNode;
   downloads?: boolean;
+  authForm?: boolean;
 }) {
   return (
-    <div className="auth-editorial">
+    <div
+      className={authForm ? 'auth-editorial auth-form-frame' : 'auth-editorial'}
+    >
       <header className="auth-ed-nav">
         <div>
           <a href="/" className="auth-ed-brand">

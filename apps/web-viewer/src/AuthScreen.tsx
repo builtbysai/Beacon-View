@@ -120,7 +120,7 @@ export function AuthScreen({
     </span>
   );
   return (
-    <PublicFrame>
+    <PublicFrame authForm>
       <main className="auth">
         <section className="stage">
           <section className="card" aria-live="polite">
