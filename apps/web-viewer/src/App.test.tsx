@@ -547,7 +547,8 @@ describe('App', () => {
     );
     render(<App />);
 
-    expect(await screen.findByText('Add your first device')).toBeVisible();
+    fireEvent.click(await screen.findByText('Skip'));
+    expect(screen.getByText('Add your first device')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -564,7 +565,56 @@ describe('App', () => {
     expect(document.title).toBe('Cameras · Beacon');
   });
 
-  it('keeps first-device setup to a single action, with the guide in Settings', async () => {
+  it.each(['/sign-in', '/?landing=1'])(
+    'offers initial onboarding from ordinary auth route %s',
+    async (route) => {
+      window.history.replaceState({}, '', route);
+      vi.stubGlobal('WebSocket', TestSocket);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((path: string) =>
+          Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve(
+                path === '/api/auth/me'
+                  ? {
+                      user: { id: 'fresh', email: 'new@example.test' },
+                      household: { id: 'h', role: 'owner' },
+                    }
+                  : path === '/api/cameras'
+                    ? { cameras: [] }
+                    : path === '/api/devices'
+                      ? { devices: [] }
+                      : {},
+              ),
+          }),
+        ),
+      );
+      render(<App />);
+      expect(
+        await screen.findByRole('heading', {
+          name: 'How will you use this device?',
+        }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Back' }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Watch here' }));
+      expect(
+        screen.getByRole('button', { name: 'Add a device' }),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(
+        screen.queryByRole('button', { name: 'Add a device' }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+      expect(screen.getByText('Add your first device')).toBeVisible();
+    },
+  );
+
+  it('supports skipping and replaying Home setup', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
     vi.stubGlobal(
@@ -594,8 +644,13 @@ describe('App', () => {
       }),
     );
     render(<App />);
-    await screen.findByRole('button', { name: 'Add device' });
-    expect(screen.queryByRole('button', { name: /skip guide/i })).toBeNull();
+    const skip = await screen.findByRole('button', { name: 'Skip' });
+    fireEvent.click(screen.getByText('Watch here'));
+    expect(screen.getByText('Connect another device')).toHaveFocus();
+    fireEvent.click(screen.getByText('Back'));
+    expect(fetch).toHaveBeenCalledTimes(3);
+    fireEvent.click(skip);
+    expect(localStorage.getItem('beacon.homeGuide.v1.u')).toBe('seen');
     expect(screen.queryByText('Device setup guide')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
     expect(
@@ -612,28 +667,11 @@ describe('App', () => {
     window.history.pushState({}, '', '/');
     fireEvent(window, new PopStateEvent('popstate'));
     const setupGuide = await screen.findByRole('button', {
-      name: 'Setup guide',
+      name: 'Quick tour',
     });
-    await act(async () => {
-      fireEvent.click(setupGuide);
-      await Promise.resolve();
-    });
-    expect(window.location.pathname).toBe('/settings');
-    expect(window.location.search).toBe('?section=household');
-    expect(await screen.findByText('Device setup guide')).toBeVisible();
-    window.history.pushState({}, '', '/');
-    fireEvent(window, new PopStateEvent('popstate'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
-    expect(window.location.pathname).toBe('/camera-mode');
-    window.history.pushState({}, '', '/settings');
-    fireEvent(window, new PopStateEvent('popstate'));
-    expect(
-      await screen.findByText('Device setup guide', {}, { timeout: 5000 }),
-    ).toBeVisible();
-    const household = document.getElementById('household')!;
-    fireEvent.click(
-      within(household).getByRole('button', { name: 'Add device' }),
-    );
+    fireEvent.click(setupGuide);
+    fireEvent.click(screen.getByText('Watch here'));
+    fireEvent.click(screen.getByText('Add a device'));
     expect(window.location.pathname).toBe('/camera-mode');
   });
 
@@ -660,6 +698,9 @@ describe('App', () => {
       ),
     );
     render(<App />);
+    await screen.findByText('Get camera access');
+    expect(screen.queryByText('Watch here')).toBeNull();
+    fireEvent.click(screen.getByText('Skip'));
     expect(
       await screen.findByText('No cameras shared with you yet'),
     ).toBeVisible();
@@ -905,6 +946,7 @@ describe('App', () => {
       ),
     );
     render(<App />);
+    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     act(() => {
       window.history.pushState({}, '', '/trust');
@@ -1109,6 +1151,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', fetch);
     render(<App />);
 
+    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
     fireEvent.click(
@@ -1472,6 +1515,7 @@ describe('App', () => {
         }),
     );
     render(<App />);
+    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
 
@@ -1624,9 +1668,7 @@ describe('App', () => {
       window.history.replaceState({}, '', '/settings');
       render(<App />);
       await screen.findByRole('heading', { name: 'Viewing' });
-      expect(Boolean(screen.queryByText('Device setup guide'))).toBe(
-        role === 'owner' || role === 'admin',
-      );
+      expect(screen.queryByText('Device setup guide')).toBeNull();
       expect(fetch.mock.calls.some(([url]) => url === '/api/diagnostics')).toBe(
         false,
       );
@@ -1719,6 +1761,7 @@ describe('App', () => {
       ),
     );
     render(<App />);
+    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
