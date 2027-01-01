@@ -1,10 +1,32 @@
+import { useEffect, useRef, useState } from 'react';
 import { GetBeaconSection } from './GetBeaconSection';
 import hero from './assets/landing/hero.webp';
 import room from './assets/landing/room.webp';
 import view from './assets/landing/view.webp';
+import viewPreview from './assets/landing/view-preview.webp';
 import './SplashScreen.css';
 
 export function SplashScreen({ onContinue }: { onContinue: () => void }) {
+  const liveImage = useRef<HTMLImageElement>(null);
+  const [loadView, setLoadView] = useState(
+    typeof IntersectionObserver === 'undefined',
+  );
+
+  useEffect(() => {
+    const image = liveImage.current;
+    if (!image || loadView) return;
+
+    // Native lazy loading can fetch this third photograph on the first screen.
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) setLoadView(true);
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [loadView]);
+
   return (
     <div className="beacon-landing">
       <a className="bl-skip" href="#main">
@@ -123,7 +145,8 @@ export function SplashScreen({ onContinue }: { onContinue: () => void }) {
                 decoding="async"
                 loading="lazy"
                 alt="A phone held in landscape orientation shows an illustrative camera feed of a living room."
-                src={view}
+                ref={liveImage}
+                src={loadView ? view : viewPreview}
               />
               <figcaption className="bl-media-note">
                 Illustrative live-view image
