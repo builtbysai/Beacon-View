@@ -97,7 +97,10 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             showForegroundStatus(captureActive = media != null)
         }
         if (next == lastEcoProfile || CameraRuntime.state.value.recordingActive) return
-        if (media?.adjustProfile(next) == true) lastEcoProfile = next
+        if (media?.adjustProfile(next) == true) {
+            lastEcoProfile = next
+            CameraRuntime.update { it.copy(energyLabel = next.takeUnless { profile -> profile == SensorProfile.Standard }?.label.orEmpty()) }
+        }
     }
 
     private var initializing = false
@@ -150,9 +153,17 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         CameraRuntime.update {
             it.copy(privacyMode = privacyGate.privacyEnabled, privacySyncPending = privacyGate.pendingPause)
         }
-        createNotificationChannel()
-        showForegroundStatus(captureActive = false)
-        foregroundAuthorized = true
+        try {
+            createNotificationChannel()
+            showForegroundStatus(captureActive = false)
+            foregroundAuthorized = true
+        } catch (_: RuntimeException) {
+            terminating = true
+            foregroundAuthorized = false
+            CameraRuntime.update { it.copy(cameraEnabled = false, startIssue = CameraStartIssue.Service) }
+            stopSelf()
+            return
+        }
         CameraRuntime.previewView = createPreviewView()
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         CameraRuntime.update {
@@ -175,6 +186,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val microphoneEnabled = captureActive && hasMicrophonePermission()
+        val runtime = CameraRuntime.state.value
         val pauseIntent =
             PendingIntent.getService(
                 this,
@@ -189,7 +201,14 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentTitle(
                     if (!captureActive) {
-                        "Beacon privacy is on"
+                        when {
+                            runtime.privacyMode -> "Beacon privacy is on"
+                            runtime.startIssue != null -> "Camera unavailable"
+                            coolingPaused -> "Beacon camera paused"
+                            else -> "Starting Beacon camera"
+                        }
+                    } else if (!runtime.cameraEnabled && !recordingActive) {
+                        if (microphoneEnabled) "Starting camera with microphone" else "Starting Beacon camera"
                     } else if (recordingActive) {
                         "Beacon is recording a clip"
                     } else if (microphoneEnabled) {
@@ -201,6 +220,8 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 .setContentText(
                     if (!captureActive) {
                         "Camera and microphone are off"
+                    } else if (!runtime.cameraEnabled && !recordingActive) {
+                        "Tap to check camera status."
                     } else if (recordingActive) {
                         "Recording is visible and stops automatically"
                     } else {
@@ -262,6 +283,8 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             it.copy(
                 cameraEnabled = false,
                 device = DeviceLifecycle.Offline,
+                sourceLifecycle = CameraSourceLifecycle.Registered,
+                startIssue = null,
                 diagnostic = "Connecting to Beacon",
                 pairingRequired = false,
             )
@@ -285,9 +308,31 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             }
             credential = active
             val privacyVersion = privacyGate.version
+            val inventory = withContext(Dispatchers.IO) { runCatching { enumerateCameraSources() } }
+            if (store.read() != active) {
+                initializing = false
+                stopCamera()
+                return@launch
+            }
+            val sources = inventory.getOrNull()
+            if (sources.isNullOrEmpty()) {
+                val issue = cameraInventoryIssue(sources?.size)
+                initializing = false
+                CameraRuntime.update {
+                    it.copy(
+                        startIssue = issue,
+                        cameraEnabled = false,
+                        cameras = emptyList(),
+                        selectedCameraId = null,
+                        sourceLifecycle = CameraSourceLifecycle.Unavailable,
+                    )
+                }
+                showForegroundStatus(captureActive = false)
+                return@launch
+            }
             val synchronization =
                 withContext(Dispatchers.IO) {
-                    runCatching { api.syncCameras(credential, enumerateCameraSources()) }
+                    runCatching { api.syncCameras(credential, sources) }
                 }
             // Recheck after the network wait too, before opening the camera.
             if (store.read() != active) {
@@ -311,9 +356,11 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 CameraRuntime.update {
                     it.copy(
                         device = DeviceLifecycle.Offline,
+                        startIssue = CameraStartIssue.Registration,
                         diagnostic = "Backend unavailable; retrying camera registration",
                     )
                 }
+                showForegroundStatus(captureActive = false)
                 scheduleRuntimeRetry(if (store.hasPendingRotation()) 30_000 else 2_000)
                 return@launch
             }
@@ -332,9 +379,11 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                         cameras = emptyList(),
                         selectedCameraId = null,
                         sourceLifecycle = CameraSourceLifecycle.Disabled,
+                        startIssue = CameraStartIssue.NoSources,
                         diagnostic = "No camera sources are shared",
                     )
                 }
+                showForegroundStatus(captureActive = false)
                 return@launch
             }
             val preferred =
@@ -360,6 +409,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 )
             }
             applyPrivacyState()
+            if (terminating) return@launch
             startSignaling()
             ecoMonitor?.cancel()
             ecoMonitor = lifecycleScope.launch {
@@ -465,7 +515,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         relayOnly: Boolean,
         canListen: Boolean,
     ) {
-        if (authorizationRecovery || terminating) return
+        if (authorizationRecovery || terminating || CameraRuntime.state.value.startIssue != null) return
         if (privacyGate.privacyEnabled || !hasCameraPermission()) return
         val firstViewer = sessions.isEmpty()
         sessions.remove(connectionId)?.close()
@@ -565,7 +615,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         CameraRuntime.update {
             it.copy(
                 activeViewers = sessions.size,
-                cameraEnabled = !recovering && !enabled && media != null,
+                cameraEnabled = !recovering && !enabled && it.cameraEnabled && media != null,
                 device = when {
                     enabled -> DeviceLifecycle.Disabled
                     recovering -> DeviceLifecycle.Offline
@@ -584,8 +634,8 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             )
         }
         if (changed && !enabled) captureFailed = false
-        if (!enabled) startLocalPreview()
-        showForegroundStatus(captureActive = !enabled && !recovering && !coolingPaused && media != null)
+        if (!enabled && !recovering && media == null) startLocalPreview()
+        if (!terminating) showForegroundStatus(captureActive = !enabled && !recovering && !coolingPaused && media != null)
     }
 
     override fun onTalkState(connectionId: String, active: Boolean) {
@@ -621,7 +671,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                     pairingRequired = true,
                 )
             } else {
-                CameraRuntimeState()
+                CameraRuntimeState(startIssue = previous.startIssue?.takeIf { it == CameraStartIssue.Service })
             }
         }
         super.onDestroy()
@@ -723,7 +773,10 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
 
     private fun enumerateCameraSources(): List<BeaconApi.CameraSource> {
         val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        return manager.cameraIdList.mapNotNull { cameraId ->
+        // Keep the existing fallback for unknown facing only when Android actually lists a camera.
+        val ids = manager.cameraIdList
+        if (ids.isEmpty()) return emptyList()
+        return ids.mapNotNull { cameraId ->
             val characteristics = manager.getCameraCharacteristics(cameraId)
             when (characteristics.get(CameraCharacteristics.LENS_FACING)) {
                 CameraCharacteristics.LENS_FACING_FRONT ->
@@ -763,7 +816,6 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             showForegroundStatus(captureActive = false)
             return null
         }
-        showForegroundStatus(captureActive = true)
         lastEcoProfile = initialProfile
         val preview = CameraRuntime.previewView ?: createPreviewView().also {
             CameraRuntime.previewView = it
@@ -772,22 +824,39 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
             state.copy(
                 cameraEnabled = false,
                 sourceLifecycle = CameraSourceLifecycle.Switching,
+                startIssue = null,
+                energyLabel = "",
                 diagnostic = "Starting camera",
             )
         }
         val generation = ++captureGeneration
-        val created = CameraMediaSource(
-            this,
-            this,
-            preview,
-            activeCamera.facing,
-            shouldCaptureAudio(hasMicrophonePermission()),
-            { revision, available -> reportClipCapability(generation, revision, available) },
-            { started -> handleCaptureStart(generation, started) },
-            { confidence, categories -> reportMotion(generation, activeCamera.id, confidence, categories) },
-            { motionSettings[activeCamera.id] ?: MotionSettings(enabled = false) },
-            initialProfile,
-        )
+        // Promote before constructing any video or audio tracks.
+        try {
+            showForegroundStatus(captureActive = true)
+        } catch (_: RuntimeException) {
+            CameraRuntime.update {
+                it.copy(cameraEnabled = false, startIssue = CameraStartIssue.Service, sourceLifecycle = CameraSourceLifecycle.Error)
+            }
+            stopCamera()
+            return null
+        }
+        val created = try {
+            CameraMediaSource(
+                this,
+                this,
+                preview,
+                activeCamera.facing,
+                shouldCaptureAudio(hasMicrophonePermission()),
+                { revision, available -> reportClipCapability(generation, revision, available) },
+                { started -> lifecycleScope.launch { handleCaptureStart(generation, started) } },
+                { confidence, categories -> reportMotion(generation, activeCamera.id, confidence, categories) },
+                { motionSettings[activeCamera.id] ?: MotionSettings(enabled = false) },
+                initialProfile,
+            )
+        } catch (_: RuntimeException) {
+            handleCaptureStart(generation, false)
+            return null
+        }
         media = created
         lifecycleScope.launch {
             // Allow an initial idle bind, one stalled-analysis window and Standard startup.
@@ -1010,17 +1079,20 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
     }
 
     private fun handleCaptureStart(generation: Int, started: Boolean) {
-        if (generation != captureGeneration || terminating) return
+        if (generation != captureGeneration || terminating || privacyGate.privacyEnabled) return
         if (started) {
             if (!captureCurrent(generation) || coolingPaused) return
             CameraRuntime.update { state ->
                 state.copy(
                     cameraEnabled = true,
+                    startIssue = null,
+                    energyLabel = lastEcoProfile.takeUnless { it == SensorProfile.Standard }?.label.orEmpty(),
                     sourceLifecycle = CameraSourceLifecycle.Available,
                     diagnostic =
                         if (signalingOnline) "Live and ready" else "Camera ready; connecting",
                 )
             }
+            showForegroundStatus(captureActive = true)
             return
         }
         invalidateCapture()
@@ -1029,15 +1101,16 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         media = null
         sessions.keys.toList().forEach(::closeViewer)
         failedMedia?.close()
-        showForegroundStatus(captureActive = false)
         CameraRuntime.update { state ->
             state.copy(
                 cameraEnabled = false,
-                sourceLifecycle = CameraSourceLifecycle.Disabled,
-                diagnostic = "Open Beacon to resume camera",
+                sourceLifecycle = CameraSourceLifecycle.Error,
+                startIssue = CameraStartIssue.Capture,
+                diagnostic = "Camera could not start",
                 energyLabel = "Camera unavailable",
             )
         }
+        showForegroundStatus(captureActive = false)
     }
 
     private fun selectCamera(cameraId: String?) {
@@ -1068,6 +1141,8 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 activeViewers = 0,
                 selectedCameraId = next.id,
                 sourceLifecycle = CameraSourceLifecycle.Switching,
+                cameraEnabled = false,
+                startIssue = null,
                 diagnostic = "Switching camera source",
             )
         }
@@ -1173,11 +1248,16 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         private const val MANUAL_CLIP_MAX_DURATION_MS = 15_000L
 
         fun start(context: Context) {
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, CameraForegroundService::class.java).setAction(ACTION_START_CAMERA),
+                )
+            } catch (_: RuntimeException) {
+                CameraRuntime.update { if (it.cameraEnabled) it else it.copy(startIssue = CameraStartIssue.Service) }
+                return
+            }
             BootResume.remember(context, running = true)
-            androidx.core.content.ContextCompat.startForegroundService(
-                context,
-                Intent(context, CameraForegroundService::class.java).setAction(ACTION_START_CAMERA),
-            )
         }
 
         fun stop(context: Context) {
