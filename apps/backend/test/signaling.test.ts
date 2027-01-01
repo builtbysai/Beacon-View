@@ -73,6 +73,93 @@ describe('SignalingHub', () => {
     hub.close();
   });
 
+  it('ends every current viewer only on an explicit Stop from the current producer, and forgets it when sharing resumes', () => {
+    const hub = new SignalingHub(
+      () => [],
+      () => [],
+    );
+    const replaced = socket();
+    const current = socket();
+    const sibling = socket();
+    const connected = socket();
+    const negotiating = socket();
+    const otherViewer = socket();
+    hub.connectDevice('camera-one', 'public-one', replaced.ws);
+    hub.connectDevice('camera-one', 'public-one', current.ws);
+    hub.connectDevice('camera-two', 'public-two', sibling.ws);
+    hub.connectViewer('camera-one', 'public-one', connected.ws);
+    hub.connectViewer('camera-one', 'public-one', negotiating.ws);
+    hub.connectViewer('camera-two', 'public-two', otherViewer.ws);
+    const first = connected.mock.sent.at(-1) as { connectionId: string };
+    const second = negotiating.mock.sent.at(-1) as { connectionId: string };
+    current.mock.message({
+      type: 'connected',
+      connectionId: first.connectionId,
+    });
+    connected.mock.message({ type: 'device-stopped' });
+    expect(connected.mock.sent.at(-1)).toEqual({
+      code: 'invalid_message',
+      type: 'error',
+    });
+    // An old authenticated producer's queued message cannot stop its replacement.
+    replaced.mock.message({ type: 'device-stopped' });
+    sibling.mock.message({ type: 'device-stopped', cameraId: 'public-one' });
+    expect(sibling.mock.sent.at(-1)).toEqual({
+      code: 'invalid_message',
+      type: 'error',
+    });
+    expect(hub.activeSessionCount).toBe(3);
+    expect(hub.cameraStatus('public-one').producerConnected).toBe(true);
+
+    current.mock.message({ type: 'device-stopped' });
+    expect(connected.mock.sent.at(-1)).toEqual({
+      type: 'peer-left',
+      connectionId: first.connectionId,
+      code: 'camera_stopped',
+    });
+    expect(negotiating.mock.sent.at(-1)).toEqual({
+      type: 'peer-left',
+      connectionId: second.connectionId,
+      code: 'camera_stopped',
+    });
+    expect(hub.cameraStatus('public-one')).toMatchObject({
+      producerConnected: false,
+      viewerCount: 0,
+    });
+    expect(hub.cameraStatus('public-two').producerConnected).toBe(true);
+    expect(hub.activeSessionCount).toBe(1);
+    expect(current.mock.closeCodes).toEqual([1000]);
+
+    // If a viewer's ICE failed just before the Stop arrived, it gets the same
+    // reason on its next admission rather than quietly retrying forever.
+    const late = socket();
+    expect(hub.connectViewer('camera-one', 'public-one', late.ws)).toBe(false);
+    expect(late.mock.sent).toEqual([{ type: 'error', code: 'camera_stopped' }]);
+    expect(late.mock.closeCodes).toEqual([4004]);
+
+    const resumed = socket();
+    const resumedViewer = socket();
+    hub.connectDevice('camera-one', 'public-one', resumed.ws);
+    expect(
+      hub.connectViewer('camera-one', 'public-one', resumedViewer.ws),
+    ).toBe(true);
+    current.mock.message({ type: 'device-stopped' });
+    expect(hub.cameraStatus('public-one').producerConnected).toBe(true);
+    resumed.mock.close();
+    expect(resumedViewer.mock.sent.at(-1)).toMatchObject({
+      type: 'peer-left',
+      code: 'camera_disconnected',
+    });
+    const offline = socket();
+    expect(hub.connectViewer('camera-one', 'public-one', offline.ws)).toBe(
+      false,
+    );
+    expect(offline.mock.sent).toEqual([
+      { type: 'error', code: 'camera_unavailable' },
+    ]);
+    hub.close();
+  });
+
   it('hands both ends fresh ICE servers on a viewer ICE restart, rate limited (V21, V65)', () => {
     let issued = 0;
     const hub = new SignalingHub(
@@ -114,6 +201,66 @@ describe('SignalingHub', () => {
       type: 'ice-restart',
     });
     expect(viewer.mock.sent).toHaveLength(sentBefore);
+    hub.close();
+  });
+
+  it('does not mint credentials for denied admissions or renewals, and keeps the existing session', () => {
+    let issued = 0;
+    let permitted = true;
+    const hub = new SignalingHub(
+      () => [{ urls: ['turn:viewer'], username: String(++issued) }],
+      () => [{ urls: ['turn:device'], username: String(++issued) }],
+    );
+    const admission = { reserveIce: () => permitted };
+    const device = socket();
+    const viewer = socket();
+    hub.connectDevice('camera', 'public-camera', device.ws);
+    expect(
+      hub.connectViewer(
+        'camera',
+        'public-camera',
+        viewer.ws,
+        true,
+        'session',
+        true,
+        admission,
+      ),
+    ).toBe(true);
+    const ready = viewer.mock.sent.at(-1) as { connectionId: string };
+    expect(issued).toBe(2);
+    permitted = false;
+    const rejected = socket();
+    expect(
+      hub.connectViewer(
+        'camera',
+        'public-camera',
+        rejected.ws,
+        true,
+        'other-session',
+        true,
+        admission,
+      ),
+    ).toBe(false);
+    expect(rejected.mock.sent).toEqual([
+      { type: 'error', code: 'turn_capacity' },
+    ]);
+    expect(rejected.mock.closeCodes).toEqual([4008]);
+    const messages = viewer.mock.sent.length;
+    viewer.mock.message({
+      connectionId: ready.connectionId,
+      type: 'ice-restart',
+    });
+    expect(viewer.mock.sent).toHaveLength(messages);
+    expect(issued).toBe(2);
+    expect(hub.activeSessionCount).toBe(1);
+    permitted = true;
+    viewer.mock.message({
+      connectionId: ready.connectionId,
+      type: 'ice-restart',
+    });
+    expect(issued).toBe(4);
+    expect(viewer.mock.sent.at(-1)).toMatchObject({ type: 'ice-config' });
+    expect(device.mock.sent.at(-1)).toMatchObject({ type: 'ice-restart' });
     hub.close();
   });
 

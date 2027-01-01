@@ -252,3 +252,44 @@ it.each(['unmount', 'abort', 'replaced', 'ended'])(
     );
   },
 );
+it('rejects delayed stream acquisition after permission loss', () => {
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('first', allowed),
+    { initialProps: true },
+  );
+  const start = result.current.start;
+  rerender(false);
+  act(() => start({} as MediaStream));
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it.each(['replacement', 'unmount'])(
+  'cancels a pending session on %s',
+  async (reason) => {
+    let release!: () => void;
+    mocks.request
+      .mockResolvedValueOnce({ recording: { id: 'old' } })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ uploadUrl: 'https://drive.example/old' });
+        }),
+      );
+    const { result, rerender, unmount } = renderHook(
+      (id: string) => useClipRecorder(id),
+      { initialProps: 'first' },
+    );
+    act(() => result.current.start({} as MediaStream));
+    await waitFor(() => expect(result.current.state.status).toBe('recording'));
+    act(() => result.current.stop());
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
+    if (reason === 'replacement') rerender('second');
+    else unmount();
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(mocks.upload).not.toHaveBeenCalled();
+    if (reason === 'replacement')
+      expect(result.current.hasPendingUpload).toBe(false);
+  },
+);

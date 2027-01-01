@@ -12,17 +12,23 @@
   ; pairing code in its file name. Record the installer's own name; the app
   ; reads it once on first launch, finishes setup, and deletes it. An
   ; ordinary installer's name contains no code and is simply discarded.
-  CreateDirectory "$APPDATA\Beacon"
-  FileOpen $0 "$APPDATA\Beacon\pending-camera-setup.txt" w
-  FileWrite $0 "$EXEFILE"
-  FileClose $0
+  ; An automatic update must not replace an unused setup handoff with the
+  ; updater's generic installation filename or recreate a consumed handoff.
+  ${ifNot} ${isUpdated}
+    CreateDirectory "$APPDATA\Beacon"
+    FileOpen $0 "$APPDATA\Beacon\pending-camera-setup.txt" w
+    FileWrite $0 "$EXEFILE"
+    FileClose $0
+  ${endIf}
 !macroend
 
 !macro customUnInstall
   ; An update runs the old uninstaller before installing the new version
-  ; (ADR 0085); keep the link handler so nothing breaks mid-update. User data
-  ; (sessions, camera credentials) is never deleted either way.
+  ; (ADR 0085); keep the link handler and pending setup through the update.
+  ; A real uninstall clears only the installer-owned, short-lived pairing
+  ; handoff, not sessions, preferences, camera credentials or other files.
   ${ifNot} ${isUpdated}
     DeleteRegKey SHCTX "Software\Classes\beaconsecureview"
+    Delete "$APPDATA\Beacon\pending-camera-setup.txt"
   ${endIf}
 !macroend

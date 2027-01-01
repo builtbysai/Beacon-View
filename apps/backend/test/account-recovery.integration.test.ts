@@ -97,6 +97,7 @@ async function registerVerified(
   const confirm = await app!.inject({
     method: 'POST',
     payload: { token: tokenFromEmail(mail.calls[0]!) },
+    remoteAddress,
     url: '/api/account/email/verify/confirm',
   });
   expect(confirm.statusCode).toBe(204);
@@ -497,6 +498,110 @@ describe.skipIf(!app || !store)('account recovery API with PostgreSQL', () => {
       url: '/api/account/reauth',
     });
     expect(right.statusCode).toBe(204);
+  });
+
+  it('bounds password checks across login sources without blocking another account', async () => {
+    const email = 'account-limit@example.com';
+    await registerVerified(email);
+    for (let i = 0; i < 19; i++) {
+      const response = await app!.inject({
+        method: 'POST',
+        payload: {
+          email: i % 2 ? email.toUpperCase() : email,
+          password: 'incorrect password',
+        },
+        remoteAddress: `127.0.5.${i + 1}`,
+        url: '/api/auth/login',
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const limited = await app!.inject({
+      method: 'POST',
+      payload: { email, password: 'first password value' },
+      remoteAddress: '127.0.5.100',
+      url: '/api/auth/login',
+    });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toEqual({ error: 'Too many requests' });
+    const unrelated = await registerVerified('account-limit-other@example.com');
+    expect(unrelated.csrf).toBeTruthy();
+  });
+
+  it('bounds aggregate login checks at the source while another source remains usable', async () => {
+    const email = 'source-limit@example.com';
+    await registerVerified(email);
+    for (let i = 0; i < 60; i++) {
+      const response = await app!.inject({
+        method: 'POST',
+        payload: {
+          email: `synthetic-source-${i}@example.com`,
+          password: 'incorrect password',
+        },
+        remoteAddress: '127.0.6.50',
+        url: '/api/auth/login',
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const limited = await app!.inject({
+      method: 'POST',
+      payload: { email, password: 'first password value' },
+      remoteAddress: '127.0.6.50',
+      url: '/api/auth/login',
+    });
+    expect(limited.statusCode).toBe(429);
+    const allowed = await app!.inject({
+      method: 'POST',
+      payload: { email, password: 'first password value' },
+      remoteAddress: '127.0.6.51',
+      url: '/api/auth/login',
+    });
+    expect(allowed.statusCode).toBe(200);
+  });
+
+  it('applies reauthentication limits across the same userâ€™s sessions', async () => {
+    const email = 'reauth-shared-limit@example.com';
+    const first = await registerVerified(email);
+    async function anotherSession(ip: string) {
+      const response = await app!.inject({
+        method: 'POST',
+        payload: { email, password: 'first password value' },
+        remoteAddress: ip,
+        url: '/api/auth/login',
+      });
+      expect(response.statusCode).toBe(200);
+      return sessionCookies(response.headers);
+    }
+    const second = await anotherSession('127.0.7.1');
+    const third = await anotherSession('127.0.7.2');
+    const checkPassword = (
+      session: typeof first,
+      ip: string,
+      password: string,
+    ) =>
+      app!.inject({
+        headers: { cookie: session.cookie, 'x-csrf-token': session.csrf },
+        method: 'POST',
+        payload: { password },
+        remoteAddress: ip,
+        url: '/api/account/reauth',
+      });
+    for (const session of [first, second]) {
+      for (let i = 0; i < 5; i++) {
+        expect(
+          (await checkPassword(session, '127.0.7.3', 'incorrect password'))
+            .statusCode,
+        ).toBe(401);
+      }
+    }
+    expect(
+      (await checkPassword(third, '127.0.7.4', 'first password value'))
+        .statusCode,
+    ).toBe(429);
+    const separate = await registerVerified('reauth-shared-other@example.com');
+    expect(
+      (await checkPassword(separate, '127.0.7.4', 'first password value'))
+        .statusCode,
+    ).toBe(204);
   });
 
   it('refuses password reauthentication for a Google-only session', async () => {

@@ -1,15 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { pairingCodeFromScan } from './app-navigation';
+import './PairingCodeScanner.css';
 
 export function PairingCodeScanner({
   parse = pairingCodeFromScan,
   onCode,
   onClose,
+  closeLabel = 'Close scanner',
 }: {
   parse?: (text: string) => string | null;
   onCode: (code: string) => void;
   onClose: () => void;
+  closeLabel?: string;
 }) {
   // Opening the details panel also re-renders its parent. A new inline callback
   // must not open a second stream while the first permission dialog is pending.
@@ -50,9 +53,7 @@ export function PairingCodeScanner({
         if (disposed) stop();
       } catch {
         if (!disposed)
-          setMessage(
-            'Could not open the scanner. Enter the code above instead.',
-          );
+          setMessage('Could not open the scanner. Enter the code instead.');
       }
     })();
     return () => {
@@ -63,16 +64,19 @@ export function PairingCodeScanner({
 
   return (
     <div className="pairing-scanner">
-      <video
-        ref={videoRef}
-        autoPlay
-        muted
-        playsInline
-        aria-label="Pairing QR code scanner"
-      />
       <p role="status">{message}</p>
+      <div className="pairing-scanner-preview">
+        <video
+          ref={videoRef}
+          autoPlay
+          muted
+          playsInline
+          aria-label="Pairing QR code scanner"
+        />
+        <span className="pairing-scanner-guide" aria-hidden="true" />
+      </div>
       <button className="btn secondary" type="button" onClick={onClose}>
-        Close scanner
+        {closeLabel}
       </button>
     </div>
   );

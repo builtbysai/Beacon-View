@@ -48,6 +48,7 @@ const environmentSchema = z
       .url()
       .default('ws://127.0.0.1:3000/api/signaling'),
     ALLOW_INSECURE_LOCAL_DEV: booleanFromEnvironment.default(false),
+    PASSKEYS_ENABLED: booleanFromEnvironment.optional(),
     // Networks whose X-Forwarded-For header is believed (a comma-separated list
     // of addresses or CIDR ranges). Empty means the socket address is the
     // client. Production lists the private network Caddy connects from; the
@@ -143,6 +144,27 @@ const environmentSchema = z
       .optional(),
   })
   .superRefine((config, context) => {
+    if (config.PASSKEYS_ENABLED) {
+      const origin = new URL(config.WEB_ORIGIN);
+      const localFixture =
+        config.NODE_ENV !== 'production' &&
+        origin.protocol === 'http:' &&
+        origin.hostname === 'localhost';
+      if (
+        origin.origin !== config.WEB_ORIGIN ||
+        (origin.protocol !== 'https:' && !localFixture) ||
+        (config.NODE_ENV === 'production' &&
+          origin.hostname !== 'beacon.builtbysai.com' &&
+          origin.hostname !== 'beacon-view-stage.builtbysai.com')
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['WEB_ORIGIN'],
+          message:
+            'Passkeys require the exact configured HTTPS Beacon origin (or localhost for a test fixture)',
+        });
+      }
+    }
     const insecureTransport =
       new URL(config.PUBLIC_BACKEND_ORIGIN).protocol !== 'https:' ||
       new URL(config.WEB_ORIGIN).protocol !== 'https:' ||

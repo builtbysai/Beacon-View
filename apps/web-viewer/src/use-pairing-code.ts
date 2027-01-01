@@ -2,18 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
+import { pairingTime } from './pairing-time';
 
 interface PairingCodeState {
   code: string;
   /** The code ran out; a new one is needed. */
   expired: boolean;
+  expiresAt: number;
   busy: boolean;
   error: string;
   /** "9:42" until it expires. */
   remaining: string;
   /** Creates a fresh one-time code (the old one stops mattering when it expires). */
   create: () => void;
-  cancel: () => Promise<void>;
+  cancel: () => Promise<boolean>;
 }
 
 function revoke(id: string) {
@@ -83,7 +85,7 @@ export function usePairingCode(): PairingCodeState {
   }, [code]);
 
   async function cancel() {
-    if (!active.current || busy) return;
+    if (!active.current || busy) return false;
     setBusy(true);
     setError('');
     try {
@@ -91,21 +93,24 @@ export function usePairingCode(): PairingCodeState {
       active.current = '';
       setCode('');
       setExpiresAt(0);
+      return true;
     } catch {
       setError('Could not cancel. The code may still work until it expires.');
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  const seconds = Math.max(0, Math.round((expiresAt - now) / 1_000));
+  const time = pairingTime(expiresAt, Math.max(now, Date.now()));
   return {
     cancel,
     busy,
     code,
     create,
     error,
-    expired: Boolean(code) && seconds === 0,
-    remaining: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    expired: Boolean(code) && time.expired,
+    expiresAt,
+    remaining: time.remaining,
   };
 }

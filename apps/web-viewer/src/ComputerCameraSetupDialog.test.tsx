@@ -116,7 +116,7 @@ describe('ComputerCameraSetupDialog', () => {
     render(<ComputerCameraSetupDialog onDismiss={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Create setup' }));
     expect(
-      await screen.findByRole('button', { name: 'Create a new setup' }),
+      await screen.findByRole('button', { name: 'Get a new code' }),
     ).toBeVisible();
   });
 });

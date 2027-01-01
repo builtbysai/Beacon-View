@@ -915,7 +915,7 @@ export function BrowserCameraMode({
 
   registerAndStartRef.current = registerAndStart;
 
-  function stop() {
+  function stop(reason: 'user-stop' | 'cleanup' = 'cleanup') {
     if (clip.state.status === 'starting' || clip.state.status === 'recording')
       clip.abort('Camera Mode stopped.');
     intent.current = null;
@@ -924,7 +924,7 @@ export function BrowserCameraMode({
     leaveCamera();
     startGeneration.current += 1;
     pendingSource.current = null;
-    producerRef.current?.stop();
+    producerRef.current?.stop(reason);
     producerRef.current = null;
     releaseStream();
     activeSourceKey.current = null;
@@ -1105,7 +1105,7 @@ export function BrowserCameraMode({
             <button
               className="broadcast-stop"
               aria-label="Stop Camera Mode"
-              onClick={stop}
+              onClick={() => stop('user-stop')}
               type="button"
             >
               <Icon name="camera" /> Stop camera

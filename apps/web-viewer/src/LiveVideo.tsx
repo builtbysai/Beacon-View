@@ -92,7 +92,8 @@ type ServerMessage =
       reason?: 'busy' | 'not_allowed';
       type: 'talk-state';
     }
-  | { code: string; type: 'error' | 'peer-left' };
+  | { code: string; type: 'error' }
+  | { code: string; connectionId: string; type: 'peer-left' };
 
 const FILL_KEY = 'beacon.live.fill';
 function readFill(): boolean {
@@ -481,7 +482,9 @@ export function LiveVideo({
         ? 'Recording canceled because camera access changed.'
         : sleep.expired
           ? 'Recording stopped because the sleep timer finished.'
-          : 'Recording stopped because the connection to the camera was lost.',
+          : status === 'camera stopped'
+            ? 'Recording stopped because the camera stopped sharing.'
+            : 'Recording stopped because the connection to the camera was lost.',
     );
   }, [clip, status, sleep.expired, privacyMode, canRecord]);
 
@@ -599,7 +602,7 @@ export function LiveVideo({
       15_000,
     );
 
-    function cleanup() {
+    function cleanup(notifyPeer = true) {
       active = false;
       renderEpoch.current += 1;
       playbackGeneration.current += 1;
@@ -616,7 +619,7 @@ export function LiveVideo({
       qualityTimer.current = null;
       previousBytes.current = null;
       const connectionId = connectionIdRef.current;
-      if (connectionId && socket.readyState === WebSocket.OPEN) {
+      if (notifyPeer && connectionId && socket.readyState === WebSocket.OPEN) {
         socket.send(JSON.stringify({ connectionId, type: 'disconnect' }));
       }
       socket.close();
@@ -629,7 +632,7 @@ export function LiveVideo({
       pendingIce.current = [];
     }
 
-    function fail(reason: ConnectionFailure) {
+    function fail(reason: ConnectionFailure, notifyPeer = true) {
       if (
         !active ||
         completed ||
@@ -637,7 +640,15 @@ export function LiveVideo({
       )
         return;
       completed = true;
-      cleanup();
+      cleanup(notifyPeer);
+      if (reason === 'camera stopped') {
+        retryCount.current = 0;
+        setRetryDisplay(0);
+        setTalkState('idle');
+        setListening(false);
+        setCameraSound(null);
+        setQuality(null);
+      }
       const nextRetry = retryCount.current;
       if (mayRetry(reason)) {
         retryCount.current += 1;
@@ -661,6 +672,18 @@ export function LiveVideo({
         return;
       }
       if (message.type === 'error' || message.type === 'peer-left') {
+        if (
+          message.type === 'peer-left' &&
+          message.connectionId !== connectionIdRef.current
+        )
+          return;
+        if (message.code === 'camera_stopped') {
+          // A peer-left must match this session; an admission rejection may
+          // describe a recent explicit stop only before a peer is admitted.
+          if (message.type === 'peer-left' || connectionIdRef.current === null)
+            fail('camera stopped', false);
+          return;
+        }
         fail(
           message.code === 'camera_unavailable' ||
             message.code === 'camera_disconnected'
@@ -816,6 +839,7 @@ export function LiveVideo({
           ? limitVideoBitrate(created.sdp, cap)
           : created.sdp;
         await peer.setLocalDescription({ sdp: answerSdp, type: 'answer' });
+        if (!active || !generation.current.isCurrent(currentGeneration)) return;
         setCameraSound(
           peer
             .getTransceivers()
@@ -1422,7 +1446,15 @@ export function LiveVideo({
               {talkStatusText(talkState)}
             </p>
           )}
-          {canReconnect && <button onClick={reconnect}>Reconnect</button>}
+          {canReconnect && (
+            <button
+              className="live-reconnect-action"
+              onClick={reconnect}
+              type="button"
+            >
+              {status === 'camera stopped' ? 'Try again' : 'Reconnect'}
+            </button>
+          )}
         </div>
       )}
       {compact && (
@@ -1447,7 +1479,7 @@ export function LiveVideo({
             status !== 'connecting' &&
             status !== 'reconnecting' && (
               <button className="link" onClick={reconnect} type="button">
-                Retry
+                {status === 'camera stopped' ? 'Try again' : 'Retry'}
               </button>
             )}
         </div>

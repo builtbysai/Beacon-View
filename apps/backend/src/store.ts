@@ -7,6 +7,7 @@ import type { CameraUseCase, MotionPreset } from './camera-use-case.js';
 import { PostgresMotionRepository } from './postgres-motion-repository.js';
 import { PostgresAuditRepository } from './postgres-audit-repository.js';
 import { PostgresAccountRepository } from './postgres-account-repository.js';
+import { PostgresPasskeyRepository } from './postgres-passkey-repository.js';
 import { PostgresDeviceRepository } from './postgres-device-repository.js';
 import { PostgresPairingRepository } from './postgres-pairing-repository.js';
 import { PostgresSessionRepository } from './postgres-session-repository.js';
@@ -79,6 +80,7 @@ export class PostgresStore implements MilestoneStore {
   readonly pool: Pool;
   private readonly auditRepository: PostgresAuditRepository;
   private readonly accounts: PostgresAccountRepository;
+  readonly passkeys: PostgresPasskeyRepository;
   private readonly devices: PostgresDeviceRepository;
   private readonly motion: PostgresMotionRepository;
   private readonly pairing: PostgresPairingRepository;
@@ -97,6 +99,7 @@ export class PostgresStore implements MilestoneStore {
     googleDriveTokenEncryptionKey?: string,
   ) {
     this.pool = new Pool({ connectionString: databaseUrl, max: 10 });
+    this.passkeys = new PostgresPasskeyRepository(this.pool);
     this.notifications = new PostgresNotificationRepository(
       this.pool,
       notificationKeys
@@ -965,7 +968,10 @@ export class PostgresStore implements MilestoneStore {
   }
 
   async purgeExpiredCredentials(now: Date): Promise<Record<string, number>> {
-    return this.sessions.purgeExpired(now);
+    return {
+      ...(await this.sessions.purgeExpired(now)),
+      passkeyCeremonies: await this.passkeys.purgeExpiredCeremonies(now),
+    };
   }
 
   async listAccessHistory(
@@ -1240,6 +1246,23 @@ export class PostgresStore implements MilestoneStore {
     now: Date;
   }): Promise<{ publicDeviceId: string; householdId: string } | null> {
     return this.devices.rotateCredential(input);
+  }
+
+  async prepareDeviceCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'> {
+    return this.devices.prepareCredentialRotation(input);
+  }
+
+  async commitDeviceCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean> {
+    return this.devices.commitCredentialRotation(input);
   }
 
   async findCameraForDeviceCredential(

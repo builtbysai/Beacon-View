@@ -59,16 +59,21 @@ async function reportRecordingFailure(
 async function uploadThumbnail(
   recordingId: string,
   stream: MediaStream,
+  signal: AbortSignal,
 ): Promise<void> {
   try {
     const frame = await captureFrameAsJpeg(stream);
+    if (signal.aborted) return;
     const encrypted = await encryptClip(frame);
+    const checksumSha256 = await sha256Hex(encrypted.blob);
+    if (signal.aborted) return;
     const session = await request<{ uploadUrl: string }>(
       `/api/recordings/${recordingId}/thumbnail-upload-session`,
       {
+        signal,
         body: JSON.stringify({
           byteSize: encrypted.blob.size,
-          checksumSha256: await sha256Hex(encrypted.blob),
+          checksumSha256,
           mimeType: 'image/jpeg',
           encryption: {
             dataKey: encrypted.dataKey,
@@ -79,11 +84,15 @@ async function uploadThumbnail(
         method: 'POST',
       },
     );
+    if (signal.aborted) return;
     const providerFileId = await uploadClipToDrive(
       session.uploadUrl,
       encrypted.blob,
+      signal,
     );
+    if (signal.aborted) return;
     await request(`/api/recordings/${recordingId}/thumbnail-complete`, {
+      signal,
       body: JSON.stringify({ providerFileId }),
       method: 'POST',
     });
@@ -144,6 +153,8 @@ export function useClipRecorder(
   const pendingRef = useRef<PendingUpload | null>(null);
   // Admission may arrive after Stop, unmount or a camera change.
   const pendingStart = useRef<symbol | null>(null);
+  const access = useRef<string | null>(null);
+  const thumbnail = useRef<AbortController | null>(null);
   const attemptingRef = useRef(false);
   // The recording's own video track, watched for an unexpected 'ended'
   // event (permission revoked, camera closed by the OS, connection torn
@@ -251,6 +262,8 @@ export function useClipRecorder(
    * surfaces `message` as the failure reason instead of failing quietly. */
   const abort = useCallback(
     (message: string) => {
+      thumbnail.current?.abort();
+      thumbnail.current = null;
       const recorder = recorderRef.current;
       const recordingId = recordingIdRef.current;
       if (pendingStart.current) {
@@ -281,8 +294,12 @@ export function useClipRecorder(
   );
 
   useLayoutEffect(() => {
-    if (!allowed) abort('Recording canceled because camera access changed.');
-  }, [allowed, abort]);
+    access.current = allowed ? cameraId : null;
+    return () => {
+      access.current = null;
+      abort('Recording canceled because camera access changed.');
+    };
+  }, [allowed, cameraId, abort]);
 
   const working = ['starting', 'recording', 'uploading'].includes(state.status);
   useEffect(() => (working ? markBusy('clip') : undefined), [working]);
@@ -340,7 +357,7 @@ export function useClipRecorder(
   const start = useCallback(
     (stream: MediaStream) => {
       if (
-        !allowed ||
+        access.current !== cameraId ||
         pendingStart.current ||
         recorderRef.current ||
         pendingRef.current ||
@@ -371,7 +388,13 @@ export function useClipRecorder(
           recorderRef.current = recorder;
           recorder.start();
           pendingStart.current = null;
-          void uploadThumbnail(created.recording.id, stream);
+          thumbnail.current?.abort();
+          thumbnail.current = new AbortController();
+          void uploadThumbnail(
+            created.recording.id,
+            stream,
+            thumbnail.current.signal,
+          );
           const track =
             typeof stream.getVideoTracks === 'function'
               ? stream.getVideoTracks()[0]
@@ -413,7 +436,7 @@ export function useClipRecorder(
         }
       })();
     },
-    [abort, allowed, cameraId, detachTrackWatch, state.status, stop],
+    [abort, cameraId, detachTrackWatch, state.status, stop],
   );
 
   const reset = useCallback(() => {
@@ -434,29 +457,6 @@ export function useClipRecorder(
     if (!pending || attemptingRef.current) return;
     void attemptUpload(pending);
   }, [attemptUpload]);
-
-  useLayoutEffect(() => {
-    setState((current) =>
-      current.status === 'starting' && !pendingStart.current
-        ? { status: 'idle', elapsedMs: 0, error: '' }
-        : current,
-    );
-    return () => {
-      pendingStart.current = null;
-    };
-  }, [cameraId]);
-
-  useLayoutEffect(
-    () => () => {
-      clearTimers();
-      detachTrackWatch();
-      recorderRef.current?.discard();
-      const pending = pendingRef.current;
-      if (pending && !attemptingRef.current)
-        void reportRecordingFailure(pending.recordingId, 'abandoned');
-    },
-    [clearTimers, detachTrackWatch],
-  );
 
   return {
     abort,

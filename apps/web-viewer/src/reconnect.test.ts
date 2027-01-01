@@ -14,13 +14,14 @@ describe('viewer reconnect policy', () => {
     expect(retryDelay(20, 1)).toBe(20_000);
   });
 
-  it('keeps retrying transient failures but never retries lost authorization', () => {
+  it('keeps retrying transient failures but not lost authorization or confirmed Stop', () => {
     expect(FAST_RETRIES).toBe(5);
     expect(mayRetry('signaling unavailable')).toBe(true);
     expect(mayRetry('camera offline')).toBe(true);
     expect(mayRetry('connection timed out')).toBe(true);
     expect(mayRetry('ICE failed')).toBe(true);
     expect(mayRetry('authorization lost')).toBe(false);
+    expect(mayRetry('camera stopped')).toBe(false);
   });
 
   it('invalidates stale sockets and scheduled retries', () => {

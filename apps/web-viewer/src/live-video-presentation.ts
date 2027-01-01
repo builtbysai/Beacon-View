@@ -34,6 +34,13 @@ export function liveOverlay(
       detail: 'The secure connection is ready. Waiting for the first frame.',
     };
   }
+  if (status === 'camera stopped') {
+    return {
+      title: 'Camera stopped sharing',
+      detail:
+        'Live video was stopped on the camera device. Try again after sharing resumes.',
+    };
+  }
   if (status === 'privacy on') {
     return {
       title: 'Privacy is on',

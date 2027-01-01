@@ -70,3 +70,20 @@ describe('app downloads', () => {
     expect(formatSize(1_500_000_000)).toBe('1.5 GB');
   });
 });
+
+it('retains both published Windows and Mac CPU architectures', () => {
+  const options = appOptions({
+    ...manifest,
+    files: [
+      ...manifest.files,
+      file('windows', 'installer', 'Beacon-arm64.exe', 'arm64'),
+      file('macos', 'dmg', 'Beacon-x64.dmg', 'x64'),
+      file('macos', 'dmg', 'Beacon-arm64.dmg', 'arm64'),
+    ],
+  });
+  for (const platform of ['windows', 'macos']) {
+    const option = options.find((entry) => entry.id === platform);
+    expect(option?.file?.arch).toBe('x64');
+    expect(option?.alternate?.arch).toBe('arm64');
+  }
+});

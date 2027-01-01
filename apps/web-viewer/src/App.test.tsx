@@ -44,6 +44,86 @@ class TestSocket {
 }
 
 describe('App', () => {
+  it.each([
+    undefined,
+    { id: 'h', role: 'unexpected' },
+    { id: '', role: 'owner' },
+  ])(
+    'does not grant owner controls when household membership is missing or invalid (%j)',
+    async (invalidHousehold) => {
+      let household: unknown = invalidHousehold;
+      const fetch = vi.fn((path: string) =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve(
+              path === '/api/auth/me'
+                ? { user: { id: 'u', email: 'member@example.com' }, household }
+                : path === '/api/cameras'
+                  ? { cameras: [] }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+          ok: true,
+          status: 200,
+        }),
+      );
+      vi.stubGlobal('fetch', fetch);
+      render(<App />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Your household could not be loaded.',
+      );
+      expect(
+        screen.queryByRole('button', { name: 'Add a device' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Toggle Sidebar' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Sign out' }),
+      ).toBeInTheDocument();
+      household = { id: 'h', role: 'viewer' };
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findAllByRole('button', { name: 'Toggle Sidebar' });
+      expect(
+        screen.queryByRole('button', { name: 'Add a device' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('fails closed if a signed-in owner refresh returns no household', async () => {
+    let household: unknown = { id: 'h', role: 'owner' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string) =>
+        Promise.resolve({
+          json: () =>
+            Promise.resolve(
+              path === '/api/auth/me'
+                ? { user: { id: 'u', email: 'owner@example.com' }, household }
+                : path === '/api/cameras'
+                  ? { cameras: [] }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+          ok: true,
+          status: 200,
+        }),
+      ),
+    );
+    render(<App />);
+    await screen.findAllByRole('button', { name: 'Toggle Sidebar' });
+    household = undefined;
+    fireEvent(window, new Event('focus'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your household could not be loaded.',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Toggle Sidebar' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('offers a retry instead of “Add your first device” when cameras fail to load', async () => {
     localStorage.setItem('beacon.splash.seen.v1', 'true');
     let camerasFail = true;
@@ -169,7 +249,7 @@ describe('App', () => {
 
     expect(
       await screen.findByRole('heading', {
-        name: 'Open this link on your camera phone.',
+        name: 'Connect this device as a camera.',
       }),
     ).toBeVisible();
     expect(screen.getByLabelText('Pairing code ABCD234567')).toHaveTextContent(
@@ -187,6 +267,7 @@ describe('App', () => {
         .mockResolvedValueOnce({
           json: () =>
             Promise.resolve({
+              household: { id: 'household-1', role: 'owner' },
               user: { email: 'owner@example.com', id: '1' },
             }),
           ok: true,
@@ -222,55 +303,51 @@ describe('App', () => {
     expect(document.title).toBe('Cameras · Beacon');
   });
 
-  it('remembers a skipped guide only for the current account and keeps setup available', async () => {
-    function mount(id: string) {
-      vi.stubGlobal('WebSocket', TestSocket);
-      vi.stubGlobal(
-        'fetch',
-        vi
-          .fn()
-          .mockResolvedValueOnce({
-            json: () =>
-              Promise.resolve({
-                user: { email: 'owner@example.com', id },
-              }),
-            ok: true,
-            status: 200,
-          })
-          .mockResolvedValueOnce({
-            json: () => Promise.resolve({ cameras: [] }),
-            ok: true,
-            status: 200,
-          })
-          .mockResolvedValueOnce({
-            json: () => Promise.resolve({ devices: [] }),
-            ok: true,
-            status: 200,
-          }),
-      );
-
-      return render(<App />);
-    }
-    const first = mount('owner-a');
-    const skip = await screen.findByRole('button', { name: 'Skip guide' });
-    expect(
-      screen.queryByRole('button', { name: 'Add a device' }),
-    ).not.toBeInTheDocument();
-    skip.focus();
-    fireEvent.click(skip);
-    expect(
-      screen.getByRole('button', { name: 'Show setup guide' }),
-    ).toHaveFocus();
-    first.unmount();
-    const refreshed = mount('owner-a');
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Show setup guide' }),
+  it('keeps first-device setup to a single action, with the guide in Settings', async () => {
+    vi.stubGlobal('WebSocket', TestSocket);
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        const responses: Record<string, object> = {
+          '/api/auth/me': {
+            household: { id: 'h', role: 'owner' },
+            user: { email: 'owner@example.com', id: 'u' },
+          },
+          '/api/cameras': { cameras: [] },
+          '/api/devices': { devices: [] },
+          '/api/account/households': { households: [] },
+          '/api/household/sharing': { invitations: [], members: [] },
+          '/api/household/guest-links': { guestLinks: [] },
+          '/api/notification-preferences': { preferences: [] },
+          '/api/motion-retention': { days: 30 },
+          '/api/drive/status': { connected: false, configured: true },
+          '/api/account/sessions': { sessions: [] },
+          '/api/access-history': { events: [] },
+        };
+        return Promise.resolve({
+          json: () => Promise.resolve(responses[url] ?? {}),
+          ok: true,
+          status: 200,
+        });
+      }),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Skip guide' }));
-    refreshed.unmount();
-    mount('owner-b');
-    await screen.findByRole('button', { name: 'Skip guide' });
-    fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
+    render(<App />);
+    const add = await screen.findByRole('button', { name: 'Add device' });
+    expect(
+      screen.queryByRole('button', { name: /setup guide|skip guide/i }),
+    ).toBeNull();
+    expect(screen.queryByText('Device setup guide')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
+    fireEvent.click(add);
+    expect(window.location.pathname).toBe('/camera-mode');
+    window.history.pushState({}, '', '/settings');
+    fireEvent(window, new PopStateEvent('popstate'));
+    expect(await screen.findByText('Device setup guide')).toBeVisible();
+    const household = document.getElementById('household')!;
+    fireEvent.click(
+      within(household).getByRole('button', { name: 'Add device' }),
+    );
     expect(window.location.pathname).toBe('/camera-mode');
   });
 
@@ -314,6 +391,19 @@ describe('App', () => {
     const fetchMock = vi
       .fn<(url: string, init?: RequestInit) => Promise<unknown>>()
       .mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/api/household/invitations/preview') {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({
+                invitedEmail: 'member@example.com',
+                invitedBy: 'Fixture owner',
+                access: 'View shared cameras',
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              }),
+          });
+        }
         if (url === '/api/household/invitations/accept') {
           expect(init?.body).toBe(
             JSON.stringify({ token: 'invite-token-abc' }),
@@ -362,6 +452,7 @@ describe('App', () => {
       '/api/household/invitations/accept',
       expect.anything(),
     );
+    await waitFor(() => expect(join).toBeEnabled());
     fireEvent.click(join);
 
     expect(await screen.findByText('You joined the household.')).toBeVisible();
@@ -379,6 +470,132 @@ describe('App', () => {
     expect(window.sessionStorage.getItem('beacon_pending_invite')).toBeNull();
   });
 
+  it.each([
+    { status: 400, wrongAccount: false },
+    { status: 200, wrongAccount: true },
+  ])(
+    'blocks join when the invitation is unavailable or belongs to another account',
+    async ({ status, wrongAccount }) => {
+      window.sessionStorage.setItem('beacon_pending_invite', 'fixture-invite');
+      const validDetails = {
+        invitedEmail: wrongAccount
+          ? 'someone-else@example.com'
+          : 'member@example.com',
+        invitedBy: 'Fixture owner',
+        access: 'View shared cameras',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      const fetchMock = vi.fn((url: string) =>
+        Promise.resolve({
+          ok:
+            url === '/api/household/invitations/preview'
+              ? status === 200
+              : true,
+          status: url === '/api/household/invitations/preview' ? status : 200,
+          json: () =>
+            Promise.resolve(
+              url === '/api/auth/me'
+                ? {
+                    household: { id: 'h', role: 'viewer' },
+                    user: { id: 'u', email: 'member@example.com' },
+                  }
+                : url === '/api/household/invitations/preview'
+                  ? status === 200
+                    ? validDetails
+                    : { error: 'Invitation unavailable' }
+                  : url === '/api/cameras'
+                    ? { cameras: [] }
+                    : { devices: [] },
+            ),
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      render(<App />);
+      expect(
+        await screen.findByRole('heading', { name: 'Invitation unavailable' }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Join household' }),
+      ).not.toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalledWith(
+        '/api/household/invitations/accept',
+        expect.anything(),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(
+        screen.queryByRole('heading', { name: 'Invitation unavailable' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it('requires a verified preview, allows retry after a temporary error and never auto-accepts', async () => {
+    window.sessionStorage.setItem('beacon_pending_invite', 'fixture-invite');
+    let resolvePreview: ((value: unknown) => void) | undefined;
+    let previewCalls = 0;
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/household/invitations/preview') {
+        previewCalls += 1;
+        if (previewCalls === 1)
+          return new Promise((resolve) => {
+            resolvePreview = resolve;
+          });
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve({
+              invitedEmail: 'member@example.com',
+              invitedBy: 'Fixture owner',
+              access: 'View shared cameras',
+              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () =>
+          Promise.resolve(
+            url === '/api/auth/me'
+              ? {
+                  household: { id: 'h', role: 'viewer' },
+                  user: { id: 'u', email: 'member@example.com' },
+                }
+              : url === '/api/cameras'
+                ? { cameras: [] }
+                : { devices: [] },
+          ),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(
+      await screen.findByRole('button', { name: 'Join household' }),
+    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Not now' })).toBeEnabled();
+    act(() => {
+      resolvePreview?.({
+        ok: false,
+        status: 503,
+        json: () => Promise.resolve({ error: 'Temporary failure' }),
+      });
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Try again' }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: 'Join household' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('button', { name: 'Join household' }),
+    ).toBeEnabled();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/household/invitations/accept',
+      expect.anything(),
+    );
+  });
+
   it('keeps trust readable when reached with an active household session', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal(
@@ -390,7 +607,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { id: 'owner', email: 'owner@example.com' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { id: 'owner', email: 'owner@example.com' },
+                  }
                 : url === '/api/cameras'
                   ? { cameras: [] }
                   : { devices: [] },
@@ -410,6 +630,9 @@ describe('App', () => {
       }),
     ).toBeVisible();
     expect(screen.queryByText('Welcome to Beacon')).not.toBeInTheDocument();
+    expect(
+      screen.getAllByRole('link', { name: 'Back to Settings' })[0],
+    ).toHaveAttribute('href', '/settings?section=privacy');
   });
 
   it('prevents duplicate password submissions and recovers after an error', async () => {
@@ -465,7 +688,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { id: 'owner', email: 'owner@example.com' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { id: 'owner', email: 'owner@example.com' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : {
@@ -512,7 +738,10 @@ describe('App', () => {
       .fn()
       .mockResolvedValueOnce({
         json: () =>
-          Promise.resolve({ user: { email: 'owner@example.com', id: '1' } }),
+          Promise.resolve({
+            household: { id: 'household-1', role: 'owner' },
+            user: { email: 'owner@example.com', id: '1' },
+          }),
         ok: true,
         status: 200,
       })
@@ -568,8 +797,8 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
     fireEvent.click(
       await screen.findByRole(
-        'radio',
-        { name: /Phone or tablet/i },
+        'button',
+        { name: /Another device/i },
         { timeout: 8_000 },
       ),
     );
@@ -600,6 +829,7 @@ describe('App', () => {
       .mockResolvedValueOnce({
         json: () =>
           Promise.resolve({
+            household: { id: 'household-1', role: 'owner' },
             user: { email: 'owner@example.com', id: 'owner' },
           }),
         ok: true,
@@ -779,6 +1009,7 @@ describe('App', () => {
           return Promise.resolve({
             json: () =>
               Promise.resolve({
+                household: { id: 'household-1', role: 'owner' },
                 user: { email: 'owner@example.com', id: 'owner' },
               }),
             ok: true,
@@ -857,7 +1088,10 @@ describe('App', () => {
         .fn()
         .mockResolvedValueOnce({
           json: () =>
-            Promise.resolve({ user: { email: 'owner@example.com', id: '1' } }),
+            Promise.resolve({
+              household: { id: 'household-1', role: 'owner' },
+              user: { email: 'owner@example.com', id: '1' },
+            }),
           ok: true,
           status: 200,
         })
@@ -944,9 +1178,9 @@ describe('App', () => {
     });
     expect(await screen.findByText('Kitchen phone')).toBeVisible();
 
-    expect(window.localStorage.getItem('beacon_motion_filters_1_:time')).toBe(
-      '24',
-    );
+    expect(
+      window.localStorage.getItem('beacon_motion_filters_1_household-1:time'),
+    ).toBe('24');
     fireEvent.click(
       screen.getByRole('button', { name: 'Clear motion history' }),
     );
@@ -965,7 +1199,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { email: 'owner@example.com', id: '1' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { email: 'owner@example.com', id: '1' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : url === '/api/drive/status'
@@ -1034,6 +1271,92 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/events');
   });
 
+  it.each(['owner', 'admin', 'viewer', 'guest'] as const)(
+    'makes connection diagnostics discoverable only for %s according to the existing role policy',
+    async (role) => {
+      vi.stubGlobal('WebSocket', TestSocket);
+      vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
+      const fetch = vi.fn((url: string) => {
+        const responses: Record<string, object> = {
+          '/api/auth/me': {
+            household: { id: 'h', role },
+            user: { email: 'member@example.com', id: 'u' },
+          },
+          '/api/cameras': { cameras: [] },
+          '/api/devices': { devices: [] },
+          '/api/account/households': { households: [] },
+          '/api/household/sharing': { invitations: [], members: [] },
+          '/api/household/guest-links': { guestLinks: [] },
+          '/api/notification-preferences': { preferences: [] },
+          '/api/motion-retention': { days: 30 },
+          '/api/drive/status': {
+            connected: false,
+            configured: true,
+            recordingsConnected: false,
+          },
+          '/api/account/sessions': { sessions: [] },
+          '/api/access-history': { events: [] },
+          '/api/diagnostics': { cameras: [], devices: [] },
+        };
+        return Promise.resolve({
+          json: () => Promise.resolve(responses[url] ?? {}),
+          ok: true,
+          status: 200,
+        });
+      });
+      vi.stubGlobal('fetch', fetch);
+      window.history.replaceState({}, '', '/settings');
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Viewing' });
+      expect(Boolean(screen.queryByText('Device setup guide'))).toBe(
+        role === 'owner' || role === 'admin',
+      );
+      expect(fetch.mock.calls.some(([url]) => url === '/api/diagnostics')).toBe(
+        false,
+      );
+      if (role === 'owner' || role === 'admin') {
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Check connection' }),
+        );
+        expect(
+          await screen.findByRole('heading', {
+            name: 'Connection details',
+            level: 2,
+          }),
+        ).toBeVisible();
+        expect(await screen.findByText('No devices connected.')).toBeVisible();
+        expect(window.location.pathname).toBe('/diagnostics');
+        expect(
+          fetch.mock.calls.some(([url]) => url === '/api/diagnostics'),
+        ).toBe(true);
+        window.history.back();
+        await screen.findByRole('heading', { name: 'Viewing' });
+        expect(window.location.pathname).toBe('/settings');
+      } else {
+        expect(
+          screen.queryByRole('button', { name: 'Check connection' }),
+        ).toBeNull();
+        window.history.pushState({}, '', '/diagnostics');
+        fireEvent(window, new PopStateEvent('popstate'));
+        expect(
+          await screen.findByText(
+            /Connection details are available to household owners and admins/,
+          ),
+        ).toBeVisible();
+        expect(
+          fetch.mock.calls.some(([url]) => url === '/api/diagnostics'),
+        ).toBe(false);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Back to settings' }),
+        );
+        await screen.findByRole('heading', { name: 'Viewing' });
+        expect(window.location.pathname + window.location.search).toBe(
+          '/settings?section=viewing',
+        );
+      }
+    },
+  );
+
   it('tracks the active Settings section in the URL so browser back steps between them', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
@@ -1044,7 +1367,10 @@ describe('App', () => {
           json: () =>
             Promise.resolve(
               url === '/api/auth/me'
-                ? { user: { email: 'owner@example.com', id: '1' } }
+                ? {
+                    household: { id: 'household-1', role: 'owner' },
+                    user: { email: 'owner@example.com', id: '1' },
+                  }
                 : url === '/api/devices'
                   ? { devices: [] }
                   : url === '/api/account/households'
@@ -1089,6 +1415,16 @@ describe('App', () => {
     ).toBeVisible();
     expect(window.location.pathname + window.location.search).toBe('/settings');
 
+    expect(
+      within(
+        screen.getByRole('navigation', { name: 'Settings sections' }),
+      ).queryByRole('link', { name: /^Privacy$/ }),
+    ).toBeNull();
+    expect(
+      within(document.getElementById('account')!).getByRole('link', {
+        name: /Trust & privacy/,
+      }),
+    ).toHaveAttribute('href', '/trust?from=settings');
     fireEvent.click(await screen.findByRole('link', { name: /^Account$/ }));
     expect(window.location.pathname + window.location.search).toBe(
       '/settings?section=account',
@@ -1113,6 +1449,7 @@ describe('App', () => {
           return Promise.resolve({
             json: () =>
               Promise.resolve({
+                household: { id: 'household-1', role: 'owner' },
                 user: { email: 'owner@example.com', id: '1' },
               }),
             ok: true,

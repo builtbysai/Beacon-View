@@ -44,6 +44,14 @@ export function registerAccountRoutes(
         emailVerified: Boolean(user?.emailVerifiedAt),
         googleLinked: Boolean(user?.googleSubject),
         hasPassword: Boolean(user?.passwordHash),
+        ...(config.PASSKEYS_ENABLED && store.passkeys
+          ? {
+              hasPasskeys: await store.passkeys.hasActive(
+                session.userId,
+                new URL(config.WEB_ORIGIN).hostname,
+              ),
+            }
+          : {}),
         id: session.userId,
       },
       household: {

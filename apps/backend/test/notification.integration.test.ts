@@ -595,6 +595,19 @@ describe.skipIf(!store)('notification transport persistence', () => {
       expect(await alerts()).toBe(2);
     });
 
+    it('does not clear an alert episode just because a sensor becomes unknown', async () => {
+      const { alerts, report } = await watched();
+      await report(8, false, 'severe');
+      expect(await alerts()).toBe(2);
+      await report(null, null, 'severe');
+      await report(8, false, null);
+      await report(8, false, 'critical');
+      expect(await alerts()).toBe(2);
+      await report(80, true, 'moderate');
+      await report(8, false, 'severe');
+      expect(await alerts()).toBe(4);
+    });
+
     it('ignores health that has gone stale (the offline alert covers a silent camera)', async () => {
       const { alerts, report } = await watched();
       await report(5, false, 'critical', 11);

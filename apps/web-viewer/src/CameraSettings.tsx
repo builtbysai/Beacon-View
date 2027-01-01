@@ -96,8 +96,10 @@ export function CameraSettings({
           ? 'Online'
           : 'Offline';
   const health = deviceHealth(device, Date.now());
-  const warning =
-    healthy && health.low
+  const overheating = canManageSettings && healthy && health.hot;
+  const warning = overheating
+    ? 'The device reports high heat. Let it cool in a ventilated place before relying on live video.'
+    : healthy && health.low
       ? 'Battery is low. Connect this camera to power to keep it available.'
       : null;
   const needsReconnect =
@@ -206,7 +208,13 @@ export function CameraSettings({
               <Icon name="alert" />
             </span>
             <div>
-              <strong>{warning ? 'Low battery' : guidance.title}</strong>
+              <strong>
+                {overheating
+                  ? 'Device overheating'
+                  : warning
+                    ? 'Low battery'
+                    : guidance.title}
+              </strong>
               <p>{warning ?? guidance.summary}</p>
               {guidance.attention && (
                 <ol className="camera-recovery-steps">
@@ -359,6 +367,12 @@ export function CameraSettings({
               <dt>Power</dt>
               <dd>{health.power}</dd>
             </div>
+            {device.platform === 'android' && canManageSettings && (
+              <div>
+                <dt>Heat</dt>
+                <dd>{health.heat}</dd>
+              </div>
+            )}
             {device.platform === 'android' && (
               <div>
                 <dt>Health updated</dt>
