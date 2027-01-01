@@ -1,0 +1,36 @@
+.camera-shortcut-dialog {
+  overflow: auto;
+}
+.camera-shortcut-dialog p {
+  margin: 0;
+}
+.camera-shortcut-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--accent-base);
+  text-decoration: none;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow-wrap: anywhere;
+  cursor: grab;
+}
+.camera-shortcut-link svg {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+}
+.camera-shortcut-link:hover {
+  text-decoration: underline;
+}
+.camera-shortcut-status {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.camera-shortcut-url {
+  width: 100%;
+  min-width: 0;
+}

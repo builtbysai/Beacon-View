@@ -1,9 +1,11 @@
+import { rememberCameraShortcutReturn } from './camera-shortcut-return';
 import { PublicFrame } from './PublicFrame';
 import { useState, useEffect, type FormEvent } from 'react';
 import { androidApp, isAndroidApp } from './android-shell';
 import { ApiError, request } from './api';
 import { Icon } from './Icon';
 import { supportsPasskeys } from './passkeys';
+import { isDesktopShell } from './desktop-shell';
 
 export function AuthScreen({
   mode: initialMode,
@@ -111,7 +113,23 @@ export function AuthScreen({
     passkeysAvailable && Boolean(onPasskey) && supportsPasskeys();
 
   const googleOption = googleAvailable ? (
-    <a className="google" href={googleHref}>
+    <a
+      className="google"
+      href={googleHref}
+      onClick={(event) => {
+        if (
+          view === 'login' &&
+          !inAndroidApp &&
+          !isDesktopShell() &&
+          event.button === 0 &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          !event.shiftKey
+        )
+          rememberCameraShortcutReturn();
+      }}
+    >
       <GoogleMark /> Continue with Google
     </a>
   ) : (
