@@ -125,3 +125,34 @@ it('asks an unknown signed-in device to choose rather than guessing', async () =
     await screen.findByRole('link', { name: 'Download for Windows' }),
   ).toBeVisible();
 });
+
+it('offers a usable web action and Safari steps on iOS without claiming a native download', () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    maxTouchPoints: 5,
+  });
+  const onOpenWeb = vi.fn();
+  render(<AppDownloads variant="app" onOpenWeb={onOpenWeb} />);
+  expect(screen.getByRole('radio', { name: 'iOS' })).toBeChecked();
+  expect(screen.getByText('Coming soon')).toBeVisible();
+  expect(
+    screen.getByRole('list', { name: 'Install the web app on iPhone or iPad' }),
+  ).toBeVisible();
+  expect(screen.queryByRole('link', { name: /Download for iOS/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Install web app' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open web app' }));
+  expect(onOpenWeb).toHaveBeenCalledOnce();
+});
+
+it('keeps choosing iOS on Windows intentional and does not duplicate the landing action', () => {
+  const onOpenWeb = vi.fn();
+  render(<AppDownloads variant="landing" onOpenWeb={onOpenWeb} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'iOS' }));
+  expect(onOpenWeb).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Open web app' })).toBeVisible();
+  expect(screen.getByText(/Tap Share, then Add to Home Screen/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Open web app' }));
+  expect(onOpenWeb).toHaveBeenCalledOnce();
+});

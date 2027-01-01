@@ -178,13 +178,25 @@ export function AppDownloads({
           )}
           {option.steps && (
             <>
-              <h3 className="app-downloads-ios-title">
-                Use the web app on iOS
-              </h3>
-              <p className="app-downloads-purpose">
-                No separate iPhone or iPad app download.
-              </p>
-              <ol className="app-downloads-ios-steps">
+              <h3 className="app-downloads-ios-title">Native iOS app</h3>
+              <p className="app-downloads-purpose">Coming soon</p>
+              {onOpenWeb ? (
+                <button
+                  type="button"
+                  className="btn primary app-downloads-primary"
+                  onClick={onOpenWeb}
+                >
+                  <Icon name="browser" /> Open web app
+                </button>
+              ) : (
+                <a className="btn primary app-downloads-primary" href="/">
+                  <Icon name="browser" /> Open web app
+                </a>
+              )}
+              <ol
+                className="app-downloads-ios-steps"
+                aria-label="Install the web app on iPhone or iPad"
+              >
                 {option.steps.map((step) => (
                   <li key={step}>{step}</li>
                 ))}
@@ -273,7 +285,7 @@ export function AppDownloads({
             </button>
           </div>
         )}
-      {variant === 'landing' && onOpenWeb && (
+      {variant === 'landing' && onOpenWeb && selected !== 'ios' && (
         <div className="app-downloads-web">
           <div>
             <h3>Use without installing</h3>
