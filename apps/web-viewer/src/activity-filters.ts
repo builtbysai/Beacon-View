@@ -45,8 +45,11 @@ export function completeThroughEvents<T extends { occurredAt: string }>(
     }
     if (Number.isFinite(oldest)) cutoff = Math.max(cutoff, oldest);
   }
-  if (cutoff === -Infinity) return [...events];
-  return events.filter(
-    (event) => (utcTimestamp(event.occurredAt) ?? -Infinity) >= cutoff,
-  );
+  if (!feeds.some((feed) => feed.hasMore)) return [...events];
+  // An undated page cannot establish a chronological boundary. Preserve
+  // known events, but defer undated entries until both feeds are complete.
+  return events.filter((event) => {
+    const timestamp = utcTimestamp(event.occurredAt);
+    return timestamp !== null && timestamp >= cutoff;
+  });
 }

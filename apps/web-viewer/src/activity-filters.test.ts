@@ -94,4 +94,16 @@ describe('merged Activity feeds', () => {
       completeThroughEvents(events, feeds(true, true)).map((e) => e.id),
     ).toEqual(['m1', 's1', 's2']);
   });
+  it('does not hide known events when an incomplete feed has only invalid dates', () => {
+    const events = [
+      { ...motion('unknown', 10), occurredAt: 'broken' },
+      system('known', 8),
+    ];
+    expect(
+      completeThroughEvents(events, feeds(true, false)).map((e) => e.id),
+    ).toEqual(['known']);
+    expect(
+      completeThroughEvents(events, feeds(false, false)).map((e) => e.id),
+    ).toEqual(['unknown', 'known']);
+  });
 });
