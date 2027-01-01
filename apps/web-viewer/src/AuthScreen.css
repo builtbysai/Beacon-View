@@ -48,9 +48,11 @@
   letter-spacing: -0.05em;
 }
 .auth-editorial main.auth {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   background: var(--editorial-paper);
-  padding: clamp(52px, 8vh, 94px) 22px 72px;
+  padding: clamp(16px, 3dvh, 36px) 22px;
   width: 100%;
   max-width: 420px;
   margin: 0 auto;
@@ -111,6 +113,10 @@
   border-color: transparent;
   margin-top: 22px;
   font-weight: 550;
+}
+.auth-editorial .auth .primary:hover:not(:disabled) {
+  background: #0066cc;
+  color: #fff;
 }
 .auth-editorial :disabled,
 .auth-editorial [aria-disabled='true'] {
@@ -299,9 +305,6 @@
   .download-editorial {
     padding-top: 64px;
   }
-  .auth-editorial main.auth {
-    padding-top: 52px;
-  }
 }
 
 /* Preserve the reviewed action sizing and centered web fallback from the landing page. */
@@ -377,4 +380,78 @@ html:has(.auth-editorial) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+}
+
+/* Auth forms prefer one complete, naturally centered viewport. Small or
+ * zoomed screens keep normal document scrolling rather than clipping fields. */
+.auth-form-frame .auth-ed-icon {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+}
+.auth-form-frame .auth :is(h1, .card-head h2) {
+  font-size: clamp(1.85rem, 5vw, 2.5rem);
+}
+.auth-form-frame .card-head p {
+  margin: 8px 0 16px;
+}
+.auth-form-frame .divider {
+  margin: 12px 0;
+}
+.auth-form-frame .field + .field,
+.auth-form-frame .helper + .field {
+  margin-top: 12px;
+}
+.auth-form-frame .auth .primary {
+  margin-top: 14px;
+}
+.auth-form-frame .switch {
+  margin-top: 14px;
+}
+.auth-form-frame .switch + .switch {
+  margin-top: 6px;
+}
+.auth-form-frame .switch + .switch a {
+  margin: 0;
+  min-height: 28px;
+}
+.auth-form-frame .switch button,
+.auth-form-frame .textlink {
+  min-height: 24px;
+}
+.auth-form-frame .foot {
+  gap: 6px 18px;
+  padding: 10px 16px 12px;
+}
+.auth-form-frame .footlinks {
+  gap: 2px 10px;
+}
+.auth-form-frame .footlinks a {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+}
+@media (max-height: 720px) {
+  .auth-form-frame main.auth {
+    padding-block: 14px;
+  }
+  .auth-form-frame .auth-ed-icon {
+    /* The header already identifies Beacon. Avoid a second logo where
+     * the form competes for vertical space or the keyboard is open. */
+    display: none;
+  }
+  .auth-form-frame .card-head p {
+    margin-block: 6px 12px;
+  }
+  .auth-form-frame .divider {
+    margin-block: 9px;
+  }
+  .auth-form-frame .field + .field,
+  .auth-form-frame .helper + .field {
+    margin-top: 9px;
+  }
+  .auth-form-frame .switch {
+    margin-top: 10px;
+  }
 }
