@@ -135,6 +135,17 @@
   letter-spacing: 0.05em;
 }
 
+.notification-quiet-hours.is-invalid {
+  flex-wrap: wrap;
+}
+
+.notification-quiet-hours [role='alert'] {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
 .notification-quiet-heading small,
 .notification-quiet-zone {
   display: none;

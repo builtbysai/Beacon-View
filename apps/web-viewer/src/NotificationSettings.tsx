@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { request } from './api';
 import { friendlyError } from './friendly-errors';
 import { registerAndroidAlerts, removeAndroidAlerts } from './android-push';
@@ -458,7 +458,24 @@ function NotificationCameraRow({
   onChange: (update: (preference: Preference) => Preference) => void;
   onSnooze: (minutes: number) => void;
 }) {
-  const quietHours = preference.quietHours;
+  const [draft, setDraft] = useState<Preference['quietHours']>(null);
+  const errorId = useId();
+  const quietHours = preference.quietHours && (draft ?? preference.quietHours);
+  useEffect(() => {
+    if (!preference.quietHours) setDraft(null);
+  }, [preference.quietHours]);
+
+  function editTime(field: 'start' | 'end', value: string) {
+    if (!quietHours) return;
+    const next = { ...quietHours, [field]: value };
+    if (!next.start || !next.end || next.start === next.end) {
+      setDraft(next);
+      return;
+    }
+    setDraft(null);
+    onChange((item) => ({ ...item, quietHours: next }));
+  }
+  const invalid = draft !== null;
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const refresh = () => setNow(Date.now());
@@ -570,7 +587,9 @@ function NotificationCameraRow({
           }
         />
         {quietHours && (
-          <span className="notification-quiet-hours">
+          <span
+            className={`notification-quiet-hours${invalid ? ' is-invalid' : ''}`}
+          >
             <label className="notification-time-field">
               <span className="notification-time-caption" aria-hidden="true">
                 From
@@ -579,20 +598,9 @@ function NotificationCameraRow({
                 aria-label={`Quiet hours start for ${preference.deviceName}`}
                 type="time"
                 value={quietHours.start}
-                onChange={(event) =>
-                  event.target.value &&
-                  onChange((item) =>
-                    item.quietHours
-                      ? {
-                          ...item,
-                          quietHours: {
-                            ...item.quietHours,
-                            start: event.target.value,
-                          },
-                        }
-                      : item,
-                  )
-                }
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? errorId : undefined}
+                onChange={(event) => editTime('start', event.target.value)}
               />
             </label>
             <span aria-hidden="true">–</span>
@@ -604,22 +612,18 @@ function NotificationCameraRow({
                 aria-label={`Quiet hours end for ${preference.deviceName}`}
                 type="time"
                 value={quietHours.end}
-                onChange={(event) =>
-                  event.target.value &&
-                  onChange((item) =>
-                    item.quietHours
-                      ? {
-                          ...item,
-                          quietHours: {
-                            ...item.quietHours,
-                            end: event.target.value,
-                          },
-                        }
-                      : item,
-                  )
-                }
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? errorId : undefined}
+                onChange={(event) => editTime('end', event.target.value)}
               />
             </label>
+            {invalid && (
+              <span role="alert" id={errorId}>
+                {!quietHours.start || !quietHours.end
+                  ? 'Not saved. Enter both times.'
+                  : 'Not saved. Choose different start and end times.'}
+              </span>
+            )}
             <span className="notification-quiet-zone">
               Time zone: {quietHours.timeZone.replace(/_/g, ' ')}
             </span>
