@@ -20,6 +20,7 @@ import {
 } from './downloads';
 import { Icon } from './Icon';
 import { ModalDialog } from './ModalDialog';
+import { ShareSetupLink } from './ShareSetupLink';
 import { rememberPendingUseCase } from './pending-use-case';
 import './ComputerCameraSetupDialog.css';
 
@@ -64,7 +65,6 @@ export function ComputerSetupPanel({
   const [pairing, setPairing] = useState<PairingCode | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
   const [manifest, setManifest] = useState<DownloadsManifest | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -81,7 +81,10 @@ export function ComputerSetupPanel({
   const setup: CameraSetup | null = pairing
     ? { code: pairing.code, microphone: info.microphone, power: info.power }
     : null;
-  const expired = pairing ? Date.parse(pairing.expiresAt) <= now : false;
+  const expiresAt = pairing ? Date.parse(pairing.expiresAt) : 0;
+  const expired = pairing
+    ? !Number.isFinite(expiresAt) || expiresAt <= now
+    : false;
   const windows = primaryDownload(manifest, 'windows');
   const otherDownloads = (['macos', 'linux'] as const)
     .map((platform) => ({
@@ -274,22 +277,13 @@ export function ComputerSetupPanel({
               <a className="btn secondary" href={browserLink}>
                 Use this browser
               </a>
-              <button
-                className="btn secondary"
-                onClick={() => {
-                  void navigator.clipboard
-                    ?.writeText(browserLink)
-                    .then(() => setCopied(true))
-                    .catch(() =>
-                      setError(
-                        'Couldn’t copy the link. Select it and copy it manually.',
-                      ),
-                    );
-                }}
-                type="button"
-              >
-                {copied ? 'Link copied' : 'Copy browser link'}
-              </button>
+              <ShareSetupLink
+                key={browserLink}
+                label="Share browser link"
+                url={browserLink}
+                expiresAt={expiresAt}
+                disabled={busy}
+              />
             </div>
             <p className="local-hint">
               A browser tab works too, but it has to stay open.

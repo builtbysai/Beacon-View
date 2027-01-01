@@ -7,6 +7,7 @@ interface PairingCodeState {
   code: string;
   /** The code ran out; a new one is needed. */
   expired: boolean;
+  expiresAt: number;
   busy: boolean;
   error: string;
   /** "9:42" until it expires. */
@@ -107,7 +108,8 @@ export function usePairingCode(): PairingCodeState {
     code,
     create,
     error,
-    expired: Boolean(code) && seconds === 0,
+    expired: Boolean(code) && (!Number.isFinite(expiresAt) || seconds === 0),
+    expiresAt,
     remaining: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
   };
 }
