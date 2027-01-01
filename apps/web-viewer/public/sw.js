@@ -59,6 +59,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (isApiRequest(url)) return;
+  // Do not replace a capability-bearing navigation with the offline app shell.
+  // Its server response sets a stricter referrer policy and no-store.
+  if (url.pathname.startsWith('/shared/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

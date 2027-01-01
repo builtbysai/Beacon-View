@@ -26,6 +26,11 @@ function formatExpiry(value: string): string {
  * about the household is ever exposed. See ADR 0077. */
 export function SharedRecordingPage() {
   const token = window.location.pathname.slice('/shared/'.length);
+  const grant = useRef<{
+    controller: AbortController;
+    allowed: () => boolean;
+    token: string;
+  } | null>(null);
   const [status, setStatus] = useState<Status>('checking');
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -38,66 +43,141 @@ export function SharedRecordingPage() {
   const urlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    setStatus('checking');
-    void request<{ expiresAt: string }>(`/api/shared-recordings/${token}`)
-      .then((result) => {
-        if (cancelled) return;
-        setExpiresAt(result.expiresAt);
+    const controller = new AbortController();
+    const { signal } = controller;
+    let deadline = 0;
+    let nextCheck = 0;
+    let expiry = 0;
+    let pending = false;
+    function release() {
+      controller.abort();
+      window.clearTimeout(deadline);
+      window.clearTimeout(nextCheck);
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+      if (grant.current?.controller === controller) grant.current = null;
+    }
+    function end(next: 'invalid' | 'unavailable') {
+      if (signal.aborted) return;
+      release();
+      setPlayback(null);
+      setLoadingClip(false);
+      setStatus(next);
+    }
+    const activeGrant = {
+      controller,
+      token,
+      allowed() {
+        if (signal.aborted || grant.current !== activeGrant) return false;
+        if (!expiry || Date.now() >= expiry) {
+          end('invalid');
+          return false;
+        }
+        return true;
+      },
+    };
+    async function validate() {
+      if (pending || signal.aborted) return;
+      if (expiry && Date.now() >= expiry) {
+        end('invalid');
+        return;
+      }
+      pending = true;
+      window.clearTimeout(nextCheck);
+      try {
+        const result = await request<{ expiresAt: string }>(
+          `/api/shared-recordings/${encodeURIComponent(token)}`,
+          { signal, referrerPolicy: 'no-referrer' },
+        );
+        if (signal.aborted) return;
+        const until = Date.parse(result.expiresAt);
+        if (!Number.isFinite(until) || until <= Date.now()) {
+          end('invalid');
+          return;
+        }
+        expiry = expiry ? Math.min(expiry, until) : until;
+        window.clearTimeout(deadline);
+        deadline = window.setTimeout(
+          () => end('invalid'),
+          Math.min(expiry - Date.now(), 72 * 3600000),
+        );
+        grant.current = activeGrant;
+        setExpiresAt(new Date(expiry).toISOString());
         setStatus('ready');
-      })
-      .catch((caught) => {
-        if (cancelled) return;
-        setStatus(
+        // Owner can revoke after the first authorized download. Preserve the
+        // existing lookup allowance (30/h), even for a long open tab.
+        nextCheck = window.setTimeout(() => void validate(), 180000);
+      } catch (caught) {
+        end(
           caught instanceof ApiError && caught.status === 404
             ? 'invalid'
             : 'unavailable',
         );
-      });
+      } finally {
+        pending = false;
+      }
+    }
+    function resume() {
+      if (document.visibilityState !== 'visible' || signal.aborted) return;
+      if (expiry && Date.now() >= expiry) end('invalid');
+    }
+    function leave() {
+      end('unavailable');
+    }
+    setStatus('checking');
+    setPlayback(null);
+    setLoadingClip(false);
+    setExpiresAt(null);
+    setError('');
+    void validate();
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pagehide', leave);
     return () => {
-      cancelled = true;
+      release();
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('pagehide', leave);
     };
   }, [token, attempt]);
 
-  useEffect(() => {
-    return () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    };
-  }, []);
-
-  async function play() {
+  async function openClip(save: boolean) {
+    const current = grant.current;
+    if (
+      !current ||
+      current.token !== token ||
+      loadingClip ||
+      !current.allowed()
+    )
+      return;
+    const controller = current.controller;
     setLoadingClip(true);
     setError('');
     try {
-      const blob = await loadSharedRecordingForPlayback(token);
+      const blob = await loadSharedRecordingForPlayback(
+        token,
+        controller.signal,
+      );
+      if (!current.allowed()) return;
+      if (save) {
+        downloadBlob(
+          blob,
+          `beacon-shared-clip.${extensionForRecordingMime(blob.type)}`,
+        );
+        return;
+      }
       if (urlRef.current) URL.revokeObjectURL(urlRef.current);
       const url = URL.createObjectURL(blob);
       urlRef.current = url;
       setPlayback({ type: blob.type, url });
     } catch (caught) {
+      if (!current.allowed()) return;
       setError(
-        friendlyError(caught, 'The clip couldn’t be loaded. Try again.'),
+        friendlyError(
+          caught,
+          'This clip could not be opened. Check the link and try again.',
+        ),
       );
     } finally {
-      setLoadingClip(false);
-    }
-  }
-
-  async function download() {
-    setLoadingClip(true);
-    setError('');
-    try {
-      const blob = await loadSharedRecordingForPlayback(token);
-      downloadBlob(
-        blob,
-        `beacon-shared-clip.${extensionForRecordingMime(blob.type)}`,
-      );
-    } catch (caught) {
-      setError(
-        friendlyError(caught, 'The clip couldn’t be downloaded. Try again.'),
-      );
-    } finally {
-      setLoadingClip(false);
+      if (grant.current === current) setLoadingClip(false);
     }
   }
 
@@ -181,7 +261,7 @@ export function SharedRecordingPage() {
               type="button"
               className="btn primary"
               disabled={loadingClip}
-              onClick={() => void play()}
+              onClick={() => void openClip(false)}
             >
               {loadingClip ? 'Loading…' : 'Play clip'}
             </button>
@@ -189,13 +269,13 @@ export function SharedRecordingPage() {
               type="button"
               className="btn secondary"
               disabled={loadingClip}
-              onClick={() => void download()}
+              onClick={() => void openClip(true)}
             >
               Download
             </button>
           </div>
         ) : (
-          <div className="recording-library-player">
+          <div className="shared-clip-viewer">
             <video
               aria-label="Shared clip"
               controls

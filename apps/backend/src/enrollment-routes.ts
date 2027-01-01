@@ -5,6 +5,7 @@ import type { HouseholdEventHub } from './household-events.js';
 import type { AppConfig } from './config.js';
 import {
   browserDeviceSchema,
+  cameraParameterSchema,
   deviceParameterSchema,
   pairingCodeParameterSchema,
   registerDeviceSchema,
@@ -41,8 +42,7 @@ export function registerEnrollmentRoutes(
 ): void {
   const { auth, config, householdEvents, limiter, signaling, store, tell } =
     dependencies;
-  const { authenticateHouseholdAdminStateChange, authenticateStateChange } =
-    auth;
+  const { authenticateStateChange } = auth;
 
   // Pairing a camera is open to any active household member, not just an
   // admin -- a viewer who adds their own device should not need to ask an
@@ -92,7 +92,10 @@ export function registerEnrollmentRoutes(
   });
 
   app.delete('/api/pairing-codes/:pairingCodeId', async (request, reply) => {
-    const session = await authenticateHouseholdAdminStateChange(request, reply);
+    const session = await authenticateHouseholdMemberStateChange(
+      request,
+      reply,
+    );
     if (!session) return;
     const parsed = pairingCodeParameterSchema.safeParse(request.params);
     if (!parsed.success) {
@@ -101,6 +104,9 @@ export function registerEnrollmentRoutes(
     const revoked = await store.revokePairingCode(
       session.householdId,
       parsed.data.pairingCodeId,
+      session.role === 'owner' || session.role === 'admin'
+        ? undefined
+        : session.userId,
     );
     return revoked
       ? reply.code(204).send()
@@ -334,11 +340,92 @@ export function registerEnrollmentRoutes(
     });
   });
 
+  // A reload must not re-register, change ownership, or sync a partial device list.
+  app.post('/api/browser-devices/resume', async (request, reply) => {
+    const session = await authenticateHouseholdMemberStateChange(
+      request,
+      reply,
+    );
+    if (!session) return;
+    if (session.role !== 'owner' && session.role !== 'admin')
+      return reply.code(403).send({ error: 'Camera management required' });
+    const parsed = cameraParameterSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({ error: 'Invalid camera' });
+    return resumeSource(session.householdId, parsed.data.cameraId, reply);
+  });
+
+  async function resumeSource(
+    householdId: string,
+    cameraId: string,
+    reply: FastifyReply,
+    deviceId?: string,
+  ) {
+    const camera = await store.findOwnedCamera(householdId, cameraId);
+    if (!camera || (deviceId && camera.publicDeviceId !== deviceId))
+      return unauthorized(reply);
+    const device = (await store.listDevices(householdId)).find(
+      (item) => item.publicDeviceId === camera.publicDeviceId,
+    );
+    if (
+      !device ||
+      device.platform !== 'browser' ||
+      !device.enabled ||
+      device.revokedAt ||
+      device.privacyMode
+    )
+      return unauthorized(reply);
+    const cameras = (await store.listCameras(householdId)).filter(
+      (item) =>
+        item.publicDeviceId === device.publicDeviceId &&
+        item.enabled &&
+        !item.privacyMode &&
+        !item.credentialRevokedAt,
+    );
+    if (!cameras.some((item) => item.publicCameraId === cameraId))
+      return unauthorized(reply);
+    return {
+      device: { id: device.publicDeviceId, name: device.name },
+      cameras: cameras.map((item) => ({
+        id: item.publicCameraId,
+        name: item.name,
+        sourceKey: item.sourceKey,
+      })),
+    };
+  }
+
   app.post('/api/browser-devices/restore', async (request, reply) => {
     if (request.headers.origin !== config.WEB_ORIGIN)
       return reply.code(403).send({ error: 'Request origin required' });
     const credential = request.cookies[BROWSER_CAMERA_COOKIE];
     if (!credential) return unauthorized(reply);
+    if (
+      request.body &&
+      typeof request.body === 'object' &&
+      'cameraId' in request.body
+    ) {
+      const resume = cameraParameterSchema
+        .extend({ installationId: browserDeviceSchema.shape.installationId })
+        .strict()
+        .safeParse(request.body);
+      if (!resume.success)
+        return reply.code(400).send({ error: 'Invalid camera' });
+      const identity = await store.findDeviceByCredential(
+        hashSecret(credential),
+      );
+      if (
+        !identity ||
+        identity.platform !== 'browser' ||
+        identity.installationId !== resume.data.installationId
+      )
+        return unauthorized(reply);
+      return resumeSource(
+        identity.householdId,
+        resume.data.cameraId,
+        reply,
+        identity.publicDeviceId,
+      );
+    }
     const parsed = browserDeviceSchema.safeParse(request.body);
     if (!parsed.success)
       return reply.code(400).send({ error: 'Invalid browser camera details' });

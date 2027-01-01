@@ -1,5 +1,15 @@
+import { AppDownloads } from './AppDownloads';
+import { pendingScan } from './claim-intent';
 import './App.css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { AddDevicePage } from './AddDevicePage';
+import { cameraReload } from './camera-reload';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useLayoutEffect,
+} from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, request, SESSION_ENDED_EVENT } from './api';
 import { friendlyError } from './friendly-errors';
@@ -30,6 +40,7 @@ import { EventsViewSwitch, type EventsView } from './EventsViewSwitch';
 import { syncAndroidAlerts } from './android-push';
 import { isAndroidApp } from './android-shell';
 import { AuthScreen } from './AuthScreen';
+import { signInWithPasskey, passkeyError } from './passkeys';
 import { SplashScreen } from './SplashScreen';
 import { Brand, Icon } from './Icon';
 import { Sidebar, SidebarProvider, SidebarTrigger } from './Sidebar';
@@ -46,8 +57,20 @@ import {
   PublicTrustPage,
 } from './PublicPages';
 import { groupCamerasByDevice, reconcileLiveCamera } from './camera-selection';
-import type { Camera, Device, HouseholdSession, User } from './domain';
-import { goBack, pushRoute, replaceRoute } from './history-nav';
+import {
+  validatedHouseholdSession,
+  type Camera,
+  type Device,
+  type HouseholdSession,
+  type User,
+} from './domain';
+import {
+  goBack,
+  pushRoute,
+  replaceRoute,
+  rememberOffset,
+  restoreOffset,
+} from './history-nav';
 import {
   contentWidthClass,
   deviceSettingsIdFromPath,
@@ -123,11 +146,6 @@ const CameraBrowser = lazyPage(() =>
     default: module.CameraBrowser,
   })),
 );
-const AddDevicePage = lazyPage(() =>
-  import('./AddDevicePage').then((module) => ({
-    default: module.AddDevicePage,
-  })),
-);
 
 const SPLASH_SEEN_KEY = 'beacon.splash.seen.v1';
 
@@ -174,7 +192,11 @@ function AppShell() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
-  const [page, setPage] = useState<Page>(pageFromPath);
+  const [page, setPage] = useState<Page>(() =>
+    ['/', '/camera-mode'].includes(window.location.pathname) && pendingScan()
+      ? 'camera mode'
+      : pageFromPath(),
+  );
   // Which Settings tab is showing, mirrored in the URL (?section=...) so
   // browser back/forward steps through them and a link into a specific
   // section (e.g. "Connect Drive" from the live view) always lands there.
@@ -185,7 +207,9 @@ function AppShell() {
   const [pairingCode, setPairingCode] = useState('');
   const [pairingBusy, setPairingBusy] = useState(false);
   const [pairingState, setPairingState] = useState<PairingLifecycle>('pending');
-  const [browserCameraActive, setBrowserCameraActive] = useState(false);
+  const [browserCameraActive, setBrowserCameraActive] = useState(
+    () => cameraReload(false) !== null,
+  );
   const [selectedCamera, setSelectedCamera] = useState<Camera | null>(null);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(
     deviceSettingsIdFromPath,
@@ -198,11 +222,24 @@ function AppShell() {
   const [invitation, setInvitation] = useState<string | null>(null);
   const [invitationDetails, setInvitationDetails] =
     useState<InvitationDetails | null>(null);
+  const [invitationPreview, setInvitationPreview] = useState<
+    'checking' | 'ready' | 'unavailable' | 'retry' | 'wrong-account'
+  >('checking');
+  const [invitationAttempt, setInvitationAttempt] = useState(0);
   // "This wasn't me" in an email: shown once signed in.
   const [noticeId, setNoticeId] = useState(pendingNotice);
   const [motionEventRevision, setMotionEventRevision] = useState(0);
   const [motionClearRevision, setMotionClearRevision] = useState(0);
-  const [eventsView, setEventsView] = useState<EventsView>('activity');
+  const [eventsView, setEventsView] = useState<EventsView>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'clips'
+      ? 'clips'
+      : 'activity',
+  );
+  function changeEventsView(next: EventsView) {
+    if (next === eventsView) return;
+    pushRoute(next === 'clips' ? '/events?view=clips' : '/events');
+    setEventsView(next);
+  }
   const [focusRecordingId, setFocusRecordingId] = useState<string | null>(null);
   const [focusMotionEventId, setFocusMotionEventId] = useState<string | null>(
     null,
@@ -220,11 +257,39 @@ function AppShell() {
   const returnPage = useRef<Page>('cameras');
   const reconnectDeviceId = useRef<string | null>(null);
   const pageHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (
+      !user ||
+      loading ||
+      selectedCamera ||
+      selectedDeviceId ||
+      browserCameraActive
+    )
+      return;
+    const host = document.getElementById('main-content');
+    if (!host) return;
+    const restore = restoreOffset(host);
+    window.addEventListener('pagehide', rememberOffset);
+    return () => {
+      restore();
+      window.removeEventListener('pagehide', rememberOffset);
+    };
+  }, [
+    page,
+    user?.id,
+    loading,
+    selectedCamera?.id,
+    selectedDeviceId,
+    browserCameraActive,
+    eventsView,
+    settingsSection,
+  ]);
   const priorPage = useRef(page);
 
   useEffect(() => {
     document.title = `${pageLabels[page]} · Beacon`;
-    if (priorPage.current !== page) pageHeading.current?.focus();
+    if (priorPage.current !== page)
+      pageHeading.current?.focus({ preventScroll: true });
     priorPage.current = page;
   }, [page]);
 
@@ -250,12 +315,23 @@ function AppShell() {
     setSelectedCamera(null);
     setBrowserCameraActive(false);
     setSettingsSection(new URLSearchParams(search).get('section'));
-    if (next === 'events') setEventsView('activity');
+    if (next === 'events')
+      setEventsView(
+        new URLSearchParams(search).get('view') === 'clips'
+          ? 'clips'
+          : 'activity',
+      );
   }, []);
 
   useEffect(() => {
     const onPopState = () => {
       setError('');
+      if (pageFromPath() === 'events')
+        setEventsView(
+          new URLSearchParams(window.location.search).get('view') === 'clips'
+            ? 'clips'
+            : 'activity',
+        );
       const settingsId = deviceSettingsIdFromPath();
       const overlayState = window.history.state as {
         cameraSettingsBackgroundPage?: Page;
@@ -313,6 +389,9 @@ function AppShell() {
     return () => window.removeEventListener(SESSION_ENDED_EVENT, ended);
   }, [clearLocalSession, signedIn]);
 
+  // The activation route acknowledges dispatch, not capture. Ignore a
+  // previous source's presence while the requested producer is starting.
+  const requestedSource = useRef<{ id: string; until: number } | null>(null);
   const loadCameras = useCallback(async () => {
     const [cameraResult, deviceResult] = await Promise.all([
       request<{ cameras: Camera[] }>('/api/cameras'),
@@ -327,6 +406,13 @@ function AppShell() {
         const routeCamera = cameraResult.cameras.find(
           (camera) => camera.id === decodeURIComponent(cameraMatch[1]!),
         );
+        const pending = requestedSource.current;
+        if (
+          pending &&
+          routeCamera?.id === pending.id &&
+          Date.now() < pending.until
+        )
+          return routeCamera;
         const next = current
           ? reconcileLiveCamera(current, cameraResult.cameras)
           : (routeCamera ?? null);
@@ -413,7 +499,7 @@ function AppShell() {
         );
         setStartupError('');
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch((caught: unknown) => {
         setUser(null);
@@ -474,7 +560,7 @@ function AppShell() {
         .then((result) => {
           if (cancelled) return;
           setUser(result.user);
-          setHousehold(result.household ?? { id: '', role: 'owner' });
+          setHousehold(validatedHouseholdSession(result.household));
         })
         .catch(() => {
           /* Transient failure; the next focus or poll resyncs. */
@@ -518,18 +604,75 @@ function AppShell() {
     } catch {
       /* Not essential; a stale entry just gets overwritten by the next join link. */
     }
-    setInvitation(token);
+    setInvitationPreview('checking');
     setInvitationDetails(null);
-    void request<InvitationDetails>('/api/household/invitations/preview', {
-      body: JSON.stringify({ token }),
-      method: 'POST',
-    })
-      .then(setInvitationDetails)
-      // Joining explains what is wrong with an invitation that cannot be used.
-      .catch(() => undefined);
+    setInvitation(token);
   }, [user]);
 
+  useEffect(() => {
+    if (!invitation || !user?.email) return;
+    let cancelled = false;
+    setInvitationPreview('checking');
+    setInvitationDetails(null);
+    void request<InvitationDetails>('/api/household/invitations/preview', {
+      body: JSON.stringify({ token: invitation }),
+      method: 'POST',
+    })
+      .then((details) => {
+        if (cancelled) return;
+        if (
+          !details ||
+          typeof details.invitedEmail !== 'string' ||
+          typeof details.invitedBy !== 'string' ||
+          typeof details.access !== 'string' ||
+          typeof details.expiresAt !== 'string' ||
+          !(Date.parse(details.expiresAt) > Date.now())
+        ) {
+          setInvitationPreview('unavailable');
+          return;
+        }
+        if (
+          details.invitedEmail.trim().toLowerCase() !==
+          user.email.trim().toLowerCase()
+        ) {
+          setInvitationPreview('wrong-account');
+          return;
+        }
+        setInvitationDetails(details);
+        setInvitationPreview('ready');
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setInvitationPreview(
+          error instanceof ApiError &&
+            [400, 403, 404, 410].includes(error.status)
+            ? 'unavailable'
+            : 'retry',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [invitation, user?.email, invitationAttempt]);
+
   function joinHousehold(token: string) {
+    if (
+      invitationPreview !== 'ready' ||
+      !invitationDetails ||
+      invitation !== token
+    )
+      return;
+    if (
+      invitationDetails.invitedEmail.trim().toLowerCase() !==
+      user?.email.trim().toLowerCase()
+    ) {
+      setInvitationPreview('wrong-account');
+      return;
+    }
+    if (!(Date.parse(invitationDetails.expiresAt) > Date.now())) {
+      setInvitationPreview('unavailable');
+      return;
+    }
     setInvitation(null);
     void request<{ householdId: string }>('/api/household/invitations/accept', {
       body: JSON.stringify({ token }),
@@ -547,7 +690,7 @@ function AppShell() {
       .then(async (result) => {
         await loadCameras();
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
         setActivityNotice('You joined the household.');
         window.setTimeout(() => setActivityNotice(''), 6_000);
       })
@@ -654,7 +797,7 @@ function AppShell() {
     void request<{ household: HouseholdSession; user: User }>('/api/auth/me')
       .then((result) => {
         setUser(result.user);
-        setHousehold(result.household ?? { id: '', role: 'owner' });
+        setHousehold(validatedHouseholdSession(result.household));
       })
       .catch(() => undefined);
   }, [loadCameras]);
@@ -710,7 +853,7 @@ function AppShell() {
       }>('/api/auth/me');
       await loadCameras();
       setUser(result.user);
-      setHousehold(result.household ?? { id: '', role: 'owner' });
+      setHousehold(validatedHouseholdSession(result.household));
       if (login.googleLinked) {
         setActivityNotice(
           'Signed in and linked your Google account -- sign in with either method from now on.',
@@ -728,6 +871,26 @@ function AppShell() {
                 : 'Your account couldn’t be created. Try again.',
             ),
       );
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function authenticatePasskey() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setError('');
+    try {
+      await signInWithPasskey();
+      const result = await request<{ household: HouseholdSession; user: User }>(
+        '/api/auth/me',
+      );
+      await loadCameras();
+      setAuthNotice('');
+      setUser(result.user);
+      setHousehold(validatedHouseholdSession(result.household));
+    } catch (caught) {
+      setError(passkeyError(caught));
     } finally {
       setAuthBusy(false);
     }
@@ -1064,6 +1227,7 @@ function AppShell() {
   }
 
   function openCamera(camera: Camera) {
+    requestedSource.current = null;
     pushRoute(`/cameras/${encodeURIComponent(camera.id)}`);
     setSelectedDeviceId(null);
     setSelectedCamera(camera);
@@ -1100,13 +1264,17 @@ function AppShell() {
     return <VerifyEmailPage />;
   if (window.location.pathname === '/account/reset-password')
     return <ResetPasswordPage />;
-  if (page === 'trust')
+  if (page === 'trust') {
+    const fromSettings =
+      Boolean(user) ||
+      new URLSearchParams(window.location.search).get('from') === 'settings';
     return (
       <PublicTrustPage
-        returnHref={user ? '/settings' : '/'}
-        returnLabel={user ? 'Back to Settings' : 'Return to Beacon'}
+        returnHref={fromSettings ? '/settings?section=privacy' : '/'}
+        returnLabel={fromSettings ? 'Back to Settings' : 'Return to Beacon'}
       />
     );
+  }
   if (page === 'contact')
     return <ContactPage available={capabilities?.contact !== false} />;
   if (page === 'account deletion')
@@ -1161,6 +1329,8 @@ function AppShell() {
           authNotice || (noticeId ? 'Sign in to review this change.' : '')
         }
         googleAvailable={capabilities?.auth.google !== false}
+        passkeysAvailable={capabilities?.auth.passkeys === true}
+        onPasskey={() => void authenticatePasskey()}
         onSubmit={(event) => void authenticate(event)}
         onMode={() => {
           setError('');
@@ -1175,6 +1345,7 @@ function AppShell() {
       <NoticePage
         id={noticeId}
         email={user.email}
+        passkeysAvailable={capabilities?.auth.passkeys === true}
         onDone={(href) => {
           if (href) window.location.assign(href);
           else {
@@ -1184,6 +1355,24 @@ function AppShell() {
         }}
         onSignedOut={() => clearLocalSession()}
       />
+    );
+
+  if (!household)
+    return (
+      <main className="shell loading-shell startup-error">
+        <Brand />
+        <p role="alert">Your household could not be loaded.</p>
+        <button className="primary" onClick={retryStartup} type="button">
+          Try again
+        </button>
+        <button
+          className="btn secondary"
+          onClick={() => void logout()}
+          type="button"
+        >
+          Sign out
+        </button>
+      </main>
     );
 
   const cameraSettingsOverlay = selectedDeviceId && (
@@ -1271,7 +1460,16 @@ function AppShell() {
               body: '{}',
               method: 'POST',
             });
+            if (
+              window.location.pathname !==
+              '/cameras/' + encodeURIComponent(selectedCamera.id)
+            )
+              return;
             openCamera(sibling);
+            requestedSource.current = {
+              id: cameraId,
+              until: Date.now() + 8000,
+            };
           }}
           siblingCameras={siblings}
           onDevice={() => openCameraSettings(selectedCamera.deviceId)}
@@ -1299,6 +1497,13 @@ function AppShell() {
         )}
         {reauthenticationOpen && (
           <ReauthenticationDialog
+            allowPasskey={
+              capabilities?.auth.passkeys === true && user.hasPasskeys === true
+            }
+            hasPassword={user.hasPassword !== false}
+            allowGoogle={Boolean(
+              user.googleLinked && capabilities?.auth.google !== false,
+            )}
             onCancel={() => setReauthenticationOpen(false)}
             onConfirmed={() => {
               setReauthenticationOpen(false);
@@ -1330,6 +1535,7 @@ function AppShell() {
         <Sidebar
           email={user.email}
           avatarUrl={user.avatarUrl}
+          onDownloads={() => navigate('downloads')}
           onLogout={() => void logout()}
           items={(['dashboard', 'cameras', 'events', 'settings'] as const).map(
             (item) => ({
@@ -1361,6 +1567,13 @@ function AppShell() {
               </div>
               <div className="app-topbar-actions">
                 {pagesWithAddCamera.has(page) &&
+                  !(
+                    page === 'dashboard' &&
+                    cameras.length === 0 &&
+                    pendingDevices.length === 0 &&
+                    !camerasError &&
+                    (household?.role === 'owner' || household?.role === 'admin')
+                  ) &&
                   household?.role !== 'viewer' &&
                   household?.role !== 'guest' && (
                     <button
@@ -1399,16 +1612,28 @@ function AppShell() {
               cameras.length === 0 &&
               !camerasError &&
               (household?.role === 'owner' || household?.role === 'admin' ? (
-                <section className="dash-empty">
-                  <h1>Add your first device</h1>
-                  <p>Turn a spare phone, tablet, or computer into a camera.</p>
-                  <button
-                    className="btn primary"
-                    onClick={() => navigate('camera mode')}
-                  >
-                    <Icon name="plus" />
-                    Add device
-                  </button>
+                <section className="dash-empty first-device-guide">
+                  <h1>
+                    {pendingDevices.length
+                      ? 'Finish device setup'
+                      : 'Add your first device'}
+                  </h1>
+                  {pendingDevices.length ? (
+                    <button
+                      className="btn primary"
+                      onClick={() => navigate('cameras')}
+                    >
+                      View pending devices
+                    </button>
+                  ) : (
+                    <button
+                      className="btn primary"
+                      onClick={() => navigate('camera mode')}
+                    >
+                      <Icon name="plus" />
+                      Add device
+                    </button>
+                  )}
                 </section>
               ) : (
                 <section className="dash-empty">
@@ -1783,7 +2008,10 @@ function AppShell() {
             )}
             {page === 'events' && (
               <>
-                <EventsViewSwitch value={eventsView} onChange={setEventsView} />
+                <EventsViewSwitch
+                  value={eventsView}
+                  onChange={changeEventsView}
+                />
                 <div
                   role="tabpanel"
                   id={`events-view-panel-${eventsView}`}
@@ -1800,7 +2028,7 @@ function AppShell() {
                       onFocusHandled={() => setFocusRecordingId(null)}
                       onOpenEvent={(motionEventId) => {
                         setFocusMotionEventId(motionEventId);
-                        setEventsView('activity');
+                        changeEventsView('activity');
                       }}
                     />
                   ) : (
@@ -1820,7 +2048,7 @@ function AppShell() {
                       }}
                       onViewClip={(recordingId: string) => {
                         setFocusRecordingId(recordingId);
-                        setEventsView('clips');
+                        changeEventsView('clips');
                       }}
                       focusMotionEventId={focusMotionEventId}
                       onFocusHandled={() => setFocusMotionEventId(null)}
@@ -1829,26 +2057,44 @@ function AppShell() {
                 </div>
               </>
             )}
-            {page === 'diagnostics' && (
-              <Diagnostics
-                key={`diagnostics_${user.id}_${household?.id ?? ''}_${household?.role ?? ''}`}
-              />
-            )}
+            {page === 'diagnostics' &&
+              (household.role === 'owner' || household.role === 'admin' ? (
+                <Diagnostics
+                  key={`diagnostics_${user.id}_${household.id}_${household.role}`}
+                />
+              ) : (
+                <div className="view-body">
+                  <p role="status">
+                    Connection details are available to household owners and
+                    admins.
+                  </p>
+                  <button
+                    className="secondary"
+                    onClick={() => navigate('settings', '?section=viewing')}
+                    type="button"
+                  >
+                    Back to settings
+                  </button>
+                </div>
+              ))}
+            {page === 'downloads' && <AppDownloads variant="app" />}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}
                 user={user}
-                household={household!}
+                household={household}
                 membershipRevision={membershipRevision}
                 googleAvailable={capabilities?.auth.google !== false}
                 webPushAvailable={capabilities?.notifications.webPush !== false}
+                passkeysAvailable={capabilities?.auth.passkeys === true}
                 requestedSection={settingsSection}
                 onSectionChange={(section) => {
                   pushRoute(`/settings?section=${section}`);
                   setSettingsSection(section);
                 }}
                 onDeleteAccount={requestDeleteAccount}
-                onSetUpThisDevice={() => navigate('camera mode')}
+                onAddDevice={() => navigate('camera mode')}
+                onOpenDiagnostics={() => navigate('diagnostics')}
                 onCurrentSessionRevoked={clearLocalSession}
                 onUserChanged={() => {
                   void request<{ household: HouseholdSession; user: User }>(
@@ -1856,9 +2102,7 @@ function AppShell() {
                   )
                     .then((result) => {
                       setUser(result.user);
-                      setHousehold(
-                        result.household ?? { id: '', role: 'owner' },
-                      );
+                      setHousehold(validatedHouseholdSession(result.household));
                     })
                     .catch(() => undefined);
                 }}
@@ -1923,29 +2167,73 @@ function AppShell() {
         )}
         {invitation && (
           <ConfirmDialog
-            title="Join this household?"
+            title={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Invitation unavailable'
+                : 'Join this household?'
+            }
             description={
               <>
-                {invitationDetails ? (
-                  <InvitationFacts invitation={invitationDetails} />
+                {invitationPreview === 'ready' && invitationDetails ? (
+                  <>
+                    <InvitationFacts invitation={invitationDetails} />
+                    <p>
+                      If you were not expecting this, choose Not now. The email
+                      also has a link to decline or report it.
+                    </p>
+                  </>
+                ) : invitationPreview === 'checking' ? (
+                  <p role="status">Checking the invitation…</p>
+                ) : invitationPreview === 'wrong-account' ? (
+                  <p role="alert">
+                    This invitation is for another email address. Sign in with
+                    that account or ask for a new invitation.
+                  </p>
+                ) : invitationPreview === 'retry' ? (
+                  <p role="alert">
+                    The invitation could not be checked. Try again.
+                  </p>
                 ) : (
-                  <p>Someone invited {user?.email} to share their cameras.</p>
+                  <p role="alert">
+                    This invitation is no longer available. Ask the sender for a
+                    new one.
+                  </p>
                 )}
-                <p>
-                  If you were not expecting this, choose Not now. The email also
-                  has a link to decline or report it.
-                </p>
               </>
             }
-            cancelLabel="Not now"
-            confirmLabel="Join household"
+            cancelLabel={
+              invitationPreview === 'unavailable' ||
+              invitationPreview === 'wrong-account'
+                ? 'Close'
+                : 'Not now'
+            }
+            confirmLabel={
+              invitationPreview === 'retry' ? 'Try again' : 'Join household'
+            }
+            confirmDisabled={invitationPreview === 'checking'}
+            showConfirm={
+              invitationPreview !== 'unavailable' &&
+              invitationPreview !== 'wrong-account'
+            }
             destructive={false}
-            onConfirm={() => joinHousehold(invitation)}
+            onConfirm={() =>
+              invitationPreview === 'retry'
+                ? setInvitationAttempt((attempt) => attempt + 1)
+                : joinHousehold(invitation)
+            }
             onCancel={() => setInvitation(null)}
           />
         )}
         {reauthenticationOpen && (
           <ReauthenticationDialog
+            allowPasskey={
+              capabilities?.auth.passkeys === true && user.hasPasskeys === true
+            }
+            hasPassword={user.hasPassword !== false}
+            allowGoogle={Boolean(
+              user.googleLinked && capabilities?.auth.google !== false,
+            )}
             onCancel={() => setReauthenticationOpen(false)}
             onConfirmed={() => {
               setReauthenticationOpen(false);

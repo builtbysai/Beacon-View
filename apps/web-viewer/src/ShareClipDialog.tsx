@@ -12,7 +12,7 @@ interface ActiveLink {
 }
 
 interface CreatedLink {
-  token: string;
+  id: string;
   url: string;
   expiresAt: string;
 }
@@ -36,6 +36,10 @@ export function ShareClipDialog({
   cameraName: string;
   onClose: () => void;
 }) {
+  const [retryCheck, setRetryCheck] = useState(0);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [custom, setCustom] = useState('');
   const [checking, setChecking] = useState(true);
   const [activeLink, setActiveLink] = useState<ActiveLink | null>(null);
   const [hours, setHours] = useState(24);
@@ -47,6 +51,13 @@ export function ShareClipDialog({
 
   useEffect(() => {
     let cancelled = false;
+    setCheckFailed(false);
+    setReplacing(false);
+    setChecking(true);
+    setError('');
+    setConsent(false);
+    setCreated(null);
+    setActiveLink(null);
     void request<{ active: ActiveLink | null }>(
       `/api/recordings/${recordingId}/share-links`,
     )
@@ -54,8 +65,9 @@ export function ShareClipDialog({
         if (!cancelled) setActiveLink(result.active);
       })
       .catch(() => {
-        if (!cancelled)
-          setError('Couldn’t check for an existing share link. Try again.');
+        if (cancelled) return;
+        setCheckFailed(true);
+        setError('Couldn’t check for an existing share link. Try again.');
       })
       .finally(() => {
         if (!cancelled) setChecking(false);
@@ -63,20 +75,76 @@ export function ShareClipDialog({
     return () => {
       cancelled = true;
     };
-  }, [recordingId]);
+  }, [recordingId, retryCheck]);
+
+  const duration = hours === 0 ? Number(custom) : hours;
+  const valid = Number.isInteger(duration) && duration >= 1 && duration <= 72;
+  const expiry = created?.expiresAt ?? activeLink?.expiresAt;
+  useEffect(() => {
+    if (!expiry) return;
+    const remaining = Date.parse(expiry) - Date.now();
+    if (!Number.isFinite(remaining)) {
+      setCreated(null);
+      setActiveLink(null);
+      setCheckFailed(true);
+      setError('The link expiry could not be checked.');
+      return;
+    }
+    const timer = window.setTimeout(
+      () => {
+        setCreated(null);
+        setActiveLink(null);
+        setReplacing(false);
+        setConsent(false);
+        setCopied(false);
+        setError('The link expired. Create a new one if needed.');
+      },
+      Math.max(0, remaining),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expiry]);
+  async function shareLink(url: string) {
+    try {
+      await navigator.share({ url });
+    } catch (err) {
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'name' in err &&
+        err.name === 'AbortError'
+      )
+        return;
+      setError('Sharing is unavailable. Copy the link instead.');
+    }
+  }
 
   async function createLink() {
+    if (!valid || !consent || busy || checking || checkFailed) return;
     setBusy(true);
     setError('');
     try {
       const result = await request<CreatedLink>(
         `/api/recordings/${recordingId}/share-links`,
         {
-          body: JSON.stringify({ expiresInHours: hours }),
+          body: JSON.stringify({ expiresInHours: duration }),
           method: 'POST',
         },
       );
-      setCreated(result);
+      if (
+        !result.id ||
+        !result.url ||
+        !Number.isFinite(Date.parse(result.expiresAt))
+      ) {
+        setRetryCheck((count) => count + 1);
+        return;
+      }
+      setConsent(false);
+      setReplacing(false);
+      setCreated({
+        id: result.id,
+        url: result.url,
+        expiresAt: result.expiresAt,
+      });
       setActiveLink(null);
     } catch (caught) {
       setError(
@@ -95,6 +163,9 @@ export function ShareClipDialog({
         method: 'DELETE',
       });
       setActiveLink(null);
+      setCreated(null);
+      setCopied(false);
+      setConsent(false);
     } catch (caught) {
       setError(
         friendlyError(
@@ -108,6 +179,7 @@ export function ShareClipDialog({
   }
 
   async function copyLink(url: string) {
+    setError('');
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -135,6 +207,14 @@ export function ShareClipDialog({
 
         {checking ? (
           <p role="status">Checking for an existing link…</p>
+        ) : checkFailed ? (
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => setRetryCheck((n) => n + 1)}
+          >
+            Retry check
+          </button>
         ) : created ? (
           <div className="share-clip-result">
             <p>
@@ -157,11 +237,31 @@ export function ShareClipDialog({
                 {copied ? 'Copied' : 'Copy link'}
               </button>
             </div>
+            <div className="share-clip-actions">
+              {typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={busy}
+                  onClick={() => void shareLink(created.url)}
+                >
+                  Share via device
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => void revokeLink(created.id)}
+              >
+                Revoke link
+              </button>
+            </div>
             <button type="button" className="btn secondary" onClick={onClose}>
               Done
             </button>
           </div>
-        ) : activeLink ? (
+        ) : activeLink && !replacing ? (
           <div className="share-clip-active">
             <p>
               A link for this clip is active until{' '}
@@ -181,7 +281,7 @@ export function ShareClipDialog({
                 type="button"
                 className="btn secondary"
                 disabled={busy}
-                onClick={() => setActiveLink(null)}
+                onClick={() => setReplacing(true)}
               >
                 Replace with a new link
               </button>
@@ -195,11 +295,46 @@ export function ShareClipDialog({
                 value={hours}
                 onChange={(event) => setHours(Number(event.target.value))}
               >
+                <option value={1}>1 hour</option>
                 <option value={24}>24 hours</option>
                 <option value={48}>48 hours</option>
                 <option value={72}>72 hours</option>
+                <option value={0}>Custom</option>
               </select>
             </label>
+            {hours === 0 && (
+              <label className="share-clip-duration">
+                Hours (1–72)
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={72}
+                  step={1}
+                  required
+                  value={custom}
+                  onChange={(e) => setCustom(e.target.value)}
+                  aria-invalid={!valid}
+                />
+              </label>
+            )}
+            {activeLink && (
+              <p>
+                The current link stays active until you create its replacement
+                or it expires.{' '}
+                <button
+                  className="btn secondary"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setReplacing(false);
+                    setConsent(false);
+                  }}
+                >
+                  Keep current link
+                </button>
+              </p>
+            )}
             <label className="share-clip-consent">
               <input
                 type="checkbox"
@@ -212,7 +347,7 @@ export function ShareClipDialog({
             <button
               type="button"
               className="btn primary"
-              disabled={!consent || busy}
+              disabled={!consent || busy || !valid}
               onClick={() => void createLink()}
             >
               {busy ? 'Creating…' : 'Create link'}

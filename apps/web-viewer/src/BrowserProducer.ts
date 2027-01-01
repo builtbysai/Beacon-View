@@ -42,6 +42,12 @@ function producerUrl(cameraId: string): string {
 }
 
 export class BrowserProducer {
+  // Trickle ICE can arrive before the viewer answer, including during a
+  // restart when remoteDescription still belongs to the previous exchange.
+  readonly #waitingForAnswer = new WeakMap<
+    RTCPeerConnection,
+    RTCIceCandidateInit[]
+  >();
   readonly #peers = new Map<string, RTCPeerConnection>();
   /** Talk audio from each viewer, muted until the server grants that viewer
    * the single talk floor (ADR 0015). */
@@ -151,6 +157,7 @@ export class BrowserProducer {
         iceTransportPolicy: message.iceTransportPolicy,
       });
       this.#peers.set(message.connectionId, peer);
+      this.#waitingForAnswer.set(peer, []);
       for (const track of stream.getVideoTracks()) {
         peer.addTrack(track, stream);
       }
@@ -206,6 +213,7 @@ export class BrowserProducer {
       // fresh servers and offer again with new ICE credentials (V21, V65).
       const peer = this.#peers.get(message.connectionId);
       if (!peer) return;
+      this.#waitingForAnswer.set(peer, []);
       peer.setConfiguration({
         ...peer.getConfiguration(),
         iceServers: message.iceServers,
@@ -219,17 +227,43 @@ export class BrowserProducer {
       });
       return;
     }
-    if (message.type === 'answer') {
-      await this.#peers.get(message.connectionId)?.setRemoteDescription({
-        sdp: message.sdp,
-        type: 'answer',
-      });
-      return;
-    }
-    if (message.type === 'ice') {
-      await this.#peers
-        .get(message.connectionId)
-        ?.addIceCandidate(message.candidate);
+    if (message.type === 'answer' || message.type === 'ice') {
+      const id = message.connectionId;
+      const peer = this.#peers.get(id);
+      if (!peer) return;
+      const queue = this.#waitingForAnswer.get(peer);
+      try {
+        if (message.type === 'ice') {
+          if (queue) {
+            if (queue.length >= 128) {
+              this.#send({ connectionId: id, type: 'disconnect' });
+              this.#closePeer(id);
+              return;
+            }
+            queue.push(message.candidate);
+          } else await peer.addIceCandidate(message.candidate);
+          return;
+        }
+        if (!queue) return;
+        await peer.setRemoteDescription({ sdp: message.sdp, type: 'answer' });
+        if (
+          this.#peers.get(id) !== peer ||
+          this.#waitingForAnswer.get(peer) !== queue
+        )
+          return;
+        this.#waitingForAnswer.delete(peer);
+        for (const candidate of queue) await peer.addIceCandidate(candidate);
+      } catch {
+        // A failed negotiation belongs to this viewer, not the entire host.
+        if (
+          this.#peers.get(id) === peer &&
+          (!this.#waitingForAnswer.has(peer) ||
+            this.#waitingForAnswer.get(peer) === queue)
+        ) {
+          this.#send({ connectionId: id, type: 'disconnect' });
+          this.#closePeer(id);
+        }
+      }
       return;
     }
     if (message.type === 'peer-left' && message.connectionId) {

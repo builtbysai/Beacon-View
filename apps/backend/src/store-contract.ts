@@ -1,3 +1,4 @@
+import type { PostgresPasskeyRepository } from './postgres-passkey-repository.js';
 import type { InvitationAccess, NoticeKind } from './account-mail.js';
 import type { HouseholdMode, ModeSettings } from './home-away.js';
 import type {
@@ -232,6 +233,7 @@ export interface DeviceRecord {
   privacyMode: boolean;
   batteryPercent: number | null;
   batteryCharging: boolean | null;
+  thermalStatus: ThermalStatus | null;
   healthReportedAt: Date | null;
   capabilities: Record<string, boolean | number | string>;
   pairedByUserId: string | null;
@@ -373,6 +375,7 @@ export interface HouseholdActivityRecord {
 }
 
 export interface HouseholdActivityOptions {
+  before?: { time: string; id: string };
   limit?: number;
   offset?: number;
   eventTypes?: HouseholdActivityEventType[];
@@ -381,6 +384,7 @@ export interface HouseholdActivityOptions {
 }
 
 export interface HouseholdActivityPage {
+  nextCursor: string | null;
   events: HouseholdActivityRecord[];
   total: number;
 }
@@ -428,6 +432,18 @@ export type PairingRedemptionResult =
   PairedDeviceRecord | null | typeof DEVICE_REGISTRATION_RATE_LIMITED;
 
 export interface MilestoneStore {
+  /** Absent in test stores which do not enable WebAuthn. */
+  readonly passkeys?: Pick<
+    PostgresPasskeyRepository,
+    | 'createCeremony'
+    | 'consumeCeremony'
+    | 'findActive'
+    | 'listActive'
+    | 'hasActive'
+    | 'insertVerified'
+    | 'recordVerifiedAuthentication'
+    | 'revoke'
+  >;
   getHouseholdMode(householdId: string): Promise<HouseholdModeRecord>;
   setHouseholdMode(
     householdId: string,
@@ -948,6 +964,7 @@ export interface MilestoneStore {
   revokePairingCode(
     householdId: string,
     pairingCodeId: string,
+    creatorId?: string,
   ): Promise<boolean>;
   redeemPairingCode(input: {
     codeHash: string;
@@ -1028,6 +1045,17 @@ export interface MilestoneStore {
     newHash: string;
     now: Date;
   }): Promise<{ publicDeviceId: string; householdId: string } | null>;
+  prepareDeviceCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'>;
+  commitDeviceCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean>;
   findCameraForDeviceCredential(
     credentialHash: string,
     publicCameraId: string,

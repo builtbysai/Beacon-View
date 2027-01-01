@@ -1,71 +1,146 @@
-# Beacon delivery roadmap
+# Beacon View active roadmap
 
-Reviewed November 2, 2026 against the current checkout and GitHub issues, PRs, branches and Actions. This is the single current scope authority. Release gates are in
-[pre-deployment-readiness.md](pre-deployment-readiness.md); the testing rules are in
-[testing-policy.md](testing-policy.md); every significant decision is an ADR in [decisions](decisions/). Older dated
-plans, handoffs and audits were removed on October 12; git history keeps them.
+The verified web release as of December 31 is `3f4fccabbaf43257b2a2fac3e72ea34ddb101b43` (#213, main CI 53045937379). The API is `d1426ec7255b9bb1a66911a4fdd4333da5c74c96` (#212). Public version, entry checksum, privacy headers and readiness were verified; PostgreSQL and TURN containers remained unchanged. #211 and #213 simplified device setup and moved optional guidance into Settings. #212 shipped the additive credential-rotation API; signed Android alpha20 is held until intermittent first-frame/active-renewal acceptance is resolved. #198 installer update and uninstall were verified in the Windows lab and merged in source; public signed distribution is separate.
 
-## Where Beacon View is
+Earlier verified milestones:
 
-An owner-only development alpha is reachable at `https://beacon.builtbysai.com`; the owner confirmed there are no external production users. It includes the web/PWA viewer, the Android native camera with a WebView viewer, desktop shells and iOS through the web. This is not a public-beta readiness claim. The repository is public under AGPL-3.0 (ADR 0119).
+- #184 added weekday, weekend and daily selections with explicit next-day
+  summaries. Chromium exercised keyboard input and midnight at 320, 390,
+  768 and 1280 pixels in both themes. #185 labels viewer admission accurately.
+- #186 distinguishes a failed readiness check from an available Drive and
+  preserves Stop. #187 cancels delayed recording requests on privacy, source
+  change or removal. Synthetic tests cannot establish real offline access,
+  quota or restore. Provider acceptance remains open.
 
-Development continues on `codex/portable-workspace`; its November 1 maintenance source checkpoint was `d44a8ae`, six commits ahead of `main` (`2e17cc7`) before the documentation review and Activity follow-up. Those commits are pushed, but there is no open PR. They include portable development, dependency patches and replacement signing trust. Running service images were deliberately preserved during credential maintenance; pushed source, hosted services and installed/downloaded native apps are different checkpoints.
+- #175 restored Clips navigation and scroll history. #178 exposed platform
+  packages directly. Synthetic Chromium checked landing and account downloads
+  at 320, 390, 768 and 1280 pixels in light and dark, checksum focus return
+  and missing manifests. This did not qualify native installer signing.
+- #177 installed bounded in-progress backup checks and atomic post-success
+  timestamps for both units. The timer fixtures and current service checks
+  passed. Confirm persistent timestamps after the next scheduled daily and
+  weekly completions. No backup or test notification was triggered.
+- #179 exposed scan and manual entry directly. Synthetic QR pairing passed
+  in isolated Chromium. #180 added a redacted report reader, #181 made
+  recording and key retention terms visible, and #182 surfaced recovery steps.
+  No real camera or personal clip was used.
 
-The last recorded Android release is `0.1.0-alpha19`. The October 12 release log proves live view, PiP, fullscreen, snapshots, remote Pause/Resume and an FCM heads-up alert on a Pixel viewer with an emulator camera. It explicitly excludes Listen/Talk, forced-relay media and a physical rear camera. September 26 comments on issue #21 contain additional partial two-device evidence, not closure of the complete checklist. These historical passes must be repeated where fresh signing identities/installations affect them.
+Physical device qualification (#21) still needs direct and forced relay video,
+Listen/Talk teardown, older phone latency and actual push delivery. Keep #152
+model-enabled Android builds gated by ADR 0127. Historical alpha19 Pixel/emulator
+evidence covers live view, PiP, snapshots, pause and push. See [development
+status](development-status.md) and [feature notes](feature-notes.md). All milestones
+use owned equipment and existing capacity with zero incremental service fees.
+Each row ends with its release gate.
 
-November 1–2 maintenance completed the inventoried credential rotations, external private-file organization, backup/restore verification and obsolete-artifact cleanup. New desktop update and Android signing identities intentionally require fresh development installs; the owner accepted re-enrollment. No new View backend code or native application release was deployed during that maintenance. The private credential register is complete; key rotation is no longer a prerequisite task to repeat.
+## P0 — Get the right picture
 
-Shipped, in outline (the ADR number has the detail):
+- **Passwordless web sign-in.** Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Android/desktop native integration and recovery codes follow separately. No paid provider.
+- **Pair a signed-out browser.** Released in #166
+  ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Separate Chromium
+  sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.
+  A generated canvas exercised QR decoding and track teardown. Firefox tested
+  the link handoff. Real scanning, native acceptance and permanent hardware
+  proof remain open. Downloads and Add a device have separate routes.
+  Physical scan and native parity remain open.
 
-- Pairing, multi-viewer WebRTC, several cameras per device, privacy mode, listen and talk, browser Camera Mode,
-  motion alerts with quiet hours and snooze, camera groups, wall and sleep timer, Home and Away.
-- Households, invitations, account recovery, verified email, session and device revocation, account deletion.
-- Opt-in encrypted clips in the owner's Google Drive, now in the chunked BCLIP1 format (ADR 0115), with expiry
-  reminders (ADR 0116) and retention settings.
-- Push notifications (FCM and Web Push), use-case profiles, Cast receiver code (ADR 0097).
-- One Add a device flow on web and Android (ADR 0117); apps and downloads in the product, one update manager per kind
-  of install, and standby camera fixes (ADR 0118).
-- Own TURN relay under Beacon View control (ADR 0114), encrypted off-site backups with a restore drill, monitor and
-  [runbook](runbook-outage-and-recovery.md).
+- **Switch and recover.** Draft #156 at 4bd8083 includes #187 and separates
+  signaling, ICE, receipt, decoding and video callback progress. 118 tests
+  across eight viewer suites passed, with the final two suites rerun after
+  lint cleanup. Chromium loopback measured 443 ms to the first synthetic
+  picture and 230/150 ms for A → B → A. With a withheld media track or
+  relay-only policy and no candidates the viewer did not claim Live and
+  retired the peer. A failed transport initially hid Stream details when
+  statistics were absent. The new pre-media menu passed that negative case.
+  Keep the Windows no-frame incident open. No physical or WAN result inferred.
+  Require current-stream frame presentation on A → B → A, late callbacks,
+  bounded black-screen recovery, no retry after Stop, privacy or sleep, and
+  immediate Listen/Talk teardown on revocation. Reproduce household errors with
+  authorized and denied fixtures. Block on stale media or authorization leaks.
+- **Physical viewer (#21).** On authorized webcams and older Android phones,
+  compare direct and forced TURN joins, foreground/background and reconnects.
+  Record build, hardware, network, median/p95 glass-to-glass and first displayed
+  frame delay, drops, CPU and bandwidth. Require privacy and audio acceptance
+  within existing relay capacity before release.
 
-## Next work, in order
+## P1 — Everyday monitoring
 
-1. **Integrate the maintenance branch before another release.** Prepare a PR from `codex/portable-workspace` to `main`, run the required `validate` and `secrets` checks and the relevant Android/PostgreSQL jobs, then follow the release procedure for an explicitly chosen image. The October 26 scheduled dependency audit on `main` failed with high-severity advisories; the November 1 branch patches passed local validation, but have not cleared `main`'s audit. Re-run the audit against the proposed release and assess the recorded moderate development-tool advisory. Do not disable checks or accidentally retain an old runtime image pin during an intentional code release. **December 23:** the November patches no longer cleared the audit (26 high and 2 critical, from newer advisories in `cross-spawn`, `ws`, `tar`, `vite` and `parse5`). They are now pinned to patched versions and `pnpm audit --audit-level high` passes; two moderate `minimatch` advisories in development tools remain.
-2. **Rebuild with the new signing trust and complete viewer acceptance ([#21](https://github.com/builtbysai/Beacon-View/issues/21)).** Freshly install/re-pair the Android camera/viewer and rebuild desktop feeds/installers using the new update key. Work through the remaining real-media matrix: direct and forced TURN, browser Camera Mode, Listen/Talk including teardown, actual rear-camera switching, revocation/reconnect, Google Drive clip states and mobile/desktop layouts. September evidence of a lingering speaker AudioTrack needs explicit teardown re-check; it is not proof of lingering microphone capture. Record device/build/network and observed results; do not mark #21 closed from a build or health check.
-3. **Finish the Activity detail milestone ([#20](https://github.com/builtbysai/Beacon-View/issues/20)).** The owner selected one feed with filters, and the initial category/pagination slice is implemented below. The main timeline already merges motion and a broad household-event allowlist; the separate legacy access-history view has a narrower type union. Readable recording/sharing details are implemented below; next address device-originated audit gaps and missing camera/source context, preserving household/account permissions, pagination and retention. Reuse existing audit data and sanitized fields; do not invent a second audit system or broaden access to account-level security records. Combined-flow acceptance remains open.
-4. **Close the release gates below before broadening availability.** Keep device, accessibility, capacity, legal/store and security-review evidence separate from maintenance checks. Do not start deferred features as part of this roadmap review.
+- **Eco and wall.** Draft #153 adds opt-in luma sampling and thermal pause.
+  Measure actual sensor rate, power, heat, missed events and wake delay on older
+  phones across idle, configured event, viewer and cooldown. Require visible
+  capture, safe severe shutdown and clip finalization. Gate low-resolution wall
+  tiles and selected-camera promotion on measured gains and bounded fan-out.
+- **Clip recovery.** Existing BCLIP1 and owner Drive need owner staging sign-in
+  and explicit consent. Test bounded encrypted retry across restart, quota,
+  revocation and lost acknowledgement. Require one upload, truthful failures,
+  fresh-device restore, seek, byte-identical export and wrong-key/account denial.
+  Gate pre-event buffering on visible opt-in, retention limits and privacy approval.
+- **Smart alerts.** Extend zones, cooldown, quiet hours and ADRs 0075/0127.
+  Test licensed local person, car, bicycle, dog and cat labels with confidence,
+  excluded zones, grouped repeats and selected triggers. Require measured false
+  alerts, thermal limits and unlabeled fallback. Packages need separate evidence.
+- **Diagnostics.** Draft #155 offers local debug timing. Gate Android crash and
+  performance providers on redaction, separate consent and verified free usage.
+  Verify push sender migration by receipt. Billing alerts cannot cap costs.
 
-## November 2 implementation follow-up
+## P2 — Household infrastructure
 
-The owner selected one Activity feed with filters. The first implementation slice now adds Motion, Recordings, Devices, Security and Household categories to the existing merged timeline. Category queries apply to saved history before pagination; Recordings can find retained lifecycle events excluded from the camera-focused All default. No new backend event store, payload access or retention policy was introduced. Owner/admin restrictions remain in force and a role downgrade resets private category selection to authorized Motion history. Controls wrap on phones.
+- **Bosch bridge.** Draft #154 validates synthetic endpoints only. Identify model
+  and firmware, test ONVIF T and legacy S with RTSP on simulator then hardware.
+  Require visible source indicator, immediate privacy stop, authorized private
+  endpoint, protected credentials, licensed codecs, explicit unsupported streams,
+  revocation and no discovery, proxy or unintended relay. Approve household-local
+  hosting and authorization under ADR 0076 before pairing or substream selection.
+- **Offline viewing and hub.** Design expiring local trust on owned PC/NAS.
+  Disconnect WAN, stop locally, revoke and reconnect. Require previously approved
+  devices only, no grant replay, encrypted opt-in clips, quota, deletion, recovery
+  and truthful local/cloud status in existing groups and timeline. Review identity
+  and storage before enabling access. Keep public ports closed.
 
-[ADR 0124](decisions/0124-unified-activity-category-filters.md) records the contract and evidence. Lint, web typechecking/build, the full web regression suite and isolated Edge phone/desktop checks passed, including automated WCAG checks after UI transitions settled. Issue #20 remains open for richer per-event details and combined-flow acceptance; #21 physical-device acceptance remains open. The implementation is source work on the feature branch and has not been deployed.
+## P3 — Act on events
 
-### Recording and sharing detail follow-up
+- **Activity (#20).** Camera and clip links already exist. Timeout recovery and
+  its explanation shipped in #158 and #159. #162 added independent Activity paging
+  by timestamp and ID. Isolated tests covered concurrent inserts, tied timestamps,
+  revoked camera grants and expired clip links. Keep household Activity restricted
+  to owners and admins. Verify retention and combined navigation after access
+  changes before closing the issue.
+- **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
+  obstruction and unstable charging. Require unknown state and confirmed recovery.
+- **Temporary shares.** Reuse grants. Require expiry during viewing and reconnect
+  denial without persistent renewal.
+- **Doorbell.** Add a visible authorized ring action using existing two-way media.
+  Verify deduplication and access denial before adding owned local chimes.
+- **Baby and pet.** Test audio-first power and disconnect alerts. Gate opt-in local
+  sound thresholds on false alerts, no saved audio, speech analysis or health claims.
+- **Automation.** Allow minimal opt-in metadata to named local Home Assistant
+  targets only. Test target restrictions, revocation and outages.
+- **Camera handoff.** Offer time and zone links between adjacent cameras. Require
+  independent grants and revocation checks. Avoid identity tracking.
+- **Driving research.** Evaluate lawful visible parked events and power loss.
+  Heat and privacy approval gate capture. Loop recording stays deferred.
 
-Activity details now interpret existing recording lifecycle, failure and share-link metadata. Known recording failures have readable reasons; unknown codes remain generic. Share creation shows the recorded expiry with historical wording, never a claim that a link is still active. Malformed dates and arbitrary metadata are not displayed, and rejected live views reuse the existing safe reason labels. The clip's recorded outcome is not inferred from the audit row's success flag.
+For #20 require sanitized structured
+device and camera changes, permission-aware pagination and retention checks.
 
-Focused workflows and the full web suite passed, along with lint, web typechecking/build and isolated Edge drawer/layout/accessibility checks at phone/desktop widths. The calendar-validation hardening passed its focused rerun. No API, SQL, retention, authorization or live-service changes were made.
+## Release gates
 
-### Recording events from the backend (December 23)
+Record repository SHA, built artifact, hosted revision and installed version
+separately. Repeat Listen/Talk teardown on freshly signed installs. Audit the
+chosen release lockfile and reassess prior moderate advisories before release.
+Resolve security findings through review and keep audit enforcement active.
 
-Camera-reported failures and clips finished by the camera now reach household Activity, and deletion and sharing events name their camera, each written with the change itself ([ADR 0124](decisions/0124-unified-activity-category-filters.md)). Still open: an event when the server gives up on a stale recording. Issue #20 and combined-flow/device acceptance remain open.
+Exclude ads, subscriptions, customer media for AI training, iOS hosting, paid
+drivers and paid infrastructure. Kubernetes, Kafka, microservices and an SFU
+each require a separate architecture decision.
 
-## Work ownership
-
-| Can be completed independently                                                                                                                                                                                                         | Needs owner/device evidence                                                                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Maintenance PR/CI and dependency fixes; fresh signed build artifacts; implementation and automated authorization/pagination/retention validation of the approved unified Activity feed; automated accessibility/browser-fixture checks | Real camera/media/Listen/Talk/forced-relay acceptance; physical accessibility/capacity checks; Chromecast registration; store/legal/domain decisions and distribution-account actions |
-
-The Activity layout decision is resolved. Begin with the actual existing event model and expose only authorized, sanitized event details; a unified UI must not widen access or turn raw audit records into client payloads. Human/device release gates remain open while independent implementation continues.
-
-## GitHub checkpoint — November 2, 2026
-
-- Open owner-created issues: [#21 physical-device Live Viewer QA](https://github.com/builtbysai/Beacon-View/issues/21) and [#20 Activity metadata](https://github.com/builtbysai/Beacon-View/issues/20); both include September 26 follow-up comments that narrow the remaining work.
-- [#19 contextual Camera Settings](https://github.com/builtbysai/Beacon-View/issues/19) and [#22 Browser Camera Mode active settings](https://github.com/builtbysai/Beacon-View/issues/22) are closed. Do not reintroduce them as unimplemented tasks.
-- Latest merged PR: [#143 design screenshots](https://github.com/builtbysai/Beacon-View/pull/143), October 13. [#142](https://github.com/builtbysai/Beacon-View/pull/142) records the partial alpha19 device pass. No open PRs, GitHub Releases or milestones were listed at review.
-- GitHub Dependabot-alert API access was unavailable for this repository; no zero-alert claim is made.
-- Latest Actions run: [October 26 dependency audit, failed](https://github.com/builtbysai/Beacon-View/actions/runs/40327508879), on `main` at `2e17cc7`. The latest main CI run on October 13 passed. Feature-branch pushes alone do not trigger the PR/main CI workflow.
+Follow [testing policy](testing-policy.md), [readiness](pre-deployment-readiness.md)
+and [release procedure](release-procedure.md). Require independent review, green
+checks, secret scan, backup, rollback tags, live patch reconciliation, readiness,
+version and push checks. Verify signed fresh installs. Sensitive changes require
+opt-in. Defer paid services, external AI, biometric processing, hidden capture and
+cloud media beyond owner Drive Standard. Account export, support, native wall
+playback and new infrastructure need separate review.
 
 ## Open: needs the owner or a device
 
@@ -81,17 +156,3 @@ The Activity layout decision is resolved. Begin with the actual existing event m
 | Capacity limits (N9)                                        | Measure older-device decode, CPU, heat, battery and bandwidth; record safe viewer limits.                                                                |
 | MFA and passkeys                                            | Approved in principle; needs the recovery decision (can a passkey be the only credential) first.                                                         |
 | GitHub review rule                                          | `main` requires a pull request and green `validate` and `secrets` checks; verified at review, with no second reviewer required.                          |
-
-## Deferred: each needs its own approved milestone
-
-Activity zones, richer device health and room labels, account data export and a support center, smart detection
-(on-device, behind a flag, measured first), simultaneous native multi-camera playback on Android, an SFU for large
-fan-out, IP cameras, an iOS app, continuous or loop recording for driving (needs its own privacy sign-off), and paid
-plans. [camera-use-case-profiles.md](camera-use-case-profiles.md) and
-[cross-platform-and-iot-research.md](cross-platform-and-iot-research.md) hold the research.
-
-## Hard boundaries
-
-No hidden or continuous recording, no facial recognition or biometric storage, no use of customer media for AI
-training, no ads or subscriptions, no cloud recording outside the owner's Google Drive, and no iOS, Kubernetes, Kafka
-or microservices unless a later milestone explicitly requires them (see [AGENTS.md](../AGENTS.md)).

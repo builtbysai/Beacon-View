@@ -1,9 +1,11 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -158,6 +160,12 @@ it('opens and releases a decrypted recording from Activity', async () => {
     'src',
     'blob:beacon-clip',
   );
+  const reader = within(screen.getByRole('dialog', { name: 'Front door' }));
+  expect(reader.getByText(/Spare phone/)).toBeVisible();
+  expect(reader.queryByRole('button', { name: 'Share clip' })).toBeNull();
+  fireEvent.error(screen.getByLabelText('Recorded clip'));
+  expect(reader.getByRole('alert')).toHaveTextContent('could not play');
+  expect(revokeUrl).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: 'Close clip' }));
   expect(revokeUrl).toHaveBeenCalledWith('blob:beacon-clip');
 });
@@ -262,4 +270,51 @@ it('forgets bookmarks for clips that no longer exist once the whole list is load
   await waitFor(() =>
     expect(localStorage.getItem('prune-bookmarks')).toBe('["clip"]'),
   );
+});
+
+it('cancels a pending download before making a local playback URL', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          recordings: [
+            {
+              id: 'synthetic',
+              cameraName: 'Fixture',
+              deviceName: 'Test',
+              status: 'available',
+              durationMs: 61000,
+              createdAt: '2026-01-01T11:00:00Z',
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  let resolve!: (b: Blob) => void;
+  playback.load.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  const create = vi.fn();
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: create,
+  });
+  render(<RecordingLibrary canShare />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play clip' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Fixture' }));
+  expect(dialog.getByText(/1:01/)).toBeVisible();
+  expect(dialog.getByRole('button', { name: 'Share clip' })).toBeDisabled();
+  const signal = playback.load.mock.calls[0]![1] as AbortSignal;
+  fireEvent.click(dialog.getByRole('button', { name: 'Close clip' }));
+  expect(signal.aborted).toBe(true);
+  await act(async () => {
+    resolve(new Blob(['synthetic']));
+    await Promise.resolve();
+  });
+  expect(create).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

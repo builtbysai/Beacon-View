@@ -295,6 +295,8 @@ describe('Activity timeline', () => {
                       new Date(Date.now() - 60_000).toISOString(),
                     ),
                   ],
+            nextCursor:
+              recordings && !params.has('cursor') ? 'activity-page-two' : null,
             total: recordings ? 2 : 0,
           }),
       });
@@ -316,10 +318,11 @@ describe('Activity timeline', () => {
         (url) =>
           url.pathname === '/api/activity' && url.searchParams.has('eventType'),
       );
-    expect(pages.map((url) => url.searchParams.get('offset'))).toEqual([
-      '0',
-      '1',
+    expect(pages.map((url) => url.searchParams.get('cursor'))).toEqual([
+      null,
+      'activity-page-two',
     ]);
+    expect(pages[1]!.searchParams.has('offset')).toBe(false);
     for (const page of pages) {
       expect(page.searchParams.get('cameraId')).toBe('camera-one');
       expect(page.searchParams.has('since')).toBe(false);
@@ -393,6 +396,7 @@ describe('Activity timeline', () => {
   });
 
   it.each([
+    ['timeout', 'The recording did not finish within the time limit.'],
     ['upload_failed', 'The clip could not be uploaded.'],
     [
       'private-provider-error-with-sensitive-data',

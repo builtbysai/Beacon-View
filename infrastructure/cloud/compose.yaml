@@ -40,6 +40,7 @@ services:
         condition: service_healthy
     environment: &backend-environment
       ALLOW_INSECURE_LOCAL_DEV: 'false'
+      PASSKEYS_ENABLED: ${PASSKEYS_ENABLED:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       DEVICE_STUN_URL: stun:${TURN_EXTERNAL_IP}:3478
       DEVICE_TURN_TCP_URL: turn:${TURN_EXTERNAL_IP}:3478?transport=tcp

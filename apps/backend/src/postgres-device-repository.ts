@@ -1,3 +1,4 @@
+import { lockInstallation } from './installation-lock.js';
 import type { Pool } from 'pg';
 import type {
   AccessibleCameraRecord,
@@ -44,7 +45,8 @@ export class PostgresDeviceRepository {
               COALESCE(dc.revoked_at, d.revoked_at) AS "revokedAt",
               d.software_version AS "softwareVersion", d.enabled,
               d.privacy_mode AS "privacyMode", d.battery_percent AS "batteryPercent",
-              d.battery_charging AS "batteryCharging", d.health_reported_at AS "healthReportedAt",
+              d.battery_charging AS "batteryCharging", d.thermal_status AS "thermalStatus",
+              d.health_reported_at AS "healthReportedAt",
               d.capabilities, d.paired_by_user_id AS "pairedByUserId"
        FROM cameras d
        LEFT JOIN device_credentials dc ON dc.camera_id = d.id
@@ -143,6 +145,22 @@ export class PostgresDeviceRepository {
         await client.query('ROLLBACK');
         return null;
       }
+      // A reverse enrollment begins before camera permission. Bind its one
+      // placeholder to the first explicit source without changing the public ID.
+      const first = sources[0];
+      if (first?.sourceKey.startsWith('browser:')) {
+        await client.query(
+          `WITH bound AS (
+             UPDATE camera_sources SET source_key=$2, display_name=$3
+           WHERE device_id=$1 AND source_key='browser:default'
+           AND EXISTS (SELECT 1 FROM cameras WHERE id=$1 AND platform='browser')
+           AND NOT EXISTS (SELECT 1 FROM camera_sources WHERE device_id=$1 AND source_key=$2)
+           RETURNING device_id)
+           UPDATE reverse_claims SET source_key=$2 WHERE device_id IN (SELECT device_id FROM bound)
+           AND state='claimed' AND source_key='browser:default'`,
+          [deviceId, first.sourceKey, first.name],
+        );
+      }
       const rearSource = sources.find((source) => source.facing === 'rear');
       if (rearSource) {
         await client.query(
@@ -228,6 +246,7 @@ export class PostgresDeviceRepository {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      await lockInstallation(client, input.installationId);
       const device = await client.query<DeviceRecord>(
         `INSERT INTO cameras
            (household_id, installation_id, name, platform, device_type,
@@ -252,7 +271,11 @@ export class PostgresDeviceRepository {
         ],
       );
       const created = device.rows[0];
-      if (!created) throw new Error('Browser device ownership conflict');
+      if (!created)
+        throw Object.assign(new Error('Browser device ownership conflict'), {
+          statusCode: 409,
+          code: 'browser_installation_conflict',
+        });
       // Same default-on notification opt-in as native pairing (see
       // PostgresPairingRepository.redeem); ON CONFLICT DO NOTHING makes this
       // safe to run on every upsert, not only a device's first registration.
@@ -361,8 +384,9 @@ export class PostgresDeviceRepository {
   ): Promise<string | null> {
     const result = await this.pool.query<{ id: string }>(
       `UPDATE cameras c SET last_seen_at = $2, updated_at = $2,
-         battery_percent = COALESCE($3::int, battery_percent), battery_charging = COALESCE($4::boolean, battery_charging),
-         thermal_status = COALESCE($5::text, thermal_status),
+         battery_percent = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN battery_percent ELSE $3::int END,
+         battery_charging = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN battery_charging ELSE $4::boolean END,
+         thermal_status = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN thermal_status ELSE $5::text END,
          health_reported_at = CASE WHEN $3::int IS NULL AND $5::text IS NULL THEN health_reported_at ELSE $2 END
        FROM device_credentials dc
        WHERE dc.camera_id = c.id AND $1 IN (dc.credential_hash, dc.previous_credential_hash)
@@ -561,15 +585,202 @@ export class PostgresDeviceRepository {
       householdId: string;
     }>(
       `UPDATE device_credentials dc
-       SET previous_credential_hash = $1, credential_hash = $2, rotated_at = $3
+       SET previous_credential_hash = $1, credential_hash = $2, rotated_at = $3,
+           pending_credential_hash = NULL, pending_credential_expires_at = NULL
        FROM cameras d
        WHERE d.id = dc.camera_id AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
+         AND dc.rotation_v2 = false
+         AND (dc.pending_credential_expires_at IS NULL OR dc.pending_credential_expires_at <= $3)
          AND $1 IN (dc.credential_hash, dc.previous_credential_hash)
          AND coalesce(dc.rotated_at, dc.created_at) <= $3::timestamptz - ($4 * interval '1 millisecond')
        RETURNING d.public_device_id AS "publicDeviceId", d.household_id AS "householdId"`,
       [input.currentHash, input.newHash, input.now, input.maxAgeMs],
     );
     return result.rows[0] ?? null;
+  }
+
+  /**
+   * The original bearer remains current during preparation. A pending hash
+   * cannot authenticate media, heartbeat or any existing device route.
+   * Lock the row so concurrent proposals cannot replace an unexpired one.
+   */
+  async prepareCredentialRotation(input: {
+    currentHash: string;
+    candidateHash: string;
+    now: Date;
+    maxAgeMs: number;
+    pendingTtlMs: number;
+  }): Promise<'prepared' | 'not-due' | 'conflict' | 'unauthorized'> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (
+        await client.query<{
+          id: string;
+          credentialHash: string;
+          previousHash: string | null;
+          pendingHash: string | null;
+          pendingExpiresAt: Date | null;
+          lastRotation: Date;
+        }>(
+          `SELECT dc.id, dc.credential_hash AS "credentialHash",
+           dc.previous_credential_hash AS "previousHash",
+           dc.pending_credential_hash AS "pendingHash",
+           dc.pending_credential_expires_at AS "pendingExpiresAt",
+           COALESCE(dc.rotated_at, dc.created_at) AS "lastRotation"
+         FROM device_credentials dc JOIN cameras d ON d.id=dc.camera_id
+         WHERE dc.credential_hash=$1 AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
+         FOR UPDATE OF dc`,
+          [input.currentHash],
+        )
+      ).rows[0];
+      let result: 'prepared' | 'not-due' | 'conflict' | 'unauthorized';
+      if (!row) result = 'unauthorized';
+      else if (
+        row.pendingHash &&
+        row.pendingExpiresAt &&
+        row.pendingExpiresAt > input.now
+      ) {
+        result =
+          row.pendingHash === input.candidateHash ? 'prepared' : 'conflict';
+      } else if (
+        row.lastRotation.getTime() >
+        input.now.getTime() - input.maxAgeMs
+      ) {
+        result = 'not-due';
+      } else if (
+        input.candidateHash === row.credentialHash ||
+        input.candidateHash === row.previousHash
+      ) {
+        result = 'conflict';
+      } else {
+        // The candidate must never collide with any existing bearer, even
+        // an older or pending credential owned by another household.
+        const collision = await client.query(
+          `SELECT 1 FROM device_credentials
+           WHERE id<>$1 AND $2 IN (credential_hash, previous_credential_hash, pending_credential_hash)`,
+          [row.id, input.candidateHash],
+        );
+        if (collision.rowCount) result = 'conflict';
+        else {
+          await client.query(
+            `UPDATE device_credentials SET pending_credential_hash=$2,
+             pending_credential_expires_at=$3 WHERE id=$1`,
+            [
+              row.id,
+              input.candidateHash,
+              new Date(input.now.getTime() + input.pendingTtlMs),
+            ],
+          );
+          result = 'prepared';
+        }
+      }
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if (
+        typeof error === 'object' &&
+        error &&
+        'code' in error &&
+        error.code === '23505'
+      )
+        return 'conflict';
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * The candidate is durably held by the client before prepare. An atomic
+   * promotion removes the predecessor and disables the old rotation route
+   * for this device. Lost commit replies are idempotent. Audit only once.
+   */
+  async commitCredentialRotation(input: {
+    candidateHash: string;
+    now: Date;
+  }): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const row = (
+        await client.query<{
+          id: string;
+          deviceId: string;
+          householdId: string;
+          publicDeviceId: string;
+          credentialHash: string;
+          pendingHash: string | null;
+          pendingExpiresAt: Date | null;
+          rotationV2: boolean;
+        }>(
+          `SELECT dc.id, d.id AS "deviceId", d.household_id AS "householdId",
+           d.public_device_id AS "publicDeviceId", dc.credential_hash AS "credentialHash",
+           dc.pending_credential_hash AS "pendingHash",
+           dc.pending_credential_expires_at AS "pendingExpiresAt", dc.rotation_v2 AS "rotationV2"
+         FROM device_credentials dc JOIN cameras d ON d.id=dc.camera_id
+         WHERE $1 IN (dc.credential_hash, dc.pending_credential_hash)
+           AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
+         FOR UPDATE OF dc`,
+          [input.candidateHash],
+        )
+      ).rows[0];
+      if (!row) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      if (row.rotationV2 && row.credentialHash === input.candidateHash) {
+        await client.query('COMMIT');
+        return true;
+      }
+      if (
+        row.pendingHash !== input.candidateHash ||
+        !row.pendingExpiresAt ||
+        row.pendingExpiresAt <= input.now
+      ) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      const collision = await client.query(
+        `SELECT 1 FROM device_credentials
+         WHERE id<>$1 AND $2 IN (credential_hash, previous_credential_hash, pending_credential_hash)`,
+        [row.id, input.candidateHash],
+      );
+      if (collision.rowCount) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      await client.query(
+        `UPDATE device_credentials SET credential_hash=$2, previous_credential_hash=NULL,
+           pending_credential_hash=NULL, pending_credential_expires_at=NULL,
+           rotation_v2=true, rotated_at=$3, last_used_at=$3 WHERE id=$1`,
+        [row.id, input.candidateHash, input.now],
+      );
+      await client.query(
+        `INSERT INTO audit_events (household_id, camera_id, event_type, success, metadata)
+         VALUES ($1,$2,'device_credential_rotated',true,$3)`,
+        [
+          row.householdId,
+          row.deviceId,
+          JSON.stringify({ deviceId: row.publicDeviceId, protocol: 2 }),
+        ],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if (
+        typeof error === 'object' &&
+        error &&
+        'code' in error &&
+        error.code === '23505'
+      )
+        return false;
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async findCameraForCredential(

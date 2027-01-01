@@ -142,6 +142,16 @@ export const NOTICES = {
     subject: 'Google sign-in was connected to your Beacon View account',
     note: 'That Google account can now sign in. If you connected it, there is nothing to do.',
   },
+  'passkey-added': {
+    title: 'A passkey was added.',
+    subject: 'A passkey was added to your Beacon View account',
+    note: 'If you do not recognize this change, sign in using your existing method and remove the unfamiliar passkey in Settings.',
+  },
+  'passkey-removed': {
+    title: 'A passkey was removed.',
+    subject: 'A passkey was removed from your Beacon View account',
+    note: 'That passkey can no longer sign in. Your other sign-in methods are unchanged.',
+  },
   'new-browser': {
     title: 'A new browser signed in.',
     subject: 'A new browser signed in to Beacon View',

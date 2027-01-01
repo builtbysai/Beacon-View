@@ -84,6 +84,9 @@ export function registerCameraManagementRoutes(
           capabilities: device.capabilities,
           batteryPercent: device.batteryPercent,
           batteryCharging: device.batteryCharging,
+          ...(session.role === 'owner' || session.role === 'admin'
+            ? { thermalStatus: device.thermalStatus }
+            : {}),
           connectionState: revoked
             ? 'needs_pairing'
             : !device.enabled
@@ -156,6 +159,12 @@ export function registerCameraManagementRoutes(
           ...device.capabilities,
         },
         deviceType: device.deviceType,
+        batteryPercent: device.batteryPercent,
+        batteryCharging: device.batteryCharging,
+        healthReportedAt: device.healthReportedAt?.toISOString() ?? null,
+        ...(session.role === 'owner' || session.role === 'admin'
+          ? { thermalStatus: device.thermalStatus }
+          : {}),
         enabled: device.enabled,
         privacyMode: device.privacyMode,
         id: device.publicDeviceId,

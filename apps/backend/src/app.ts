@@ -1,3 +1,4 @@
+import { registerReverseRoutes } from './reverse-routes.js';
 import cookie from '@fastify/cookie';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -6,6 +7,7 @@ import { registerAccountRecoveryRoutes } from './account-recovery-routes.js';
 import { registerAccountRoutes } from './account-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerAuthenticationRoutes } from './authentication-routes.js';
+import { registerPasskeyRoutes } from './passkey-routes.js';
 import { registerCameraManagementRoutes } from './camera-management-routes.js';
 import type { AppConfig } from './config.js';
 import { registerDeviceRuntimeRoutes } from './device-runtime-routes.js';
@@ -25,6 +27,7 @@ import { registerServiceRoutes } from './service-routes.js';
 import { registerHouseholdModeRoutes } from './home-away-routes.js';
 import { registerNotificationRoutes } from './notification-routes.js';
 import { registerRecordingRoutes } from './recording-routes.js';
+import { serializeRequestForLog } from './request-log.js';
 import { registerSharingRoutes } from './sharing-routes.js';
 import { PostgresStore, type MilestoneStore } from './store.js';
 
@@ -53,12 +56,18 @@ export function buildApp(
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
+      // The default request serializer includes the entire path. Public
+      // recording links and other capability URLs must never enter logs.
+      serializers: {
+        req: serializeRequestForLog,
+      },
       redact: {
         paths: [
           'req.headers.authorization',
           'req.headers.cookie',
           'req.body.password',
           'req.body.pairingCode',
+          'req.body.nextCredential',
           'req.body.token',
           'req.body.fid',
           'req.body.subscription',
@@ -89,11 +98,24 @@ export function buildApp(
     store,
     suppliedHouseholdEvents,
   );
-  const signaling = registerSignaling(app, config, store, householdEvents);
+  const signaling = registerSignaling(
+    app,
+    config,
+    store,
+    limiter,
+    householdEvents,
+  );
   app.addHook('onClose', async () => store.close());
   app.addHook('onClose', () => limiter.close());
   registerServiceRoutes(app, config, store, limiter);
   registerAuthenticationRoutes(app, {
+    auth: sessionAuth,
+    config,
+    limiter,
+    store,
+    tell,
+  });
+  registerPasskeyRoutes(app, {
     auth: sessionAuth,
     config,
     limiter,
@@ -122,6 +144,9 @@ export function buildApp(
     signaling,
     store,
   });
+  if (store instanceof PostgresStore) {
+    registerReverseRoutes(app, store.pool, config, sessionAuth, limiter);
+  }
   registerEnrollmentRoutes(app, {
     auth: sessionAuth,
     config,
@@ -147,6 +172,7 @@ export function buildApp(
   registerDeviceRuntimeRoutes(app, {
     auth: sessionAuth,
     householdEvents,
+    limiter,
     signaling,
     store,
   });

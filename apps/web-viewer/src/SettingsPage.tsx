@@ -1,9 +1,9 @@
+import { currentOffset } from './history-nav';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { IconName } from './Icon';
 
 import { AccessHistory } from './AccessHistory';
-import { AppDownloads } from './AppDownloads';
 import { UpdateStatusCard } from './UpdateStatusCard';
 import { Avatar } from './Avatar';
 import { AudioSettings } from './AudioSettings';
@@ -29,6 +29,7 @@ import {
 } from './SettingsAutosave';
 import { SetPassword } from './SetPassword';
 import { SettingsRow } from './SettingsUI';
+import { PasskeySettings } from './PasskeySettings';
 import type { Camera, HouseholdSession, User } from './domain';
 import './SettingsV7Polish.css';
 
@@ -39,13 +40,15 @@ type SettingsPageProps = {
   membershipRevision: number;
   googleAvailable?: boolean;
   webPushAvailable?: boolean;
+  passkeysAvailable?: boolean;
   requestedSection: string | null;
   onSectionChange: (section: SettingsSection) => void;
   onDeleteAccount: () => void;
   onCurrentSessionRevoked: (message?: string) => void;
   onUserChanged: () => void;
-  /** Opens Add a device, so the phone's own camera can be set up from This phone. */
-  onSetUpThisDevice?: () => void;
+  onOpenDiagnostics: () => void;
+  /** Opens the same Add a device flow from Settings. */
+  onAddDevice: () => void;
 };
 
 type SettingsSection =
@@ -59,8 +62,7 @@ type SettingsSection =
   | 'access'
   | 'data'
   | 'security'
-  | 'account'
-  | 'privacy';
+  | 'account';
 
 const legacySectionAliases: Record<string, string> = {
   alerts: 'notifications',
@@ -77,7 +79,7 @@ const sectionGroups: Array<{ label: string; sections: SettingsSection[] }> = [
     label: 'This device',
     sections: ['computer', 'audio', 'viewing', 'apps'],
   },
-  { label: 'Account', sections: ['account', 'security', 'privacy'] },
+  { label: 'Account', sections: ['account', 'security'] },
 ];
 
 const sectionInfo: Record<SettingsSection, { label: string; icon: IconName }> =
@@ -96,7 +98,6 @@ const sectionInfo: Record<SettingsSection, { label: string; icon: IconName }> =
     data: { label: 'Data & storage', icon: 'cloud' },
     security: { label: 'Security', icon: 'shield' },
     account: { label: 'Account', icon: 'user' },
-    privacy: { label: 'Privacy', icon: 'lock' },
   };
 
 const sectionText: Record<SettingsSection, [string, string]> = {
@@ -122,18 +123,11 @@ const sectionText: Record<SettingsSection, [string, string]> = {
     : ['This computer', 'How the Beacon desktop app runs on this computer.'],
   audio: ['Audio', 'Choose the microphone you use to talk through cameras.'],
   viewing: ['Viewing', 'How this device watches your cameras.'],
-  apps: [
-    'Apps & updates',
-    'Get Beacon on your other devices and keep this one up to date.',
-  ],
+  apps: ['Apps & updates', 'Check this device for updates.'],
   account: ['Account', 'Manage how you sign in and your Beacon account.'],
   security: [
     'Security',
     'Review signed-in browsers and security-relevant camera access.',
-  ],
-  privacy: [
-    'Privacy',
-    'Understand the data Beacon keeps and where to find the full details.',
   ],
 };
 const titleOf = (section: SettingsSection) => sectionText[section][0];
@@ -155,12 +149,14 @@ export function SettingsPage({
   membershipRevision,
   googleAvailable = true,
   webPushAvailable = true,
+  passkeysAvailable = false,
   requestedSection,
   onSectionChange,
   onDeleteAccount,
   onCurrentSessionRevoked,
   onUserChanged,
-  onSetUpThisDevice,
+  onAddDevice,
+  onOpenDiagnostics,
 }: SettingsPageProps) {
   const manager = household.role === 'owner' || household.role === 'admin';
   // Viewers can ask for alerts about the cameras they were given (V43).
@@ -181,7 +177,6 @@ export function SettingsPage({
       apps: true,
       account: true,
       security: manager,
-      privacy: true,
     }),
     [desktopApp, manager, canReceiveAlerts],
   );
@@ -211,9 +206,13 @@ export function SettingsPage({
     const target =
       requestedSection &&
       (legacySectionAliases[requestedSection] ?? requestedSection);
-    if (!target) return;
+    if (!target || currentOffset() > 0) return;
     const timer = setTimeout(() => {
-      document.getElementById(target)?.scrollIntoView({ block: 'start' });
+      const destination = document.getElementById(target);
+      if (!destination?.closest('.settings-sections')) return;
+      if (!destination) return;
+      destination.scrollIntoView({ block: 'start' });
+      destination.focus({ preventScroll: true });
     }, 150);
     return () => clearTimeout(timer);
   }, [requestedSection]);
@@ -286,14 +285,22 @@ export function SettingsPage({
           memberCount={manager ? memberCount : null}
           cameraCount={cameras.length}
         />
+        {manager && (
+          <SettingsRow
+            title="Device setup guide"
+            description="Choose this device or another device, follow the setup on that camera, then open Cameras to watch live."
+          >
+            <button className="btn secondary" onClick={onAddDevice}>
+              Add device
+            </button>
+          </SettingsRow>
+        )}
       </>
     ),
     computer: (
       <>
         {isAndroidApp() ? (
-          <AndroidPhoneSettings
-            onSetUpCamera={onSetUpThisDevice ?? (() => undefined)}
-          />
+          <AndroidPhoneSettings onSetUpCamera={onAddDevice} />
         ) : (
           <DesktopComputerSettings />
         )}
@@ -306,7 +313,9 @@ export function SettingsPage({
     ),
     viewing: (
       <>
-        <ViewingSettings />
+        <ViewingSettings
+          onOpenDiagnostics={manager ? onOpenDiagnostics : undefined}
+        />
       </>
     ),
     modes: (
@@ -350,7 +359,6 @@ export function SettingsPage({
     apps: (
       <>
         <UpdateStatusCard />
-        {!isAndroidApp() && <AppDownloads variant="app" />}
       </>
     ),
     account: (
@@ -368,11 +376,32 @@ export function SettingsPage({
           <div className="settings-account-methods">
             <h3>Sign-in methods</h3>
             {!user.hasPassword && <SetPassword onSet={onUserChanged} />}
+            {passkeysAvailable && (
+              <PasskeySettings
+                key={user.id}
+                hasPassword={Boolean(user.hasPassword)}
+                onChanged={onUserChanged}
+                allowGoogle={Boolean(user.googleLinked && googleAvailable)}
+              />
+            )}
             <LinkGoogleAccount
               linked={Boolean(user.googleLinked)}
               available={googleAvailable}
             />
           </div>
+          <a
+            id="privacy"
+            className="settings-row settings-privacy-link"
+            href="/trust?from=settings"
+          >
+            <div className="settings-row-identity">
+              <div>
+                <strong>Trust &amp; privacy</strong>
+                <p>Capture, sharing and data retention</p>
+              </div>
+            </div>
+            <Icon name="chevronRight" />
+          </a>
         </div>
         <div className="settings-card settings-card-danger settings-danger-card">
           <SettingsRow
@@ -385,49 +414,6 @@ export function SettingsPage({
             >
               Delete account
             </button>
-          </SettingsRow>
-        </div>
-      </>
-    ),
-    privacy: (
-      <>
-        <div className="settings-card privacy-settings-card">
-          <div className="privacy-settings-intro">
-            <h3>Your privacy defaults</h3>
-            <p>
-              The important parts are summarized here. Full technical details
-              remain on Trust &amp; privacy.
-            </p>
-          </div>
-          <div className="privacy-settings-facts">
-            <div>
-              <strong>Motion history</strong>
-              <span>
-                Event time, camera and motion metadata follow your retention
-                setting.
-              </span>
-            </div>
-            <div>
-              <strong>Security activity</strong>
-              <span>
-                Session and access history is shown without a device
-                fingerprint.
-              </span>
-            </div>
-            <div>
-              <strong>Cloud storage</strong>
-              <span>
-                Google Drive is optional and recording is controlled separately.
-              </span>
-            </div>
-          </div>
-          <SettingsRow
-            title="Trust & privacy"
-            description="Capture, sharing, retention and account-data details."
-          >
-            <a className="secondary button-link" href="/trust">
-              View details
-            </a>
           </SettingsRow>
         </div>
       </>
@@ -470,6 +456,7 @@ export function SettingsPage({
             <section
               key={section}
               id={section}
+              tabIndex={-1}
               className="settings-section"
               ref={(element) => {
                 sectionRefs.current[section] = element;

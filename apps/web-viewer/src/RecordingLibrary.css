@@ -117,18 +117,58 @@
 }
 
 .recording-library-player {
+  width: min(100%, 840px);
+  min-width: 0;
   display: grid;
-  justify-items: start;
-  gap: 10px;
-  margin-top: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: clamp(12px, 3vw, 22px);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.recording-library-player header,
+.clip-player-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recording-library-player header {
+  justify-content: space-between;
+}
+.recording-library-player h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.recording-library-player p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.recording-library-player button {
+  min-height: 44px;
 }
 .recording-library-player video {
-  width: min(100%, 720px);
-  max-height: 70dvh;
-  background: #0b1727;
-  border-radius: 10px;
+  width: 100%;
+  max-height: 60dvh;
+  background: #070b10;
+  border-radius: 8px;
 }
-
+@media (max-height: 520px) {
+  .recording-library-player video {
+    max-height: 48dvh;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .clips-row.is-highlighted {
     transition: none;

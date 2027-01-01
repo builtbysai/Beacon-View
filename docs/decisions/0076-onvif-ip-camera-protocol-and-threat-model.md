@@ -140,3 +140,11 @@ and availability still need owner review. Hardware review must record exact Bosc
 model and firmware, indicator behavior, immediate source privacy stop, supported
 stream settings and behavior after access revocation or interruption. All gates
 above remain open. The fixture validator performs no discovery, pairing or playback.
+
+## Actual synthetic RTSP transport lab (2026-12-31)
+
+The media bridge path was exercised independently on existing Windows lab hardware using the official [MediaMTX v1.23.0](https://github.com/bluenviron/mediamtx/releases/tag/v1.23.0) Windows binary (MIT) and FFmpeg. The release archive SHA-256 was verified against the GitHub release asset digest `4bd2a2d5347c9644faa1479aacfb6bd7d376870f4b27a60de829ac8d3c5a1534`. `scripts/Test-BeaconRtspBridge.mjs` recreates the isolated loopback-only experiment; set `MEDIAMTX_PATH` to a verified local binary and optionally `FFMPEG_PATH` or `BEACON_QA_CHANNEL`. No provider or hardware is required.
+
+The fixture published synthetic H.264 640×360 at 15 frames/s over RTSP/TCP with digest authentication, then pulled it on demand into a separate path and served actual WebRTC/WHEP to Chromium. Publisher, bridge reader and viewer had distinct path-scoped credentials. Anonymous viewers, a publisher reading the bridge, and a viewer reading the source were all denied. Chromium rendered 15 H.264 frames in approximately 1.8 seconds (2.0 seconds in a repeat with the checked-in harness), with zero reported packet loss and no audio tracks. Removing the last authenticated viewer stopped the on-demand source. All fixtures were local, temporary and stopped afterward; no public port, recording, personal camera, account or paid provider was used. An initial Docker-internal-network fixture was unreachable from the host on Windows; this was not treated as a protocol or application failure. The loopback native fixture avoids that test-environment limitation.
+
+This verifies transport feasibility, **not ONVIF discovery, camera conformance, household authorization, media privacy at a physical source, native parity, WAN latency or an integrated Beacon adapter**. The control plane still needs a conformant simulator and model-specific hardware evidence. The existing physical-source and hosting approval gates remain intact; no production feature is enabled by the fixture.

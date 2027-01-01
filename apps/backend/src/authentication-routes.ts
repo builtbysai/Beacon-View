@@ -252,12 +252,14 @@ export function registerAuthenticationRoutes(
   app.post('/api/auth/login', async (request, reply) => {
     const parsed = credentialsSchema.safeParse(request.body);
     const email = parsed.success ? normalizeEmail(parsed.data.email) : '';
+    // Keep the existing pair-specific budget, but also bound aggregate
+    // password checks for a source and an account. Check the source first
+    // so already-throttled clients cannot allocate more account buckets.
+    const emailKey = hashSecret(email);
     if (
-      !limiter.take(
-        `login:${request.ip}:${hashSecret(email)}`,
-        10,
-        FIFTEEN_MINUTES,
-      )
+      !limiter.take(`login-ip:${request.ip}`, 60, FIFTEEN_MINUTES) ||
+      !limiter.take(`login:${request.ip}:${emailKey}`, 10, FIFTEEN_MINUTES) ||
+      !limiter.take(`login-email:${emailKey}`, 20, FIFTEEN_MINUTES)
     ) {
       return reply.code(429).send({ error: 'Too many requests' });
     }

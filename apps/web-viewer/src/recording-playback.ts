@@ -38,6 +38,7 @@ async function loadEncryptedRecording(
   const response = await fetch(playbackUrl, {
     cache: 'no-store',
     credentials: 'same-origin',
+    referrerPolicy: 'no-referrer',
     signal: signal ?? null,
   });
   if (!response.ok) {

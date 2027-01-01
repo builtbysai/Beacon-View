@@ -449,7 +449,7 @@
   margin-top: 10px;
 }
 
-/* Account and privacy are grouped as coherent cards instead of loose rows. */
+/* Account controls are grouped in a coherent card. */
 .settings-account-card > .settings-row:first-child {
   padding-inline: 15px;
 }
@@ -472,49 +472,6 @@
   padding-inline: 15px;
   background: color-mix(in srgb, var(--status-error) 3%, var(--bg-surface));
 }
-.privacy-settings-intro {
-  padding: 15px;
-}
-.privacy-settings-intro h3 {
-  margin: 0 0 4px;
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.privacy-settings-intro p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.privacy-settings-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-}
-.privacy-settings-facts > div {
-  padding: 13px;
-  min-width: 0;
-}
-.privacy-settings-facts > div + div {
-  border-left: 1px solid var(--border-subtle);
-}
-.privacy-settings-facts strong {
-  display: block;
-  font-size: 11px;
-  color: var(--text-primary);
-}
-.privacy-settings-facts span {
-  display: block;
-  margin-top: 2px;
-  font-size: 10px;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-.privacy-settings-card > .settings-row {
-  padding-inline: 15px;
-}
-
 /* Camera settings intentionally left as-is until the settings pass is approved. */
 .camera-settings-panel {
   width: min(100%, 760px);
@@ -756,13 +713,6 @@
   }
   .retention-choices {
     grid-template-columns: 1fr 1fr;
-  }
-  .privacy-settings-facts {
-    grid-template-columns: 1fr;
-  }
-  .privacy-settings-facts > div + div {
-    border-left: 0;
-    border-top: 1px solid var(--border-subtle);
   }
   .camera-settings-panel > .heading.device-heading {
     gap: 9px;

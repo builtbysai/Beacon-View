@@ -1,4 +1,5 @@
 import {
+  bigint,
   boolean,
   check,
   customType,
@@ -310,6 +311,79 @@ export const browserSessions = pgTable(
   ],
 );
 
+/** Account-level WebAuthn credentials; never camera bearer credentials. */
+export const accountPasskeys = pgTable(
+  'account_passkeys',
+  {
+    credentialId: text('credential_id').primaryKey(),
+    rpId: text('rp_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    publicKey: bytea('public_key').notNull(),
+    counter: bigint('counter', { mode: 'number' }).notNull(),
+    deviceType: text('device_type').notNull(),
+    backedUp: boolean('backed_up').notNull(),
+    transports: text('transports')
+      .array()
+      .notNull()
+      .default(sql`ARRAY[]::text[]`),
+    label: text('label').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('account_passkeys_user_idx').on(table.userId, table.rpId),
+    check(
+      'account_passkeys_counter_range',
+      sql`${table.counter} >= 0 and ${table.counter} <= 4294967295`,
+    ),
+    check(
+      'account_passkeys_device_type',
+      sql`${table.deviceType} in ('singleDevice', 'multiDevice')`,
+    ),
+    check(
+      'account_passkeys_label_length',
+      sql`char_length(${table.label}) between 1 and 80`,
+    ),
+  ],
+);
+
+/** Short-lived, single-use server ceremonies. Only the random ceremony token
+ * is hashed; the corresponding WebAuthn public challenge must be recoverable. */
+export const passkeyCeremonies = pgTable(
+  'passkey_ceremonies',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    challenge: text('challenge').notNull(),
+    purpose: text('purpose').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: uuid('session_id').references(() => browserSessions.id, {
+      onDelete: 'cascade',
+    }),
+    origin: text('origin').notNull(),
+    rpId: text('rp_id').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('passkey_ceremonies_expiry_idx').on(table.expiresAt),
+    check(
+      'passkey_ceremonies_purpose_binding',
+      sql`(${table.purpose} = 'signin' AND ${table.userId} IS NULL AND ${table.sessionId} IS NULL) OR (${table.purpose} IN ('register', 'reauth') AND ${table.userId} IS NOT NULL AND ${table.sessionId} IS NOT NULL)`,
+    ),
+    check(
+      'passkey_ceremonies_expiry',
+      sql`${table.expiresAt} > ${table.createdAt}`,
+    ),
+  ],
+);
+
 export const cameras = pgTable(
   'cameras',
   {
@@ -574,6 +648,12 @@ export const deviceCredentials = pgTable(
     // Rotation (V22): the credential this one replaced stays valid until the
     // new one is first used, so a lost reply cannot lock the camera out.
     previousCredentialHash: text('previous_credential_hash'),
+    // V2: a pending hash proves possession on a separate commit route only.
+    pendingCredentialHash: text('pending_credential_hash'),
+    pendingCredentialExpiresAt: timestamp('pending_credential_expires_at', {
+      withTimezone: true,
+    }),
+    rotationV2: boolean('rotation_v2').notNull().default(false),
     rotatedAt: timestamp('rotated_at', { withTimezone: true }),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -586,6 +666,59 @@ export const deviceCredentials = pgTable(
     uniqueIndex('device_credentials_hash_unique').on(table.credentialHash),
     uniqueIndex('device_credentials_previous_hash_unique').on(
       table.previousCredentialHash,
+    ),
+    uniqueIndex('device_credentials_pending_hash_unique').on(
+      table.pendingCredentialHash,
+    ),
+    check(
+      'device_credentials_pending_pair_check',
+      sql`(${table.pendingCredentialHash} IS NULL) = (${table.pendingCredentialExpiresAt} IS NULL)`,
+    ),
+  ],
+);
+
+// ADR 0128: the household is selected after the browser displays the code.
+export const reverseClaims = pgTable(
+  'reverse_claims',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    installationId: uuid('installation_id').notNull(),
+    codeHash: text('code_hash').notNull().unique(),
+    proofHash: text('proof_hash').notNull().unique(),
+    state: text('state').notNull().default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    householdId: uuid('household_id').references(() => households.id, {
+      onDelete: 'cascade',
+    }),
+    requesterId: uuid('requester_id').references(() => users.id, {
+      onDelete: 'cascade',
+    }),
+    sourceKey: text('source_key'),
+    name: text('name'),
+    deviceId: uuid('device_id').references(() => cameras.id, {
+      onDelete: 'cascade',
+    }),
+  },
+  (t) => [
+    uniqueIndex('reverse_claims_active_installation')
+      .on(t.installationId)
+      .where(sql`${t.state} IN ('pending','requested')`),
+    index('reverse_claims_expiry').on(t.expiresAt),
+    check(
+      'reverse_claims_window',
+      sql`${t.expiresAt}-${t.createdAt} IN (interval '5 minutes',interval '10 minutes',interval '15 minutes')`,
+    ),
+    check(
+      'reverse_claims_state',
+      sql`
+  (${t.state} IN ('pending','rejected','cancelled','expired') AND num_nonnulls(${t.householdId},${t.requesterId},${t.sourceKey},${t.name},${t.deviceId})=0)
+  OR (${t.state} IN ('requested','claimed') AND ${t.householdId} IS NOT NULL AND ${t.requesterId} IS NOT NULL
+    AND ${t.sourceKey} IS NOT NULL AND length(trim(${t.sourceKey})) BETWEEN 1 AND 200
+    AND ${t.name} IS NOT NULL AND length(trim(${t.name})) BETWEEN 1 AND 100
+    AND (${t.state}='claimed')=(${t.deviceId} IS NOT NULL))`,
     ),
   ],
 );

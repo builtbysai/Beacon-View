@@ -2,32 +2,60 @@ import { useEffect, useState } from 'react';
 
 import { Brand, Icon } from './Icon';
 import { PublicHeader } from './PublicHeader';
+import {
+  detectPlatform,
+  downloadUrl,
+  loadDownloads,
+  primaryDownload,
+  type DownloadFile,
+} from './downloads';
 import './Trust.css';
+import './PairLinkPage.css';
 
 export function PairLinkPage() {
   const code = new URLSearchParams(window.location.search)
     .get('code')
     ?.toUpperCase();
   const validCode = code?.match(/^[A-HJ-NP-Z2-9]{10}$/)?.[0];
+  const platform = detectPlatform();
+  const supported =
+    platform === 'android' ||
+    platform === 'windows' ||
+    platform === 'macos' ||
+    platform === 'linux';
+  const [download, setDownload] = useState<DownloadFile | null>(null);
+  const [looking, setLooking] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
+  async function findApp() {
+    if (!supported) return;
+    setLooking(true);
+    setDownloadError(false);
+    const manifest = await loadDownloads();
+    const file =
+      platform === 'android'
+        ? (manifest?.files.find((item) => item.platform === 'android') ?? null)
+        : primaryDownload(manifest, platform);
+    setDownload(file);
+    setDownloadError(!file);
+    setLooking(false);
+  }
 
   return (
-    <main className="trust-shell">
-      <section className="trust-page" aria-labelledby="pair-link-title">
+    <main className="pair-link-shell">
+      <section className="pair-link-panel" aria-labelledby="pair-link-title">
         <a className="trust-brand" href="/" aria-label="Beacon View home">
           <Brand />
         </a>
-        <p className="eyebrow">New camera</p>
         <h1 id="pair-link-title">
           {validCode
-            ? 'Open this link on your camera phone.'
+            ? 'Connect this device as a camera.'
             : 'That setup link is no longer available.'}
         </h1>
         {validCode ? (
           <>
             <p className="trust-lead">
-              Beacon opens automatically when it is installed. Otherwise, open
-              the Beacon Android app and enter this one-time code, or use this
-              browser as the camera.
+              Open the Beacon app and enter the code, or continue in this
+              browser. Camera access is requested during setup.
             </p>
             <p
               className="pair-link-code"
@@ -35,16 +63,47 @@ export function PairLinkPage() {
             >
               {validCode}
             </p>
-            <p className="pair-link-note">
-              Only use this link on a device you own or are authorized to set
-              up. It expires in 10 minutes.
-            </p>
             <a
               className="btn primary w-full"
               href={`/camera-mode/setup?code=${validCode}`}
             >
-              Use this browser as camera
+              Continue in browser
             </a>
+            {supported &&
+              (download ? (
+                <a
+                  className="btn secondary w-full"
+                  href={downloadUrl(download)}
+                  download
+                >
+                  Download Beacon
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary w-full"
+                  disabled={looking}
+                  onClick={() => void findApp()}
+                >
+                  {looking ? 'Checking…' : 'Get the Beacon app'}
+                </button>
+              ))}
+            {downloadError && (
+              <p role="status">
+                No app download is available for this device. Continue in your
+                browser.
+              </p>
+            )}
+            {platform === 'ios' && (
+              <p className="pair-link-note">
+                Keep Safari visible and the screen awake while using it as a
+                camera.
+              </p>
+            )}
+            <p className="pair-link-note">
+              Use this code only on a device you own or may set up. It expires
+              in 10 minutes.
+            </p>
           </>
         ) : (
           <p className="trust-lead">
@@ -52,7 +111,7 @@ export function PairLinkPage() {
             are short-lived for your household's security.
           </p>
         )}
-        <a className="btn-secondary w-full" href="/">
+        <a className="pair-link-return" href="/">
           Return to Beacon
         </a>
       </section>
@@ -290,47 +349,30 @@ export function PublicTrustPage({
 
         <section className="section" id="faq">
           <div className="wrap">
-            <div className="section-head">
-              <div className="section-label">Questions</div>
-              <div>
-                <h2 className="big">The details should be easy to find.</h2>
-              </div>
-            </div>
-            <div className="faq">
-              <details>
-                <summary>Does Beacon record my live video?</summary>
-                <p>
-                  Not unless you turn on clips. Live viewing is not stored. If
-                  you record a clip, it is encrypted and saved to your own
-                  Google Drive, and Beacon's server can unlock it to play it
-                  back to you. Clips are not end-to-end encrypted.
-                </p>
-              </details>
-              <details>
-                <summary>Who can view a live camera?</summary>
-                <p>
-                  Beacon describes live media as available to authenticated
-                  viewers through encrypted WebRTC connections.
-                </p>
-              </details>
-              <details>
-                <summary>What information does Beacon retain?</summary>
-                <p>
-                  Account and camera settings, camera names, and motion-event
-                  metadata may be retained, along with a record of each clip and
-                  the keys that unlock it. Live video, audio, and facial
-                  identities are not retained; clip files and their thumbnails
-                  live in your Google Drive.
-                </p>
-              </details>
-              <details>
-                <summary>Can I ask a privacy question?</summary>
-                <p>
-                  Yes. Use the contact path below for privacy or deletion
-                  questions.
-                </p>
-              </details>
-            </div>
+            <h2 className="big">Camera privacy</h2>
+            <dl className="faq">
+              <dt>Who can watch?</dt>
+              <dd>
+                Authorized viewers connect over encrypted WebRTC. They must sign
+                in and have access to the camera.
+              </dd>
+              <dt>What gets recorded?</dt>
+              <dd>
+                Live viewing alone saves no video or audio. If you enable clips,
+                encrypted recordings and thumbnails go to your Google Drive.
+                Beacon can unlock clips for playback. Clips are not end-to-end
+                encrypted.
+              </dd>
+              <dt>What does Beacon keep?</dt>
+              <dd>
+                Beacon may retain account settings, camera names and settings,
+                motion event metadata, security activity, clip records and
+                playback keys. Security settings show signed-in browsers and
+                camera access without displaying device fingerprints. Beacon
+                does not store facial identities.{' '}
+                <a href="/privacy">Read the privacy policy</a>
+              </dd>
+            </dl>
           </div>
         </section>
 

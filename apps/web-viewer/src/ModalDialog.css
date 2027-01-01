@@ -323,3 +323,13 @@
     grid-template-columns: 1fr;
   }
 }
+
+.reauthentication-alternatives {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.reauthentication-alternatives > .btn,
+.reauthentication-alternatives > .button-link {
+  width: 100%;
+}

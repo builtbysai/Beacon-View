@@ -56,3 +56,82 @@ assert "Host \"a\" <b>\\ & c" in mail["text"], mail["text"]
 assert "&lt;b&gt;" in mail["html"] and "<b>" not in mail["html"] and "T &lt;i&gt;" in mail["html"]'
 
 echo 'Beacon monitor checks passed.'
+
+# Exercise the actual production predicate with a synthetic systemd snapshot.
+# Only this copy redirects the root-owned marker path to a temporary directory.
+mkdir "$work/evidence"
+sed -n '/^backup_job_failure() {/,/^}/p' "$monitor_script" |
+  sed "s|/var/lib/beacon-backup-health|$work/evidence|g" >"$work/health"
+# shellcheck disable=SC1090
+source "$work/health"
+fixture_now=$now
+date() {
+  if [[ "$1" == +%s ]]; then printf '%s' "$fixture_now"; return; fi
+  case "$1" in
+    --date=@*) printf '%s' "${1#--date=@}" ;;
+    *) return 1 ;;
+  esac
+}
+systemctl() {
+  case "$1" in
+    is-enabled) printf '%s' "$enabled" ;;
+    is-active) [[ "$active_timer" == yes ]] ;;
+    show)
+      if [[ "$2" == *.timer ]]; then printf '%s' "$fixture_since";return;fi
+      printf 'ActiveState=%s\nSubState=%s\nResult=%s\nExecMainStartTimestamp=%s\nExecMainExitTimestamp=%s\n' "$fixture_state" "$sub" "$fixture_result" "$fixture_started" "$fixture_finished" ;;
+    *) return 1 ;;
+  esac
+}
+enabled=enabled active_timer=yes fixture_since="@$((fixture_now-120000))" fixture_state=activating sub=start fixture_result=success fixture_started="@$((fixture_now-1))" fixture_finished=''
+unit=beacon-backup.service
+age=108000
+verify_health(){
+  local answer
+  answer=$(backup_job_failure "$unit" fixture "$age")
+  if [[ "$1" == healthy ]]; then
+    [[ -z "$answer" ]] || { echo "Unexpected monitor warning: $answer" >&2; exit 1; }
+  else
+    [[ "$answer" == *"$1"* ]] || { echo "Expected $1, got: $answer" >&2;exit 1; }
+  fi
+}
+verify_health healthy
+fixture_started="@$((fixture_now-3601))"
+verify_health 'still running'
+fixture_started="@$((fixture_now-1))"
+marker="$work/evidence/$unit.success"
+printf '%s\n' "$((fixture_now-age-1))" >"$marker"
+verify_health 'expected window'
+printf '%s\n' "$((fixture_now-86400))" >"$marker"
+verify_health healthy
+fixture_result=exit-code
+verify_health 'exit-code'
+fixture_result=success
+enabled=disabled
+verify_health 'not scheduled'
+enabled=enabled active_timer=no
+verify_health 'inactive'
+active_timer=yes fixture_state=inactive sub=dead
+verify_health healthy
+fixture_finished="@$((fixture_now-1))"
+printf '%s\n' "$((fixture_now-age-1))" >"$marker"
+verify_health healthy
+fixture_finished=''
+printf 'broken\n' >"$marker"
+verify_health 'validate saved'
+rm "$marker"
+verify_health 'never completed'
+fixture_since="@$((fixture_now-60))"
+verify_health healthy
+fixture_finished="@$((fixture_now-age-1))"
+verify_health 'expected window'
+fixture_finished="@$((fixture_now-1))"
+verify_health healthy
+unit=beacon-backup-check.service age=777600 fixture_state=activating sub=start fixture_finished=''
+fixture_started="@$((fixture_now-14401))"
+verify_health 'still running'
+fixture_started=''
+verify_health 'start time'
+STATE_DIRECTORY="$work/evidence" bash "$(dirname "$monitor_script")/mark-backup-success.sh" "$unit"
+[[ $(cat "$work/evidence/$unit.success") =~ ^[0-9]{10}$ ]]
+[[ ! -e "$work/evidence/beacon-backup.service.success" ]]
+echo 'Bounded backup timer and durable success checks passed.'

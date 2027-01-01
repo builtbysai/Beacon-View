@@ -171,3 +171,24 @@ describe('Drive readiness for recordings', () => {
     });
   });
 });
+
+it('keeps a failed check unknown and rejects a late ready result after revocation', async () => {
+  let resolve!: (result: ReturnType<typeof statusResponse>) => void;
+  const delayed = new Promise<ReturnType<typeof statusResponse>>((done) => {
+    resolve = done;
+  });
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(delayed);
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(() => useDriveRecording(true));
+  await waitFor(() => expect(result.current.state).toBe('unknown'));
+  act(() => result.current.refresh());
+  act(() => result.current.report('drive_reconnect_required'));
+  await act(async () => {
+    resolve(statusResponse({ configured: true, recordingsConnected: true }));
+    await delayed;
+  });
+  expect(result.current.state).toBe('expired');
+});

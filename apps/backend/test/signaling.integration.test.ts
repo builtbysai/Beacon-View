@@ -242,6 +242,92 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
     device.close();
   });
 
+  it('admits a code-paired browser without a login and gives each side independent TURN credentials', async () => {
+    const owner = await store!.createAccount(
+      'paired@example.com',
+      'fixture',
+      '127.0.0.1',
+    );
+    const code = 'ABCDEFGH23';
+    await store!.createPairingCode(
+      owner.householdId,
+      hashSecret(code),
+      new Date(Date.now() + 60_000),
+    );
+    const pair = await app!.inject({
+      method: 'POST',
+      url: '/api/browser-devices/pair',
+      headers: { origin: config!.WEB_ORIGIN },
+      payload: {
+        installationId: randomUUID(),
+        name: 'Synthetic camera',
+        pairingCode: code,
+        sources: [
+          {
+            sourceKey: 'browser:webcam',
+            name: 'Synthetic',
+            facing: 'external',
+          },
+        ],
+      },
+    });
+    expect(pair.statusCode).toBe(201);
+    const cameraId = pair.json<{ cameras: { id: string }[] }>().cameras[0]!.id;
+    const cookie = pair.cookies.find(
+      (c) => c.name === 'beacon_browser_camera',
+    )!;
+    const device = connect(`role=producer&cameraId=${cameraId}`, {
+      Cookie: cookie.name + '=' + cookie.value,
+      Origin: config!.WEB_ORIGIN,
+    });
+    try {
+      expect((await nextMessage(device, 'paired producer')).type).toBe(
+        'device-ready',
+      );
+      const token = randomUUID();
+      await store!.createSession({
+        absoluteExpiresAt: new Date(Date.now() + 60000),
+        csrfHash: hashSecret('csrf'),
+        idleExpiresAt: new Date(Date.now() + 60000),
+        tokenHash: hashSecret(token),
+        userId: owner.id,
+      });
+      const viewer = connect(`role=viewer&cameraId=${cameraId}`, {
+        Cookie: 'beacon_session=' + token,
+        Origin: config!.WEB_ORIGIN,
+      });
+      try {
+        const [ready, admitted] = await Promise.all([
+          nextMessage(viewer, 'owner'),
+          nextMessage(device, 'admission'),
+        ]);
+        expect(ready.type).toBe('ready');
+        expect(admitted.type).toBe('viewer-ready');
+        const users = [ready, admitted].map((message) => {
+          const server = (
+            message.iceServers as Array<{
+              username?: string;
+              credential?: string;
+              urls: string[];
+            }>
+          ).find((server) => server.username);
+          expect(Boolean(server?.credential)).toBe(true);
+          expect(server?.urls).toHaveLength(2);
+          return server!.username!;
+        });
+        expect(users[0] !== users[1]).toBe(true);
+        for (const user of users)
+          expect(
+            Number(user.split(':')[0]) * 1000 - Date.now(),
+          ).toBeGreaterThan(30000);
+      } finally {
+        viewer.close();
+      }
+    } finally {
+      device.close();
+    }
+  });
+
   it('accepts a native bearer viewer without a browser origin', async () => {
     const owner = await store!.createAccount(
       'native-viewer@example.com',
@@ -340,7 +426,7 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
     });
 
     // No device is connected, so both attempts are rejected as
-    // camera-offline — the scenario the frontend's own automatic retry
+    // camera-offline â€” the scenario the frontend's own automatic retry
     // loop produces when a camera briefly drops.
     const viewerSessionId = randomUUID();
     const attemptOne = connect(
@@ -387,5 +473,130 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
       return unlabeledRows.length >= 1;
     }, 'the unlabeled attempt to be recorded');
     expect(unlabeledRows).toHaveLength(1);
+  });
+
+  it('bounds credential issuance across signed-in sessions and guest-link reconnects without revoking other views', async () => {
+    const owner = await store!.createAccount(
+      'turn-budget@example.com',
+      'irrelevant-test-hash',
+      '127.0.0.1',
+    );
+    async function cameraFixture(code: string) {
+      const credential = `credential-${code}`;
+      await store!.createPairingCode(
+        owner.householdId,
+        hashSecret(code),
+        new Date(Date.now() + 60_000),
+      );
+      const camera = await store!.redeemPairingCode({
+        codeHash: hashSecret(code),
+        credentialHash: hashSecret(credential),
+        installationId: randomUUID(),
+        ipAddress: '127.0.0.1',
+        name: 'Synthetic camera',
+        now: new Date(),
+      });
+      if (!camera || camera === DEVICE_REGISTRATION_RATE_LIMITED)
+        throw new Error('Camera setup failed');
+      const device = connect(`role=device&cameraId=${camera.publicCameraId}`, {
+        Authorization: `Bearer ${credential}`,
+      });
+      expect(await nextMessage(device)).toMatchObject({ type: 'device-ready' });
+      return { camera, device };
+    }
+    const first = await cameraFixture('TURNCAMERA1');
+    const second = await cameraFixture('TURNCAMERA2');
+    const sessions = ['turn-owner-session-1', 'turn-owner-session-2'];
+    for (const token of sessions)
+      await store!.createSession({
+        absoluteExpiresAt: new Date(Date.now() + 60_000),
+        csrfHash: hashSecret('csrf'),
+        idleExpiresAt: new Date(Date.now() + 60_000),
+        tokenHash: hashSecret(token),
+        userId: owner.id,
+      });
+    const guestToken = 'synthetic-guest-turn-budget';
+    expect(
+      await store!.createGuestLink({
+        tokenHash: hashSecret(guestToken),
+        householdId: owner.householdId,
+        canListen: false,
+        canTalk: false,
+        canFlip: false,
+        canPause: false,
+        createdByUserId: owner.id,
+        expiresAt: new Date(Date.now() + 60_000),
+        publicCameraIds: [second.camera.publicCameraId],
+      }),
+    ).toBeTruthy();
+    async function oneView(
+      fixture: typeof first,
+      headers: Record<string, string>,
+    ) {
+      const deviceReady = nextMessage(fixture.device);
+      const viewer = connect(
+        `role=viewer&cameraId=${fixture.camera.publicCameraId}`,
+        headers,
+      );
+      const [onViewer, onDevice] = await Promise.all([
+        nextMessage(viewer),
+        deviceReady,
+      ]);
+      expect(onViewer).toMatchObject({ type: 'ready' });
+      expect(onDevice).toMatchObject({ type: 'viewer-ready' });
+      const gone = nextMessage(fixture.device);
+      viewer.close();
+      expect(await gone).toMatchObject({ type: 'peer-left' });
+    }
+    try {
+      for (let index = 0; index < 24; index += 1)
+        await oneView(first, {
+          Authorization: `Bearer ${sessions[index % 2]}`,
+        });
+      const denied = connect(
+        `role=viewer&cameraId=${first.camera.publicCameraId}`,
+        { Authorization: `Bearer ${sessions[1]}` },
+      );
+      const deniedClosed = nextClose(denied);
+      expect(await nextMessage(denied)).toEqual({
+        type: 'error',
+        code: 'turn_capacity',
+      });
+      expect(await deniedClosed).toBe(4008);
+      for (let index = 0; index < 12; index += 1)
+        await oneView(second, {
+          Cookie: `beacon_guest_link=${guestToken}`,
+          Origin: config!.WEB_ORIGIN,
+        });
+      const guestDenied = connect(
+        `role=viewer&cameraId=${second.camera.publicCameraId}`,
+        {
+          Cookie: `beacon_guest_link=${guestToken}`,
+          Origin: config!.WEB_ORIGIN,
+        },
+      );
+      const guestClosed = nextClose(guestDenied);
+      expect(await nextMessage(guestDenied)).toEqual({
+        type: 'error',
+        code: 'turn_capacity',
+      });
+      expect(await guestClosed).toBe(4008);
+      expect(first.device.readyState).toBe(WebSocket.OPEN);
+      expect(second.device.readyState).toBe(WebSocket.OPEN);
+      await waitForCondition(async () => {
+        const history = (await store!.listAccessHistory(owner.householdId))
+          .events;
+        return (
+          history.filter(
+            (event) =>
+              event.eventType === 'live_view_rejected' &&
+              event.metadata.reason === 'turn_capacity',
+          ).length >= 2
+        );
+      }, 'both capacity rejections audited');
+    } finally {
+      first.device.close();
+      second.device.close();
+    }
   });
 });
