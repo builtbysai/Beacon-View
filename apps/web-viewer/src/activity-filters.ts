@@ -1,3 +1,5 @@
+import { utcTimestamp } from './utc-timestamp';
+
 export function localActivityDate(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
@@ -37,13 +39,17 @@ export function completeThroughEvents<T extends { occurredAt: string }>(
     if (!feed.hasMore) continue;
     let oldest = Infinity;
     for (const event of events) {
-      if (feed.belongs(event))
-        oldest = Math.min(oldest, new Date(event.occurredAt).getTime());
+      if (!feed.belongs(event)) continue;
+      const timestamp = utcTimestamp(event.occurredAt);
+      if (timestamp !== null) oldest = Math.min(oldest, timestamp);
     }
     if (Number.isFinite(oldest)) cutoff = Math.max(cutoff, oldest);
   }
-  if (cutoff === -Infinity) return [...events];
-  return events.filter(
-    (event) => new Date(event.occurredAt).getTime() >= cutoff,
-  );
+  if (!feeds.some((feed) => feed.hasMore)) return [...events];
+  // An undated page cannot establish a chronological boundary. Preserve
+  // known events, but defer undated entries until both feeds are complete.
+  return events.filter((event) => {
+    const timestamp = utcTimestamp(event.occurredAt);
+    return timestamp !== null && timestamp >= cutoff;
+  });
 }

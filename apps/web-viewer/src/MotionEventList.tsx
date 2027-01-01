@@ -1,3 +1,4 @@
+import { utcTimestamp } from './utc-timestamp';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { request } from './api';
 import { Icon } from './Icon';
@@ -42,6 +43,22 @@ interface HouseholdEvent {
 }
 
 type ActivityEvent = MotionEvent | HouseholdEvent;
+
+const dateOptions: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+};
+const timeOptions: Intl.DateTimeFormatOptions = {
+  hour: 'numeric',
+  minute: '2-digit',
+};
+
+function eventDate(event: ActivityEvent) {
+  const timestamp = utcTimestamp(event.occurredAt);
+  return timestamp === null ? null : new Date(timestamp);
+}
 
 interface HouseholdEventPage {
   nextCursor?: string | null;
@@ -330,6 +347,7 @@ export function MotionEventList({
   const pending = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const query = useRef('');
+  const [pageSince, setPageSince] = useState<string | null>(null);
   const activityQuery = useRef('');
   const activityOffset = useRef(0);
   const activityCursor = useRef<string | null>(null);
@@ -443,6 +461,7 @@ export function MotionEventList({
     const filters = new URLSearchParams({ limit: '50' });
     if (cameraFilter !== 'all') filters.set('cameraId', cameraFilter);
     const since = activitySince(timeFilter, sinceDate);
+    setPageSince(since);
     if (since) filters.set('since', since);
     const motionFilters = new URLSearchParams(filters);
     if (category && kindFilter === 'motion')
@@ -522,13 +541,14 @@ export function MotionEventList({
           : event.cameraSourceId === cameraFilter,
       );
     }
-    if (timeFilter !== 'all') {
-      const start = activitySince(timeFilter, sinceDate);
-      const since = start ? new Date(start).getTime() : Infinity;
-      result = result.filter(
-        (event) =>
-          isMotionEvent(event) || new Date(event.occurredAt).getTime() >= since,
-      );
+    // Use the same lower bound as the first page, including on Load more.
+    if (pageSince) {
+      const since = Date.parse(pageSince);
+      const now = Date.now();
+      result = result.filter((event) => {
+        const timestamp = utcTimestamp(event.occurredAt);
+        return timestamp !== null && timestamp >= since && timestamp <= now;
+      });
     }
     if (kindFilter !== 'all') {
       result = result.filter((event) => matchesKind(event, kindFilter));
@@ -547,56 +567,53 @@ export function MotionEventList({
       );
     }
 
-    if (sortOrder === 'old') {
-      result = [...result].sort((a, b) =>
-        a.occurredAt.localeCompare(b.occurredAt),
-      );
-    } else if (sortOrder === 'type') {
-      result = [...result].sort(
-        (a, b) =>
-          activityLabel(a).localeCompare(activityLabel(b)) ||
-          b.occurredAt.localeCompare(a.occurredAt),
-      );
-    } else if (sortOrder === 'device') {
-      result = [...result].sort(
-        (a, b) =>
+    return [...result].sort((a, b) => {
+      const left = utcTimestamp(a.occurredAt);
+      const right = utcTimestamp(b.occurredAt);
+      if (left === null) return right === null ? 0 : 1;
+      if (right === null) return -1;
+      if (sortOrder === 'type')
+        return activityLabel(a).localeCompare(activityLabel(b)) || right - left;
+      if (sortOrder === 'device')
+        return (
           activityDeviceName(a).localeCompare(activityDeviceName(b)) ||
-          b.occurredAt.localeCompare(a.occurredAt),
-      );
-    } else {
-      result = [...result].sort((a, b) =>
-        b.occurredAt.localeCompare(a.occurredAt),
-      );
-    }
-    return result;
+          right - left
+        );
+      return sortOrder === 'old' ? left - right : right - left;
+    });
   }, [
     events,
     cursor,
     activityHasMore,
     cameraFilter,
-    timeFilter,
-    sinceDate,
+    pageSince,
     kindFilter,
     search,
     sortOrder,
   ]);
 
+  const drawerDate = drawerEvent && eventDate(drawerEvent);
   const groups = new Map<string, ActivityEvent[]>();
   for (const event of filteredEvents) {
-    const day = new Date(event.occurredAt).toLocaleDateString(undefined, {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-    // Format "Today" and "Yesterday" if applicable
-    const dateObj = new Date(event.occurredAt);
+    const dateObj = eventDate(event);
+    if (!dateObj) {
+      groups.set('Unknown date', [
+        ...(groups.get('Unknown date') ?? []),
+        event,
+      ]);
+      continue;
+    }
+    const day = dateObj.toLocaleDateString(undefined, dateOptions);
     const today = new Date();
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
     let label = day;
-    if (dateObj.toDateString() === today.toDateString()) label = 'Today';
+    if (
+      dateObj.getTime() <= today.getTime() &&
+      dateObj.toDateString() === today.toDateString()
+    )
+      label = 'Today';
     else if (dateObj.toDateString() === yesterday.toDateString())
       label = 'Yesterday';
 
@@ -835,6 +852,7 @@ export function MotionEventList({
             {entries.map((event) => {
               const kind = isMotionEvent(event) ? 'motion' : 'system';
               const label = activityLabel(event);
+              const date = eventDate(event);
 
               return (
                 <article
@@ -857,11 +875,9 @@ export function MotionEventList({
                   <div className="events-row-main">
                     <div className="events-row-line">
                       <strong>{label}</strong>
-                      <time dateTime={event.occurredAt}>
-                        {new Date(event.occurredAt).toLocaleTimeString(
-                          undefined,
-                          { hour: 'numeric', minute: '2-digit' },
-                        )}
+                      <time dateTime={date?.toISOString()}>
+                        {date?.toLocaleTimeString(undefined, timeOptions) ??
+                          'Unknown time'}
                       </time>
                       {isMotionEvent(event) &&
                         event.recordingStatus &&
@@ -954,20 +970,11 @@ export function MotionEventList({
               <div>
                 <h2 id="detailTitle">{activityLabel(drawerEvent)}</h2>
                 <p>
-                  {new Date(drawerEvent.occurredAt).toLocaleDateString(
-                    undefined,
-                    {
-                      weekday: 'long',
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                    },
-                  )}{' '}
-                  at{' '}
-                  {new Date(drawerEvent.occurredAt).toLocaleTimeString(
-                    undefined,
-                    { hour: 'numeric', minute: '2-digit' },
-                  )}
+                  {drawerDate
+                    ? drawerDate.toLocaleDateString(undefined, dateOptions) +
+                      ' at ' +
+                      drawerDate.toLocaleTimeString(undefined, timeOptions)
+                    : 'Unknown date'}
                 </p>
               </div>
             </div>

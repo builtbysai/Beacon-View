@@ -20,7 +20,7 @@ const cameras = [
   { id: 'camera-one', name: 'Rear camera', deviceName: 'Hallway phone' },
   { id: 'camera-two', name: 'Front camera', deviceName: 'Kitchen phone' },
 ];
-const event = (id: string, occurredAt = '2026-09-05T12:00:00Z') => ({
+const event = (id: string, occurredAt = new Date().toISOString()) => ({
   id,
   occurredAt,
   cameraId: 'camera-one',
@@ -29,7 +29,9 @@ const event = (id: string, occurredAt = '2026-09-05T12:00:00Z') => ({
   confidence: 0.42,
 });
 const response = (
-  events: ReturnType<typeof event>[],
+  events: (Omit<ReturnType<typeof event>, 'occurredAt'> & {
+    occurredAt?: string | undefined;
+  })[],
   nextCursor: string | null = null,
 ) => ({
   ok: true,
@@ -45,6 +47,57 @@ const props = {
 };
 
 describe('Activity timeline', () => {
+  it('bounds recent motion to the requested interval and keeps future dates explicit in All time', async () => {
+    const later = new Date(Date.now() + 60000).toISOString();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          response([
+            event('recent'),
+            event('future', later),
+            event('invalid', 'bad'),
+            event('expired', '2001-01-01T00:00:00Z'),
+          ]),
+        ),
+    );
+    render(<MotionEventList {...props} />);
+    await screen.findByText('recent');
+    expect(screen.queryByText(/^(future|invalid|expired)$/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Filter activity by time'), {
+      target: { value: 'all' },
+    });
+    const future = await screen.findByText('future');
+    expect(future.closest('section')).not.toHaveAccessibleName('Today');
+    expect(screen.getByText('expired')).toBeVisible();
+  });
+
+  it('orders instants across fractional precision and shows missing dates in All time', async () => {
+    localStorage.setItem('motion-test:time', 'all');
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          response([
+            event('whole', '2026-09-05T12:00:00Z'),
+            { ...event('missing'), occurredAt: undefined },
+            event('fraction', '2026-09-05T12:00:00.500Z'),
+          ]),
+        ),
+    );
+    render(<MotionEventList {...props} />);
+    await screen.findByText('fraction');
+    const rows = screen
+      .getAllByRole('button')
+      .filter((button) => button.matches('article'));
+    expect(rows[0]).toHaveTextContent('fraction');
+    expect(rows[1]).toHaveTextContent('whole');
+    fireEvent.click(screen.getByText('missing'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Unknown date');
+  });
+
   it('keeps keyboard activation of View clip separate from event details', async () => {
     const onViewClip = vi.fn();
     const motion = {
@@ -658,6 +711,7 @@ describe('Activity timeline', () => {
   });
 
   it('loads older events with stable filters, groups by day, and opens the source camera', async () => {
+    localStorage.setItem('motion-test:time', 'all');
     const fetch = vi
       .fn<
         (
@@ -665,7 +719,9 @@ describe('Activity timeline', () => {
           options: RequestInit,
         ) => Promise<ReturnType<typeof response>>
       >()
-      .mockResolvedValueOnce(response([event('newest')], 'page-two'))
+      .mockResolvedValueOnce(
+        response([event('newest', '2026-09-05T12:00:00Z')], 'page-two'),
+      )
       .mockResolvedValueOnce(
         response([event('older', '2026-09-04T12:00:00Z')]),
       );
