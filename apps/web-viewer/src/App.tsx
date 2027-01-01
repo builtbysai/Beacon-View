@@ -2109,7 +2109,12 @@ function AppShell() {
                   </button>
                 </div>
               ))}
-            {page === 'downloads' && <AppDownloads variant="app" />}
+            {page === 'downloads' && (
+              <AppDownloads
+                variant="app"
+                onOpenWeb={() => navigate('dashboard')}
+              />
+            )}
             {page === 'settings' && (
               <SettingsPage
                 cameras={cameras}
