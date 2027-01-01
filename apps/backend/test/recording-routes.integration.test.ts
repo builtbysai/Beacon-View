@@ -449,6 +449,13 @@ describe.skipIf(!app || !store)('recording routes', () => {
     });
     expect(allowedPlayback.statusCode).toBe(200);
     expect(allowedPlayback.rawPayload).toEqual(ciphertext);
+    const deniedRemoval = await app!.inject({
+      headers: { cookie: viewer.cookie, 'x-csrf-token': viewer.csrf },
+      method: 'DELETE',
+      url: `/api/recordings/${grantedRecordingId}`,
+    });
+    expect(deniedRemoval.statusCode).toBe(403);
+    expect(drive.deleteDriveRecordingFile).not.toHaveBeenCalled();
 
     const removal = await app!.inject({
       headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
@@ -792,14 +799,39 @@ describe.skipIf(!app || !store)('recording routes', () => {
       url: `/api/recordings/${recording.id}/thumbnail`,
     });
     expect(hiddenThumbnail.statusCode).toBe(404);
-    const deleted = await requestDeletion();
-    expect(deleted.statusCode).toBe(204);
+    // Hold one provider response until a concurrent retry has finalized.
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.mocked(drive.deleteDriveRecordingFile).mockImplementationOnce(
+      async () => {
+        started.resolve();
+        await release.promise;
+      },
+    );
+    const overlapping = requestDeletion().then(
+      (response) => response.statusCode,
+    );
+    await started.promise;
+    try {
+      expect((await requestDeletion()).statusCode).toBe(204);
+    } finally {
+      release.resolve();
+    }
+    expect(await overlapping).toBe(204);
+    const audit = await store!.pool.query(
+      `SELECT id FROM audit_events WHERE event_type='recording_deleted'
+       AND metadata->>'recordingId'=$1`,
+      [recording.id],
+    );
+    expect(audit.rows).toHaveLength(1);
     // A lost response from a successful delete must be safe to retry.
     expect((await requestDeletion()).statusCode).toBe(204);
     expect(vi.mocked(drive.deleteDriveRecordingFile).mock.calls).toEqual([
       ['fake-drive-access-token', 'drive-file-abc'],
       ['fake-drive-access-token', 'drive-thumb-abc'],
       ['fake-drive-access-token', 'drive-file-abc'],
+      ['fake-drive-access-token', 'drive-file-abc'],
+      ['fake-drive-access-token', 'drive-thumb-abc'],
       ['fake-drive-access-token', 'drive-thumb-abc'],
     ]);
     const removed = await store!.pool.query(
@@ -1512,6 +1544,28 @@ describe.skipIf(!app || !store)('recording routes', () => {
     expect(thumbnail.headers['x-beacon-recording-key']).toBe(
       encryption.dataKey,
     );
+
+    // Capture stopped after the thumbnail reached Drive. Its delete succeeded
+    // remotely but the response was lost. A retry sees an absent file.
+    await store!.pool.query(
+      "UPDATE recordings SET status='failed' WHERE id=$1",
+      [recordingId],
+    );
+    const remove = () =>
+      app!.inject({
+        headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+        method: 'DELETE',
+        url: `/api/recordings/${recordingId}`,
+      });
+    vi.mocked(drive.deleteDriveRecordingFile).mockRejectedValueOnce(
+      new Error('response lost'),
+    );
+    expect((await remove()).statusCode).toBe(503);
+    expect((await remove()).statusCode).toBe(204);
+    expect(vi.mocked(drive.deleteDriveRecordingFile).mock.calls).toEqual([
+      ['fake-drive-access-token', 'drive-thumb-abc'],
+      ['fake-drive-access-token', 'drive-thumb-abc'],
+    ]);
 
     device.close();
   });
