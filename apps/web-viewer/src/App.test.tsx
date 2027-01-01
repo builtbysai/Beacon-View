@@ -1746,12 +1746,27 @@ describe('App', () => {
       '/settings?section=account',
     );
 
+    // Browser Back skips pushRoute. Forward should still find the user's
+    // last position within the section, even when the URL contains an anchor.
+    const main = document.getElementById('main-content')!;
+    main.scrollTop = 690;
+    fireEvent.scroll(main);
+    await waitFor(() =>
+      expect((history.state as { beaconScroll?: number }).beaconScroll).toBe(
+        690,
+      ),
+    );
     window.history.back();
     await waitFor(() =>
       expect(window.location.pathname + window.location.search).toBe(
         '/settings',
       ),
     );
+    window.history.forward();
+    await waitFor(() =>
+      expect(window.location.search).toBe('?section=account'),
+    );
+    await waitFor(() => expect(main.scrollTop).toBe(690));
   });
 
   it('reauthenticates in place before retrying account deletion', async () => {
