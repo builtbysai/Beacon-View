@@ -10,6 +10,14 @@ import org.json.JSONObject
 class NativeBridgeTest {
     private class FakeHost : NativeBridge.Host {
         override val appVersion = "0.1.0-test"
+        private var screenshotHints = false
+        override fun screenshotHintsState(): JSONObject =
+            JSONObject().put("supported", true).put("enabled", screenshotHints)
+        override fun setScreenshotHints(enabled: Boolean): Boolean {
+            screenshotHints = enabled
+            return true
+        }
+        override fun shareScreenshotContext(): Boolean = false
         val calls = mutableListOf<String>()
         var pushToken: Result<JSONObject> = Result.success(JSONObject().put("token", "tok").put("installationId", "inst"))
         var disabledSubscription: Result<String?> = Result.success("sub-12345678")
@@ -192,6 +200,16 @@ class NativeBridgeTest {
         assertEquals(2, state.getInt("viewers"))
         assertFalse(NativeBridgeProtocol.cameraState(false, CameraRuntimeState(cameraEnabled = true), "x").getBoolean("running"))
     }
+
+    @Test
+    fun screenshotHintsAreExplicitAndShareCanRefuse() {
+        val hello = JSONObject(send("""{"id":"a","type":"hello"}""")!!)
+        assertFalse(hello.getJSONObject("data").getJSONObject("screenshotHints").getBoolean("enabled"))
+        assertNull(send("""{"id":"b","type":"screenshotHints","enabled":"true"}"""))
+        val reply = JSONObject(send("""{"id":"c","type":"screenshotHints","enabled":true}""")!!)
+        assertTrue(reply.getJSONObject("data").getBoolean("enabled"))
+        assertFalse(JSONObject(send("""{"id":"d","type":"shareScreenshotContext"}""")!!).getBoolean("ok"))
+    }
 }
 
 class SaveRulesTest {
@@ -238,4 +256,5 @@ class SaveMessageTest {
         assertNull(NativeBridgeProtocol.parse("""{"id":"6","type":"saveFileChunk","token":"$token","data":""}"""))
         assertNull(NativeBridgeProtocol.parse("""{"id":"7","type":"saveFileStart","name":""}"""))
     }
+
 }

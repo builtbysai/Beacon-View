@@ -9,6 +9,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WebShellPolicyTest {
+    @Test
+    fun repeatedScreenshotsDoNotExtendTheSuggestionWindow() {
+        val cooldown = ScreenshotCooldown()
+        assertTrue(cooldown.tryStart(100))
+        assertFalse(cooldown.tryStart(15_099))
+        assertTrue(cooldown.tryStart(15_100))
+    }
+
     private val app = "https://beacon.builtbysai.com"
 
     @Test
@@ -127,5 +135,14 @@ class WebShellNavigationTest {
         assertNull(WebShellPolicy.exchangeDestination(null))
         assertTrue(WebShellPolicy.exchangeNeedsLinking(literal("""{"ok":true,"body":{"status":"linkRequired"}}""")))
         assertFalse(WebShellPolicy.exchangeNeedsLinking(literal("""{"ok":true,"body":{"redirect":"/"}}""")))
+    }
+
+    @Test
+    fun screenshotSuggestionsNeverShareBearerLinksOrPrivateResourcePaths() {
+        val origin = "https://beacon.builtbysai.com"
+        assertEquals("$origin/downloads", WebShellPolicy.screenshotShareUrl("$origin/downloads", origin))
+        for (url in listOf("$origin/cameras/private-id", "$origin/shared/sensitive-token", "$origin/pair?code=secret", "$origin/settings?token=secret", "$origin/downloads#token", "https://other.example/downloads", "https://user@beacon.builtbysai.com/downloads")) {
+            assertNull(WebShellPolicy.screenshotShareUrl(url, origin))
+        }
     }
 }

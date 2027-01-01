@@ -9,6 +9,9 @@ import org.json.JSONObject
 internal class NativeBridge(private val host: Host) {
     interface Host {
         val appVersion: String
+        fun screenshotHintsState(): JSONObject
+        fun setScreenshotHints(enabled: Boolean): Boolean
+        fun shareScreenshotContext(): Boolean
 
         fun cameraState(): JSONObject
 
@@ -65,8 +68,17 @@ internal class NativeBridge(private val host: Host) {
                         .put("version", host.appVersion)
                         .put("camera", host.cameraState())
                         .put("push", host.pushState())
-                        .put("pip", host.pipSupported),
+                        .put("pip", host.pipSupported)
+                        .put("screenshotHints", host.screenshotHintsState()),
                 )
+            is BridgeRequest.SetScreenshotHints -> {
+                if (host.setScreenshotHints(request.enabled)) ok(host.screenshotHintsState())
+                else respond(NativeBridgeProtocol.failure(id, "Screenshot suggestions are unavailable."))
+            }
+            BridgeRequest.ShareScreenshotContext -> {
+                if (host.shareScreenshotContext()) ok()
+                else respond(NativeBridgeProtocol.failure(id, "That share suggestion expired."))
+            }
             is BridgeRequest.StartCamera -> {
                 host.startCamera(request.code)
                 ok()

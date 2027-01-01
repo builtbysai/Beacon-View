@@ -1,5 +1,6 @@
 import { loadDataSaver, saveDataSaver, useDataSaver } from './data-saver';
 import { SettingsCard, SettingsRow } from './SettingsUI';
+import { ScreenshotShareSettings } from './ScreenshotShare';
 
 /** How this device watches cameras (ADR 0091). Stored on this device. */
 export function ViewingSettings({
@@ -25,6 +26,7 @@ export function ViewingSettings({
           <span />
         </button>
       </SettingsRow>
+      <ScreenshotShareSettings />
       {onOpenDiagnostics && (
         <SettingsRow
           title="Connection details"
