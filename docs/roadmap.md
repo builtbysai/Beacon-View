@@ -108,7 +108,12 @@ Each row ends with its release gate.
 - **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
   obstruction and unstable charging. Require unknown state and confirmed recovery.
 - **Temporary shares.** Reuse grants. Require expiry during viewing and reconnect
-  denial without persistent renewal.
+  denial without persistent renewal. Anonymous links use the stored deadline
+  for each signaling peer. Revocation retains the periodic authorization check.
+  Release gate for root qualification with generated media: confirm guest video,
+  listening and talk stop at expiry, including across network loss and reconnect,
+  while an independent viewer continues. Verify direct and TURN paths. Backend
+  peer teardown alone cannot demonstrate media cessation.
 - **Doorbell.** Add a visible authorized ring action using existing two-way media.
   Verify deduplication and access denial before adding owned local chimes.
 - **Baby and pet.** Test audio-first power and disconnect alerts. Gate opt-in local

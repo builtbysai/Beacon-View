@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -28,6 +29,7 @@ interface CameraSignalingListener {
         iceServers: List<SignalingIceServer>,
         relayOnly: Boolean,
         canListen: Boolean,
+        guestDeadlineMs: Long?,
     )
 
     fun onAnswer(connectionId: String, sdp: String)
@@ -353,6 +355,19 @@ class CameraSignalingClient(
     private fun handle(message: JSONObject, generation: Int) {
         when (message.getString("type")) {
             "viewer-ready" -> {
+                val received = SystemClock.elapsedRealtime()
+                val deadline =
+                    if (message.has("guestRemainingMs")) {
+                        val duration = message.opt("guestRemainingMs") as? Number
+                        val ms = duration?.toLong() ?: 0L
+                        if (ms in 1L..(Long.MAX_VALUE - received) && duration?.toDouble() == ms.toDouble()) {
+                            received + ms
+                        } else {
+                            received
+                        }
+                    } else {
+                        null
+                    }
                 val servers = message.getJSONArray("iceServers").toIceServers()
                 val relayOnly = message.optString("iceTransportPolicy") == "relay"
                 postSocketEvent(generation) {
@@ -361,6 +376,7 @@ class CameraSignalingClient(
                         servers,
                         relayOnly,
                         message.optBoolean("canListen", true),
+                        deadline,
                     )
                 }
             }

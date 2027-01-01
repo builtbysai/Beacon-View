@@ -309,10 +309,8 @@ function createIceServers(
   ];
 }
 
-// A guest-link viewer connects the same way a signed-in viewer does, just
-// authorized by a token hash instead of a session -- there's no sessionId
-// to key an immediate forced-disconnect on, so a revoked or expired link
-// is caught by monitorAuthorization's periodic re-check instead.
+// The stored deadline handles expiry. A durable revoke ends local peers immediately;
+// periodic checks remain a fallback for other authorization changes/processes.
 async function connectGuestViewer(
   hub: SignalingHub,
   store: MilestoneStore,
@@ -324,12 +322,24 @@ async function connectGuestViewer(
   viewerSessionId?: string,
 ): Promise<void> {
   const tokenHash = hashSecret(guestToken);
-  const camera = await store.findGuestAccessibleCamera(
-    tokenHash,
-    publicCameraId,
-    new Date(),
-  );
-  if (!camera) {
+  let camera: Awaited<ReturnType<MilestoneStore['findGuestAccessibleCamera']>> =
+    null;
+  // A query begun before a durable revoke must not admit a stale grant after
+  // the hub already disconnected it. Retry once if any grant was revoked
+  // while this query was in flight; repeated churn fails closed.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const version = hub.guestRevocationVersion();
+    const authorized = await store.findGuestAccessibleCamera(
+      tokenHash,
+      publicCameraId,
+      new Date(),
+    );
+    if (version === hub.guestRevocationVersion()) {
+      camera = authorized;
+      break;
+    }
+  }
+  if (!camera || camera.expiresAt.getTime() <= Date.now()) {
     await store.audit({
       eventType: 'live_view_rejected',
       ipAddress: request.ip,
@@ -356,6 +366,11 @@ async function connectGuestViewer(
     undefined,
     camera.canListen,
     {
+      expiresAt: camera.expiresAt.getTime(),
+      guestGrant: {
+        householdId: camera.householdId,
+        guestLinkId: camera.guestLinkId,
+      },
       reserveIce: () => reserveTurnPair(limiter, budgetContext),
       onRejected: (reason) => {
         rejectionReason = reason;

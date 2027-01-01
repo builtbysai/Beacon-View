@@ -46,6 +46,7 @@ object CameraRuntime {
 }
 
 class CameraForegroundService : LifecycleService(), CameraSignalingListener {
+    private val guestTimers = mutableMapOf<String, Job>()
     private val sessions = mutableMapOf<String, WebRtcCameraSession>()
     private val activeClipUploads = AtomicInteger(0)
     private lateinit var api: BeaconApi
@@ -397,12 +398,16 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         iceServers: List<SignalingIceServer>,
         relayOnly: Boolean,
         canListen: Boolean,
+        guestDeadlineMs: Long?,
     ) {
         if (authorizationRecovery || terminating) return
         val firstViewer = sessions.isEmpty()
+        guestTimers.remove(connectionId)?.cancel()
         sessions.remove(connectionId)?.close()
+        if (guestDeadlineMs != null && guestDeadlineMs <= SystemClock.elapsedRealtime()) return
         val sharedMedia = media ?: startLocalPreview() ?: return
-        sessions[connectionId] =
+        lateinit var session: WebRtcCameraSession
+        session =
             WebRtcCameraSession(
                 sharedMedia,
                 iceServers,
@@ -411,9 +416,32 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
                 requireNotNull(signaling),
                 canListen,
             ) { state ->
-                if (state == StreamingState.Failed) closeViewer(connectionId)
-                updateRuntime(state.name)
-            }.also { it.start() }
+                lifecycleScope.launch {
+                    if (sessions[connectionId] !== session) return@launch
+                    if (state == StreamingState.Failed) closeViewer(connectionId)
+                    updateRuntime(state.name)
+                }
+            }
+        sessions[connectionId] = session
+        if (guestDeadlineMs != null) {
+            if (guestDeadlineMs <= SystemClock.elapsedRealtime()) {
+                closeViewer(connectionId)
+                return
+            }
+            guestTimers[connectionId] =
+                lifecycleScope.launch {
+                    while (sessions[connectionId] === session) {
+                        val left = guestDeadlineMs - SystemClock.elapsedRealtime()
+                        if (left <= 0) {
+                            closeViewer(connectionId)
+                            break
+                        }
+                        // Handler delays use uptime, which pauses in deep sleep.
+                        delay(minOf(left, 1_000L))
+                    }
+                }
+        }
+        session.start()
         Log.i(LOG_TAG, "event=viewer_joined connectionId=$connectionId")
         if (firstViewer) Log.i(LOG_TAG, "event=capture_started")
         updateRuntime("Viewer connecting")
@@ -526,8 +554,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         runtimeJob?.cancel()
         signaling?.disconnect(sessions.keys)
         signaling = null
-        sessions.values.forEach(WebRtcCameraSession::close)
-        sessions.clear()
+        closeAllViewers()
         captureGeneration += 1
         media?.close()
         media = null
@@ -546,7 +573,15 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         super.onDestroy()
     }
 
+    private fun closeAllViewers() {
+        guestTimers.values.forEach { it.cancel() }
+        guestTimers.clear()
+        sessions.values.forEach(WebRtcCameraSession::close)
+        sessions.clear()
+    }
+
     private fun closeViewer(connectionId: String) {
+        guestTimers.remove(connectionId)?.cancel()
         val removed = sessions.remove(connectionId)
         removed?.close()
         if (removed != null) {
@@ -600,8 +635,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         signaling?.disconnect(sessions.keys)
         signaling = null
         signalingOnline = false
-        sessions.values.forEach(WebRtcCameraSession::close)
-        sessions.clear()
+        closeAllViewers()
         captureGeneration += 1
         media?.close()
         media = null
@@ -903,8 +937,7 @@ class CameraForegroundService : LifecycleService(), CameraSignalingListener {
         if (next.id == selectedCamera?.id) return
         signaling?.disconnect(sessions.keys)
         signaling = null
-        sessions.values.forEach(WebRtcCameraSession::close)
-        sessions.clear()
+        closeAllViewers()
         captureGeneration += 1
         val generationForSourceSwitch = captureGeneration
         media?.close()
