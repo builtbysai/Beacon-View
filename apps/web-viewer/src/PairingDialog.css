@@ -155,3 +155,15 @@
     width: 100%;
   }
 }
+
+.pair-modal .pair-browser-option,
+.pair-waiting {
+  grid-column: 1 / -1;
+}
+.pair-waiting {
+  margin: 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
