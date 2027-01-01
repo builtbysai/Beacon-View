@@ -230,11 +230,73 @@ describe('App', () => {
     expect(localStorage.getItem('beacon.splash.seen.v1')).toBe('true');
     expect(
       await screen.findByRole('heading', {
-        name: 'See what matters, from wherever you are.',
+        name: 'Sign in to Beacon.',
       }),
     ).toBeVisible();
   });
 
+  it('offers downloads before the welcome screen and a direct sign-in route', async () => {
+    localStorage.removeItem('beacon.splash.seen.v1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: () =>
+          Promise.resolve({ code: 'session_required', error: 'Sign in' }),
+      }),
+    );
+    window.history.replaceState({}, '', '/downloads');
+    const downloads = render(<App />);
+    expect(await screen.findByRole('radio', { name: 'Android' })).toBeVisible();
+    const href = screen
+      .getByRole('link', { name: 'Sign in' })
+      .getAttribute('href')!;
+    downloads.unmount();
+    window.history.replaceState({}, '', href);
+    render(<App />);
+    expect(
+      await screen.findByRole('form', { name: 'Password sign in' }),
+    ).toBeVisible();
+  });
+  it('keeps public installer downloads available during an account API outage', async () => {
+    window.history.replaceState({}, '', '/downloads');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          url === '/downloads/manifest.json'
+            ? {
+                ok: true,
+                json: () =>
+                  Promise.resolve({
+                    version: 'test',
+                    files: [
+                      {
+                        file: 'Beacon-test.apk',
+                        platform: 'android',
+                        kind: 'apk',
+                        arch: 'universal',
+                        bytes: 1,
+                        sha256: 'a',
+                      },
+                    ],
+                  }),
+              }
+            : {
+                ok: false,
+                status: 503,
+                json: () => Promise.resolve({ error: 'Unavailable' }),
+              },
+        ),
+      ),
+    );
+    render(<App />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Android' }));
+    expect(
+      await screen.findByRole('link', { name: 'Download for Android' }),
+    ).toHaveAttribute('href', '/downloads/Beacon-test.apk');
+  });
   it('shows the public trust page without requiring a session', async () => {
     window.history.replaceState({}, '', '/trust');
     vi.stubGlobal('fetch', vi.fn());
@@ -688,7 +750,7 @@ describe('App', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
     await screen.findByRole('form', { name: 'Password sign in' });
-    fireEvent.change(screen.getByLabelText('Email'), {
+    fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'owner@example.com' },
     });
     fireEvent.change(screen.getByLabelText('Password'), {

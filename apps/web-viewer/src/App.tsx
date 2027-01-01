@@ -1,3 +1,4 @@
+import { PublicDownloads } from './PublicFrame';
 import { AppDownloads } from './AppDownloads';
 import { pendingScan } from './claim-intent';
 import './App.css';
@@ -168,7 +169,7 @@ function AppShell() {
   const [loading, setLoading] = useState(true);
   const [splashSeen, setSplashSeen] = useState(() => {
     // The Android app opens straight to sign-in: the person already has the app, so the marketing page is skipped.
-    if (isAndroidApp()) return true;
+    if (isAndroidApp() || window.location.pathname === '/sign-in') return true;
     try {
       return localStorage.getItem(SPLASH_SEEN_KEY) === 'true';
     } catch {
@@ -1322,6 +1323,9 @@ function AppShell() {
         <p role="status">Opening your workspace…</p>
       </main>
     );
+
+  // The public installer manifest is independent of the account API.
+  if (!user && page === 'downloads') return <PublicDownloads />;
 
   if (startupError)
     return (

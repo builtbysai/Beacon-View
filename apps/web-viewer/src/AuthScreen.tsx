@@ -1,10 +1,9 @@
+import { PublicFrame } from './PublicFrame';
 import { useState, useEffect, type FormEvent } from 'react';
 import { androidApp, isAndroidApp } from './android-shell';
 import { ApiError, request } from './api';
 import { Icon } from './Icon';
 import { supportsPasskeys } from './passkeys';
-import { PublicHeader } from './PublicHeader';
-import './AuthScreen.css';
 
 export function AuthScreen({
   mode: initialMode,
@@ -107,46 +106,31 @@ export function AuthScreen({
       ? '/api/auth/google?intent=addPassword'
       : '/api/auth/google';
 
-  const onBack = () => {
-    // History.back() leaves the site when this page was opened directly (V76).
-    if (
-      window.history.length > 1 &&
-      document.referrer.startsWith(window.location.origin)
-    )
-      window.history.back();
-    else window.location.assign('/');
-  };
-
   const inAndroidApp = isAndroidApp();
-  const authAction = (
-    <button onClick={onBack} className="ph-back-action">
-      &larr; Back to Beacon
-    </button>
-  );
+  const canUsePasskey =
+    passkeysAvailable && Boolean(onPasskey) && supportsPasskeys();
 
+  const googleOption = googleAvailable ? (
+    <a className="google" href={googleHref}>
+      <GoogleMark /> Continue with Google
+    </a>
+  ) : (
+    <span className="google" aria-disabled="true">
+      <GoogleMark /> Google sign-in unavailable
+    </span>
+  );
   return (
-    <>
-      <PublicHeader
-        action={inAndroidApp ? undefined : authAction}
-        sticky={false}
-        alignContainer="auth"
-      />
+    <PublicFrame>
       <main className="auth">
         <section className="stage">
-          <aside className="context">
-            <p className="eyebrow">Welcome back</p>
-            <h1>See what matters, from wherever you are.</h1>
-            <p>
-              Sign in to view your cameras and manage the devices connected to
-              Beacon.
-            </p>
-            <div className="context-note">
-              <Icon name="check" />
-              Live viewing · Private access · Optional encrypted clips
-            </div>
-          </aside>
-
           <section className="card" aria-live="polite">
+            <img
+              className="auth-ed-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
             {googleResult === 'linkRequired' && view !== 'forgot-password' && (
               <div className="auth-alert auth-info-block" role="alert">
                 Google sign-in succeeded, but you need to sign in with your
@@ -176,19 +160,22 @@ export function AuthScreen({
             {view === 'login' && (
               <div className="view active" id="signin">
                 <div className="card-head">
-                  <h2>Sign in</h2>
-                  <p>Continue to your Beacon cameras.</p>
+                  <h1>Sign in to Beacon.</h1>
+                  <p>Access your cameras and connected devices.</p>
                 </div>
+                {googleOption}
+                <div className="divider">or use your email</div>
                 <form aria-label="Password sign in" onSubmit={onSubmit}>
                   <div className="field">
                     <div className="labelrow">
-                      <label htmlFor="email">Email</label>
+                      <label htmlFor="email">Email address</label>
                     </div>
                     <input
                       id="email"
                       name="email"
                       type="email"
                       autoComplete="email"
+                      placeholder="name@example.com"
                       required
                       disabled={isBusy}
                     />
@@ -223,7 +210,7 @@ export function AuthScreen({
                         }
                         onClick={() => setShowPassword(!showPassword)}
                       >
-                        <Icon name={showPassword ? 'eyeOff' : 'eye'} />
+                        {showPassword ? 'Hide' : 'Show'}
                       </button>
                     </div>
                   </div>
@@ -231,24 +218,14 @@ export function AuthScreen({
                     {isBusy ? 'Signing in…' : 'Sign in'}
                   </button>
                 </form>
-                <div className="divider">or</div>
-                {googleAvailable ? (
-                  <a className="google" href={googleHref}>
-                    <span className="g">G</span>Continue with Google
-                  </a>
-                ) : (
-                  <span className="google" aria-disabled="true">
-                    <span className="g">G</span>Google sign-in unavailable
-                  </span>
-                )}
-                {passkeysAvailable && onPasskey && supportsPasskeys() && (
+                {canUsePasskey && (
                   <button
-                    className="google passkey-option"
+                    className="auth-ed-passkey"
                     type="button"
                     disabled={isBusy}
                     onClick={onPasskey}
                   >
-                    Sign in with a passkey
+                    <Icon name="lock" /> Use a passkey
                   </button>
                 )}
                 <p className="switch">
@@ -287,9 +264,11 @@ export function AuthScreen({
             {view === 'register' && (
               <div className="view active" id="create">
                 <div className="card-head">
-                  <h2>Create your account</h2>
-                  <p>Set up Beacon in a few moments.</p>
+                  <h1>Create your account.</h1>
+                  <p>Set up Beacon on your devices.</p>
                 </div>
+                {googleOption}
+                <div className="divider">or use your email</div>
                 <form
                   aria-label="Create an account"
                   onSubmit={(e) => {
@@ -302,13 +281,14 @@ export function AuthScreen({
                 >
                   <div className="field">
                     <div className="labelrow">
-                      <label htmlFor="newemail">Email</label>
+                      <label htmlFor="newemail">Email address</label>
                     </div>
                     <input
                       id="newemail"
                       name="email"
                       type="email"
                       autoComplete="email"
+                      placeholder="name@example.com"
                       required
                       disabled={isBusy}
                     />
@@ -336,7 +316,7 @@ export function AuthScreen({
                         }
                         onClick={() => setShowPassword(!showPassword)}
                       >
-                        <Icon name={showPassword ? 'eyeOff' : 'eye'} />
+                        {showPassword ? 'Hide' : 'Show'}
                       </button>
                     </div>
                   </div>
@@ -372,16 +352,6 @@ export function AuthScreen({
                     {isBusy ? 'Creating account…' : 'Create account'}
                   </button>
                 </form>
-                <div className="divider">or</div>
-                {googleAvailable ? (
-                  <a className="google" href={googleHref}>
-                    <span className="g">G</span>Continue with Google
-                  </a>
-                ) : (
-                  <span className="google" aria-disabled="true">
-                    <span className="g">G</span>Google sign-in unavailable
-                  </span>
-                )}
                 <p className="switch">
                   Already have an account?{' '}
                   <button
@@ -415,6 +385,7 @@ export function AuthScreen({
                       name="email"
                       type="email"
                       autoComplete="email"
+                      placeholder="name@example.com"
                       required
                       disabled={isBusy}
                     />
@@ -449,17 +420,30 @@ export function AuthScreen({
             )}
           </section>
         </section>
-
-        <footer className="foot">
-          <span>Beacon · Private alpha</span>
-          <div className="footlinks">
-            <a href="/trust">Trust & privacy</a>
-            <a href="/privacy">Privacy policy</a>
-            <a href="/terms">Terms</a>
-            <a href="/contact">Contact</a>
-          </div>
-        </footer>
       </main>
-    </>
+    </PublicFrame>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg className="g" aria-hidden="true" viewBox="0 0 48 48">
+      <path
+        fill="#4285F4"
+        d="M43.6 24.5c0-1.5-.1-2.9-.4-4.3H24v8.2h11a9.4 9.4 0 0 1-4.1 6.1v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15.1z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 44c5.5 0 10.1-1.8 13.5-4.9l-6.6-5.1c-1.8 1.2-4.2 2-6.9 2-5.3 0-9.8-3.6-11.4-8.4H5.8v5.2A20 20 0 0 0 24 44z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12.6 27.6a12 12 0 0 1 0-7.2v-5.2H5.8a20 20 0 0 0 0 17.6z"
+      />
+      <path
+        fill="#EA4335"
+        d="M24 12c3 0 5.7 1 7.8 3l5.9-5.9A19.6 19.6 0 0 0 24 4 20 20 0 0 0 5.8 15.2l6.8 5.2C14.2 15.6 18.7 12 24 12z"
+      />
+    </svg>
   );
 }

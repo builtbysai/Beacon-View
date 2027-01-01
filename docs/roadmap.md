@@ -35,7 +35,7 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
-- **Passwordless web sign-in.** Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Android/desktop native integration and recovery codes follow separately. No paid provider.
+- **Passwordless web sign-in.** Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Future browser autofill (Conditional UI) requires username webauthn autocomplete, an abortable conditional WebAuthn request, backend capability gating and legacy fallback. Require explicit enrollment consent and physical verification on native devices before rollout. Android/desktop native integration and recovery codes follow separately. No paid provider.
 - **Pair a signed-out browser.** Released in #166
   ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Separate Chromium
   sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.
