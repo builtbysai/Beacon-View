@@ -508,3 +508,77 @@ html:has(.broadcast-setup-page) {
   scrollbar-gutter: auto;
   background: #fff;
 }
+
+.modal-backdrop.camera-setup-backdrop {
+  width: 100%;
+  scrollbar-gutter: stable;
+}
+.camera-setup {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.camera-setup .local-mh h2 {
+  margin: 0 0 10px;
+}
+.camera-setup p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.camera-setup .local-mh {
+  margin-bottom: 12px;
+}
+.camera-setup .local-field label,
+.camera-setup legend,
+.camera-setup .local-check {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.camera-setup .local-field input:not([type]),
+.camera-setup .local-field select {
+  min-height: 44px;
+  font-size: 1rem;
+}
+.camera-setup .local-check {
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+.camera-setup .local-check input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.camera-setup .camera-power {
+  gap: 0;
+}
+.camera-setup .local-controls > .local-check {
+  grid-column: 1 / -1;
+}
+.camera-setup .local-controls {
+  row-gap: 10px;
+}
+.camera-setup .local-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.camera-setup .btn {
+  min-height: 44px;
+  white-space: normal;
+}
+@media (max-width: 420px) {
+  .camera-setup .local-actions .btn {
+    width: auto;
+    flex: 1 0 auto;
+    max-width: 100%;
+    padding-inline: 10px;
+  }
+  .camera-setup .local-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
