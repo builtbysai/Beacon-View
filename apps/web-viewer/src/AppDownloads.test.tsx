@@ -37,8 +37,7 @@ afterEach(() => {
 
 it('defaults to the detected platform and keeps other platforms in one chooser', async () => {
   render(<AppDownloads variant="landing" onOpenWeb={vi.fn()} />);
-  const chooser = screen.getByRole('combobox', { name: 'Platform' });
-  expect(chooser).toHaveValue('windows');
+  expect(screen.getByRole('radio', { name: 'Windows' })).toBeChecked();
   const primary = await screen.findByRole('link', {
     name: 'Download for Windows',
   });
@@ -46,12 +45,12 @@ it('defaults to the detected platform and keeps other platforms in one chooser',
     'href',
     '/downloads/Beacon-Setup-0.4.1-x64.exe',
   );
-  expect(screen.getByText(/Version 0\.4\.1 · 111 MB/)).toBeVisible();
+  expect(screen.getByText(/0\.4\.1 · Windows x64 · 111 MB/)).toBeVisible();
   expect(screen.getByText(/Unsigned installer/)).toBeVisible();
   expect(
     screen.queryByRole('link', { name: 'Download for Android' }),
   ).toBeNull();
-  fireEvent.change(chooser, { target: { value: 'android' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Android' }));
   expect(
     screen.queryByRole('link', { name: 'Download for Windows' }),
   ).toBeNull();
@@ -63,7 +62,7 @@ it('defaults to the detected platform and keeps other platforms in one chooser',
     screen.getByText(/permission to install from this browser/),
   ).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  fireEvent.change(chooser, { target: { value: 'ios' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'iOS' }));
   expect(screen.getByText(/Tap Share, then Add to Home Screen/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Verify checksum' })).toBeNull();
 });
@@ -71,7 +70,7 @@ it('defaults to the detected platform and keeps other platforms in one chooser',
 it('provides the browser as a landing alternative without duplicating it in the signed-in chooser', async () => {
   render(<AppDownloads variant="app" />);
   await screen.findByRole('link', { name: 'Download for Windows' });
-  expect(screen.queryByRole('option', { name: 'Any browser' })).toBeNull();
+  expect(screen.queryByRole('radio', { name: 'Any browser' })).toBeNull();
 });
 
 it('verifies only the selected platform and restores focus', async () => {
@@ -79,9 +78,7 @@ it('verifies only the selected platform and restores focus', async () => {
   Object.defineProperty(navigator, 'clipboard', { value: { writeText } });
   render(<AppDownloads variant="app" />);
   await screen.findByRole('link', { name: 'Download for Windows' });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Platform' }), {
-    target: { value: 'android' },
-  });
+  fireEvent.click(screen.getByRole('radio', { name: 'Android' }));
   const trigger = screen.getByRole('button', { name: 'Verify checksum' });
   trigger.focus();
   fireEvent.click(trigger);
@@ -117,12 +114,13 @@ it('asks an unknown signed-in device to choose rather than guessing', async () =
     maxTouchPoints: 0,
   });
   render(<AppDownloads variant="app" />);
-  const chooser = screen.getByRole('combobox', { name: 'Platform' });
-  expect(chooser).toHaveValue('');
+  expect(screen.getByText('Choose a platform above.')).toBeVisible();
+  for (const choice of screen.getAllByRole('radio'))
+    expect(choice).not.toBeChecked();
   expect(
     screen.queryByRole('link', { name: 'Download for Windows' }),
   ).toBeNull();
-  fireEvent.change(chooser, { target: { value: 'windows' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Windows' }));
   expect(
     await screen.findByRole('link', { name: 'Download for Windows' }),
   ).toBeVisible();
