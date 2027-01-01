@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, request } from './api';
+import { request } from './api';
 import { friendlyError } from './friendly-errors';
 import { SettingsCard, SettingsRow } from './SettingsUI';
 
@@ -14,129 +14,157 @@ interface DriveStatus {
   updatedAt: string | null;
 }
 
+async function readStatus() {
+  const status = await request<DriveStatus>('/api/drive/status');
+  if (
+    !status ||
+    typeof status.configured !== 'boolean' ||
+    typeof status.connected !== 'boolean' ||
+    typeof status.recordingsConnected !== 'boolean' ||
+    (status.expired !== undefined && typeof status.expired !== 'boolean') ||
+    (status.providerEmail !== null &&
+      typeof status.providerEmail !== 'string') ||
+    (status.updatedAt !== null && typeof status.updatedAt !== 'string') ||
+    (!status.connected && status.recordingsConnected) ||
+    (status.connected && status.expired)
+  )
+    throw new Error('Unknown Google Drive status. Please retry.');
+  return status;
+}
+
 export function GoogleDriveSettings() {
   const [status, setStatus] = useState<DriveStatus | null>(null);
-  const [busy, setBusy] = useState(false);
+  const revision = useRef(0);
+  const changing = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [callback, setCallback] = useState('');
 
   useEffect(() => {
-    const parameters = new URLSearchParams(window.location.search);
-    const result = parameters.get('drive');
-    if (result === 'connected') {
-      setMessage('Google Drive connected.');
-    } else if (result === 'denied') {
-      setError(
-        'Google Drive permission was not granted. Try again when ready.',
-      );
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get('drive');
+    if (result === 'denied') {
+      setCallback('Google Drive permission was not granted.');
     } else if (result === 'failed') {
-      setError('Google Drive couldn’t be connected. Try again.');
+      setCallback('Google Drive couldn’t be connected. Try again.');
     }
-    if (result) {
-      parameters.delete('drive');
-      const search = parameters.toString();
-      window.history.replaceState(
-        {},
-        '',
-        `${window.location.pathname}${search ? `?${search}` : ''}`,
-      );
+    // The return URL is only a hint. The authenticated status supplies the result.
+    if (url.searchParams.has('drive')) {
+      url.searchParams.delete('drive');
+      window.history.replaceState(window.history.state, '', url.href);
     }
+    void load();
+    return () => {
+      revision.current++;
+    };
   }, []);
 
-  async function load(clearError = true) {
+  async function load(outcome?: 'verify' | 'disconnect', confirmed = false) {
+    const check = ++revision.current;
+    setStatus(null);
+    setError('');
+    setMessage('');
     try {
-      if (clearError) setError('');
-      setStatus(await request<DriveStatus>('/api/drive/status'));
+      const next = await readStatus();
+      if (check !== revision.current) return;
+      setStatus(next);
+      if (
+        outcome === 'verify' &&
+        confirmed &&
+        next.configured &&
+        next.connected
+      )
+        setMessage('Google Drive connection verified.');
+      if (outcome === 'disconnect') {
+        if (next.configured && !next.connected && !next.expired) {
+          setCallback('');
+          setMessage(
+            confirmed
+              ? 'Google Drive disconnected from Beacon.'
+              : 'Beacon reports that Drive is now disconnected.',
+          );
+        } else if (next.connected && confirmed) {
+          setCallback(
+            'Drive still shows a connection. Check its status before disconnecting again.',
+          );
+        }
+      }
     } catch (caught) {
+      if (check !== revision.current) return;
       setError(
-        friendlyError(
-          caught,
-          'Google Drive status couldn’t be loaded. Try again.',
-        ),
+        friendlyError(caught, 'Google Drive status is unknown. Try again.'),
       );
     }
   }
 
-  useEffect(() => {
-    void load(false);
-  }, []);
-
-  async function verify() {
-    setBusy(true);
-    setError('');
+  async function change(action: 'verify' | 'disconnect') {
+    if (changing.current) return;
+    changing.current = true;
+    const check = ++revision.current;
+    setStatus(null);
+    setCallback('');
     setMessage('');
-    try {
-      await request('/api/drive/verify', { method: 'POST' });
-      setMessage('Google Drive connection verified.');
-    } catch (caught) {
-      setError(
-        friendlyError(caught, 'Google Drive couldn’t be checked. Try again.'),
-      );
-      // Verification can discover the connection expired; show that state.
-      if (caught instanceof ApiError && caught.code) void load(false);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function disconnect() {
-    setBusy(true);
     setError('');
-    setMessage('');
+    const verifying = action === 'verify';
     try {
-      await request('/api/drive/connection', { method: 'DELETE' });
-      setStatus((current) =>
-        current
-          ? {
-              ...current,
-              connected: false,
-              expired: false,
-              providerEmail: null,
-              recordingsConnected: false,
-            }
-          : current,
-      );
-      setMessage('Google Drive disconnected.');
-    } catch (caught) {
-      setError(
-        friendlyError(
-          caught,
-          'Google Drive couldn’t be disconnected. Try again.',
-        ),
-      );
+      let confirmed = false;
+      try {
+        const result = await request<unknown>(
+          verifying ? '/api/drive/verify' : '/api/drive/connection',
+          { method: verifying ? 'POST' : 'DELETE', redirect: 'error' },
+        );
+        // The API helper returns undefined only for an actual 204 response.
+        confirmed = result === undefined;
+      } catch {
+        // A write may have committed even if its response was lost.
+      }
+      if (check !== revision.current) return;
+      if (!confirmed) {
+        setCallback(
+          verifying
+            ? 'Couldn’t verify Google Drive access.'
+            : 'Couldn’t confirm the disconnect request.',
+        );
+      }
+      // Re-read the authenticated state even after successful disconnect.
+      await load(action, confirmed);
     } finally {
-      setBusy(false);
+      changing.current = false;
     }
   }
 
   if (!status) {
     return error ? (
       <p role="alert">
-        {error}{' '}
+        Google Drive status unknown. {error}{' '}
+        {callback && <span>{callback} </span>}
         <button type="button" className="secondary" onClick={() => void load()}>
           Retry
         </button>
       </p>
     ) : (
-      <p role="status">Loading Google Drive…</p>
+      <p role="status">Checking Google Drive…</p>
     );
   }
 
+  const connected = status.configured && status.connected;
   return (
     <SettingsCard aria-label="Google Drive">
       <SettingsRow
         title="Google Drive"
         description={
-          status.connected
-            ? status.providerEmail
-              ? `Connected as ${status.providerEmail}.`
-              : 'Connected.'
-            : status.expired
-              ? 'Your Google Drive connection expired, so recordings can’t be saved. Reconnect to continue.'
-              : 'Store Beacon app data and optional recordings in your Drive.'
+          !status.configured
+            ? 'Google Drive is not configured on this Beacon server.'
+            : connected
+              ? status.providerEmail
+                ? `Account: ${status.providerEmail}`
+                : 'Drive access granted.'
+              : status.expired
+                ? 'Your Google Drive connection expired, so Beacon cannot save clips. Reconnect to continue.'
+                : 'Store Beacon app data and optional recordings in your Drive.'
         }
       >
-        {status.connected ? (
+        {connected ? (
           <span className="pill pill-on">Connected</span>
         ) : status.configured ? (
           <>
@@ -153,45 +181,36 @@ export function GoogleDriveSettings() {
         ) : (
           <>
             <span className="pill pill-warn">Unavailable</span>
-            <span>Google Drive is not configured on this Beacon server.</span>
           </>
         )}
       </SettingsRow>
-      {status.connected && (
+      {connected && (
         <SettingsRow
           title="Cloud recording"
           description={
             status.recordingsConnected
-              ? 'Recorded clips upload to your Drive.'
+              ? 'Beacon has permission to save clips to Drive.'
               : 'Grant one more permission to upload recorded clips.'
           }
         >
           {status.recordingsConnected ? (
-            <span className="pill pill-on">On</span>
+            <span className="pill pill-on">Allowed</span>
           ) : (
             <a
               className="primary button-link"
               href="/api/drive/connect?purpose=recordings"
             >
-              Turn on
+              Grant access
             </a>
           )}
         </SettingsRow>
       )}
-      {status.connected && (
+      {connected && (
         <SettingsRow title="Connection">
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={() => void verify()}
-          >
-            {busy ? 'Checking…' : 'Verify'}
+          <button className="secondary" onClick={() => void change('verify')}>
+            Verify
           </button>
-          <button
-            className="danger"
-            disabled={busy}
-            onClick={() => void disconnect()}
-          >
+          <button className="danger" onClick={() => void change('disconnect')}>
             Disconnect
           </button>
         </SettingsRow>
@@ -201,9 +220,9 @@ export function GoogleDriveSettings() {
           {message}
         </p>
       )}
-      {error && (
+      {callback && (
         <p role="alert" className="settings-card-inline-message">
-          {error}
+          {callback}
         </p>
       )}
     </SettingsCard>

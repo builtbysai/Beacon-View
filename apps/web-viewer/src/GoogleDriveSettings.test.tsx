@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { request } from './api';
@@ -14,6 +8,7 @@ vi.mock('./api', () => ({ request: vi.fn() }));
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   vi.resetAllMocks();
 });
 
@@ -109,42 +104,105 @@ describe('GoogleDriveSettings', () => {
     render(<GoogleDriveSettings />);
 
     expect(
-      await screen.findByRole('link', { name: 'Turn on' }),
+      await screen.findByRole('link', { name: 'Grant access' }),
     ).toHaveAttribute('href', '/api/drive/connect?purpose=recordings');
     expect(screen.getByText('Cloud recording')).toBeVisible();
   });
 
-  it('can verify and disconnect an existing connection', async () => {
-    vi.mocked(request).mockImplementation((path, options) => {
-      if (path === '/api/drive/status')
-        return Promise.resolve({
-          connected: true,
-          configured: true,
-          recordingsConnected: true,
-          providerEmail: 'drive@example.com',
-          updatedAt: '2026-09-14T12:00:00.000Z',
-        });
-      if (path === '/api/drive/verify') return Promise.resolve(undefined);
-      if (path === '/api/drive/connection' && options?.method === 'DELETE')
-        return Promise.resolve(undefined);
-      return Promise.reject(new Error(`Unexpected request: ${path}`));
-    });
+  const linked = {
+    connected: true,
+    configured: true,
+    expired: false,
+    recordingsConnected: true,
+    providerEmail: 'drive@example.com',
+    updatedAt: '2026-09-14T12:00:00.000Z',
+  };
 
+  it('checks a callback before showing any connection and retries only the read', async () => {
+    window.history.replaceState(
+      { page: 3 },
+      '',
+      '/settings?section=storage&drive=connected#clips',
+    );
+    vi.mocked(request)
+      .mockResolvedValueOnce({ ...linked, connected: 'false' })
+      .mockResolvedValueOnce({
+        ...linked,
+        connected: false,
+        expired: true,
+        recordingsConnected: false,
+        providerEmail: null,
+        updatedAt: null,
+      });
     render(<GoogleDriveSettings />);
-    expect(await screen.findByText(/Connected as/)).toHaveTextContent(
-      'drive@example.com',
+    expect(screen.getByRole('status')).toHaveTextContent(/Checking/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unknown/i);
+    expect(window.location.search + window.location.hash).toBe(
+      '?section=storage#clips',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('/api/drive/verify', {
-        method: 'POST',
-      }),
-    );
+    expect(window.history.state).toEqual({ page: 3 });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(
+      await screen.findByRole('link', { name: 'Reconnect' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Google Drive connected/i)).toBeNull();
+    expect(
+      vi
+        .mocked(request)
+        .mock.calls.every(([path]) => path === '/api/drive/status'),
+    ).toBe(true);
+  });
+
+  it('rechecks permission after Verify and reconciles a lost Disconnect response', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce(linked)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ...linked, recordingsConnected: false })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        ...linked,
+        connected: false,
+        recordingsConnected: false,
+        providerEmail: null,
+        updatedAt: null,
+      });
+    render(<GoogleDriveSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    expect(
+      await screen.findByRole('link', { name: 'Grant access' }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('/api/drive/connection', {
-        method: 'DELETE',
-      }),
-    );
+    expect(await screen.findByText('Not connected')).toBeVisible();
+    expect(
+      screen.getByText('Beacon reports that Drive is now disconnected.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/verified/i)).toBeNull();
+    expect(
+      vi.mocked(request).mock.calls.filter(([, options]) => options?.method),
+    ).toEqual([
+      ['/api/drive/verify', { method: 'POST', redirect: 'error' }],
+      ['/api/drive/connection', { method: 'DELETE', redirect: 'error' }],
+    ]);
+  });
+
+  it('confirms a successful disconnect against current authenticated status', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce(linked)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(linked);
+    render(<GoogleDriveSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(
+      await screen.findByText(/Drive still shows a connection/),
+    ).toBeVisible();
+    expect(
+      screen.queryByText('Google Drive disconnected from Beacon.'),
+    ).toBeNull();
+    expect(screen.getByText('Connected')).toBeVisible();
+    expect(vi.mocked(request).mock.calls.map(([path]) => path)).toEqual([
+      '/api/drive/status',
+      '/api/drive/connection',
+      '/api/drive/status',
+    ]);
   });
 });
