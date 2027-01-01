@@ -1,188 +1,154 @@
 .app-downloads {
-  max-width: 740px;
+  max-width: 560px;
   margin-inline: auto;
   text-align: left;
   overflow-wrap: anywhere;
 }
-
 .app-downloads-title {
-  font-size: 1.75rem;
+  font-size: 1.6rem;
   line-height: 1.2;
   font-weight: 700;
-  letter-spacing: -0.035em;
-  margin: 0 0 20px;
+  letter-spacing: -0.03em;
+  margin: 0 0 24px;
 }
-
-/* Desktop already has a page title in the app header. */
 @media (min-width: 769px) {
   .app-downloads-app .app-downloads-title {
     display: none;
   }
 }
-
-.app-downloads ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.app-downloads-row {
+.app-downloads-platform-field {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'heading actions' 'notes notes';
-  align-items: center;
-  align-content: start;
-  gap: 7px 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  gap: 7px;
 }
-
-.app-downloads-row-heading {
-  grid-area: heading;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
-}
-.app-downloads-row-heading > svg {
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  margin-top: 2px;
+.app-downloads-platform-field label {
   color: var(--text-secondary);
+  font-size: 0.83rem;
+  font-weight: 600;
 }
-.app-downloads-row-heading > div {
-  min-width: 0;
-}
-.app-downloads h3 {
-  font-size: 1rem;
-  line-height: 1.35;
-  font-weight: 650;
-  color: var(--text-primary);
-}
-.app-downloads-meta,
-.app-downloads-tag {
+.app-downloads-platform-field select {
   display: block;
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-  line-height: 1.5;
-  margin-top: 2px;
+  min-height: 46px;
+  width: 100%;
+  padding: 10px 36px 10px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  color-scheme: light dark;
 }
-.app-downloads-tag {
-  color: var(--accent-base);
-  font-weight: 550;
+.app-downloads-platform-field select:focus-visible {
+  outline: 2px solid var(--accent-base);
+  outline-offset: 2px;
 }
-.app-downloads-notes {
-  grid-area: notes;
-  min-width: 0;
-  padding-left: 30px;
+.app-downloads-selection {
+  margin-top: 18px;
 }
-.app-downloads-notes:empty,
-.app-downloads-actions:empty {
-  display: none;
-}
-
 .app-downloads p,
 .app-downloads ol {
   color: var(--text-secondary);
-  font-size: 0.83rem;
+  font-size: 0.9rem;
   line-height: 1.5;
 }
-.app-downloads ol {
-  padding-left: 19px;
+.app-downloads .app-downloads-meta {
+  margin-bottom: 6px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
 }
-
+.app-downloads .app-downloads-purpose {
+  margin-bottom: 12px;
+  color: var(--text-primary);
+}
 .app-downloads-actions {
-  grid-area: actions;
   display: flex;
-  justify-content: flex-end;
-  align-items: stretch;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: stretch;
+  gap: 10px;
+  margin: 12px 0;
 }
-.app-downloads .btn {
-  min-height: 44px;
+.app-downloads-actions .btn,
+.app-downloads-open {
   height: auto;
-  padding-block: 8px;
-  white-space: normal;
+  min-height: 46px;
+  padding: 10px 14px;
   text-align: center;
+  white-space: normal;
+}
+.app-downloads-actions .btn {
+  flex: 1 1 140px;
+}
+.app-downloads-actions small {
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  white-space: nowrap;
 }
 .app-downloads-actions svg,
-.app-downloads-verify svg {
+.app-downloads-web-action svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
 }
-
-.app-downloads-current {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'heading actions' 'summary actions' 'notes notes';
-  align-items: center;
-  gap: 11px 20px;
-  padding: 20px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
+.app-downloads .app-downloads-warning {
+  font-size: 0.82rem;
+  margin-block: 10px 0;
 }
-.app-downloads-current .app-downloads-row-heading > svg {
-  width: 26px;
-  height: 26px;
-  flex-basis: 26px;
-  color: var(--text-primary);
-  margin-top: 4px;
+.app-downloads-ios-steps,
+.app-downloads-help {
+  padding-left: 20px;
 }
-.app-downloads-current h3 {
-  font-size: 1.25rem;
-  font-weight: 700;
+.app-downloads-help li + li {
+  margin-top: 10px;
 }
-.app-downloads-current .app-downloads-notes {
-  padding-left: 0;
-  margin-top: 3px;
-}
-.app-downloads .app-downloads-summary {
-  grid-area: summary;
-  font-size: 0.9rem;
-  color: var(--text-primary);
-}
-
-.app-downloads-list-title {
-  margin: 28px 0 0;
-  font-size: 1.05rem;
-  color: var(--text-primary);
-  font-weight: 650;
-  letter-spacing: -0.015em;
-}
-
-.app-downloads-web,
-.app-downloads-retry {
+.app-downloads-support {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  column-gap: 22px;
   align-items: center;
-  justify-content: space-between;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  margin-top: 3px;
 }
-.app-downloads-web > div {
-  flex: 1 1 190px;
-}
-.app-downloads-web p {
-  margin-top: 4px;
-}
-
-.app-downloads-verify {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+.app-downloads-support button,
+.app-downloads-web-action {
   min-height: 44px;
-  margin-top: 12px;
-  color: var(--text-secondary);
+  text-align: left;
   font-size: 0.85rem;
   font-weight: 600;
+  color: var(--accent-base);
 }
-.app-downloads-verify:hover {
-  color: var(--text-primary);
+.app-downloads-support button:hover,
+.app-downloads-web-action:hover {
   text-decoration: underline;
+}
+.app-downloads-web {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 17px;
+  margin-top: 20px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: space-between;
+}
+.app-downloads-web h3 {
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin: 0;
+}
+.app-downloads-web p {
+  font-size: 0.83rem;
+  margin: 2px 0 0;
+}
+.app-downloads-web-action {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.app-downloads-retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .app-downloads-toolbar {
   display: flex;
@@ -197,67 +163,30 @@
 .security-activity-dialog .security-activity-body section span {
   margin-left: 8px;
 }
-.app-downloads .app-downloads-hash {
-  margin-block: 10px;
-  user-select: all;
-}
 .app-downloads-hash {
   display: block;
+  margin-block: 10px;
+  user-select: all;
   overflow-wrap: anywhere;
   font-family:
     ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   font-size: 0.72rem;
   color: var(--text-primary);
 }
-
 @media (max-width: 540px) {
-  .app-downloads-current {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'heading' 'summary' 'actions' 'notes';
-    gap: 11px;
-    padding: 16px;
+  .app-downloads-title {
+    margin-bottom: 20px;
   }
-  .app-downloads-current .app-downloads-actions .btn {
-    flex: 1 1 auto;
+  .app-downloads-actions .btn {
+    flex-basis: 115px;
+    flex-wrap: wrap;
+    gap: 5px;
   }
-  .app-downloads-row:not(.app-downloads-current) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'heading' 'actions' 'notes';
-    gap: 8px;
-    padding: 13px 0;
-  }
-  .app-downloads-row:not(.app-downloads-current) .app-downloads-actions {
+  .app-downloads-web {
+    align-items: flex-start;
     justify-content: flex-start;
   }
-  .app-downloads-row:not(.app-downloads-current) .btn {
-    flex: 1 1 110px;
-    padding-inline: 10px;
-  }
-  .app-downloads-notes {
-    padding-left: 0;
-  }
-  .app-downloads-web .btn {
-    flex-shrink: 0;
-  }
-}
-
-.app-downloads-package {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 3px 8px;
-}
-.app-downloads-package small {
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-  font-weight: 500;
-  white-space: nowrap;
-}
-@media (max-width: 540px) {
-  .app-downloads-package {
-    flex-direction: column;
-    align-items: center;
-    gap: 0;
+  .app-downloads-web > div {
+    flex: 1 1 100%;
   }
 }
