@@ -18,7 +18,11 @@ export function PublicFrame({
     >
       <header className="auth-ed-nav">
         <div>
-          <a href="/" className="auth-ed-brand">
+          <a
+            href={isAndroidApp() ? '/' : '/?landing=1'}
+            className="auth-ed-brand"
+            aria-label="Beacon View home"
+          >
             <img src="/favicon.svg" alt="" width={24} height={24} /> Beacon View
           </a>
           {downloads ? (
