@@ -570,7 +570,7 @@ describe.skipIf(!app || !store)('anonymous guest links', () => {
         app!.inject({
           headers: credentials,
           method: 'DELETE',
-          url: `/api/household/guest-links/${grant.id}`,
+          url: `/api/household/guest-links/${grant.id.toUpperCase()}`,
         });
       expect(
         (

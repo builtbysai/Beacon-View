@@ -26,7 +26,14 @@ const createGuestLinkSchema = z
     expiresInHours: z.number().int().min(1).max(720).optional(),
   })
   .strict();
-const guestLinkParameterSchema = z.object({ guestLinkId: z.string().uuid() });
+// PostgreSQL UUIDs are canonical lowercase. Normalize at the route boundary
+// so the durable revoke and its in-memory notification use the same ID.
+const guestLinkParameterSchema = z.object({
+  guestLinkId: z
+    .string()
+    .uuid()
+    .transform((value) => value.toLowerCase()),
+});
 const guestEnterSchema = z
   .object({ token: z.string().min(32).max(512) })
   .strict();
