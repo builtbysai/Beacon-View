@@ -240,7 +240,7 @@ export function BrowserCameraMode({
   );
   const [scannerOpen, setScannerOpen] = useState(false);
   const [activeCameraId, setActiveCameraId] = useState<string | null>(null);
-  const clip = useClipRecorder(activeCameraId ?? '');
+  const clip = useClipRecorder(activeCameraId ?? '', canRecord);
   const clipBusy =
     clip.state.status === 'starting' ||
     clip.state.status === 'recording' ||

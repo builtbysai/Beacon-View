@@ -1,9 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useClipRecorder } from './useClipRecorder';
 
 const mocks = vi.hoisted(() => ({
+  encrypt: vi.fn(),
   started: vi.fn(),
   request: vi.fn(),
   upload: vi.fn(),
@@ -13,6 +14,25 @@ vi.mock('./api', () => ({
   ApiError: class ApiError extends Error {},
   request: mocks.request,
 }));
+
+vi.mock('./clip-crypto', () => ({
+  encryptClipChunked: mocks.encrypt,
+}));
+
+function encryptedFixture() {
+  return {
+    blob: new Blob(['encrypted']),
+    dataKey: 'data-key',
+    iv: 'encryption-iv',
+    sha256: 'a'.repeat(64),
+  };
+}
+
+beforeEach(() => {
+  mocks.encrypt
+    .mockReset()
+    .mockImplementation(() => Promise.resolve(encryptedFixture()));
+});
 
 vi.mock('./recording-capture', () => ({
   ClipRecorder: class ClipRecorder {
@@ -43,10 +63,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it('retries a failed Drive upload without recording the clip again', async () => {
+it('retries the encrypted clip and then retries only completion once Drive returns an ID', async () => {
   mocks.request
     .mockResolvedValueOnce({ recording: { id: 'recording-1' } })
     .mockResolvedValueOnce({ uploadUrl: 'https://drive.example/upload' })
+    .mockRejectedValueOnce(new Error('Completion interrupted'))
     .mockResolvedValueOnce(undefined);
   mocks.upload
     .mockRejectedValueOnce(new Error('Drive temporarily unavailable'))
@@ -58,6 +79,17 @@ it('retries a failed Drive upload without recording the clip again', async () =>
   act(() => result.current.stop());
   await waitFor(() => expect(result.current.state.status).toBe('failed'));
 
+  act(() => result.current.retry());
+  await waitFor(() =>
+    expect(mocks.request).toHaveBeenCalledWith(
+      '/api/recordings/recording-1/complete',
+      expect.objectContaining({
+        body: JSON.stringify({ providerFileId: 'provider-file-1' }),
+      }),
+    ),
+  );
+  await waitFor(() => expect(result.current.state.status).toBe('failed'));
+  expect(result.current.hasPendingUpload).toBe(true);
   act(() => result.current.retry());
   await waitFor(() => expect(result.current.state.status).toBe('available'));
 
@@ -71,6 +103,78 @@ it('retries a failed Drive upload without recording the clip again', async () =>
       ([path]) => path === '/api/recordings/recording-1/upload-session',
     ),
   ).toHaveLength(1);
+});
+
+it('cancels a held retry on access loss even if Drive responds late', async () => {
+  mocks.request
+    .mockResolvedValueOnce({ recording: { id: 'held' } })
+    .mockResolvedValueOnce({ uploadUrl: 'https://drive.example/session' });
+  let finishPut!: (id: string) => void;
+  const put = new Promise<string>((resolve) => {
+    finishPut = resolve;
+  });
+  mocks.upload
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(put);
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('camera-1', allowed),
+    { initialProps: true },
+  );
+  act(() => result.current.start({} as MediaStream));
+  await waitFor(() => expect(result.current.state.status).toBe('recording'));
+  act(() => result.current.stop());
+  await waitFor(() => expect(result.current.hasPendingUpload).toBe(true));
+  act(() => {
+    result.current.retry();
+    result.current.retry();
+  });
+  expect(mocks.upload).toHaveBeenCalledTimes(2);
+  expect(mocks.upload.mock.calls[1]?.[1]).toBe(mocks.upload.mock.calls[0]?.[1]);
+  rerender(false);
+  expect(result.current.hasPendingUpload).toBe(false);
+  expect((mocks.upload.mock.calls[1]?.[2] as AbortSignal).aborted).toBe(true);
+  await act(async () => {
+    finishPut('late-file');
+    await put;
+  });
+  act(() => result.current.retry());
+  expect(result.current.state.status).toBe('failed');
+  expect(mocks.request).toHaveBeenLastCalledWith(
+    '/api/recordings/held/fail',
+    expect.anything(),
+  );
+  expect(mocks.upload).toHaveBeenCalledTimes(2);
+});
+
+it('does not create a Drive upload session when access is lost during encryption', async () => {
+  mocks.request.mockResolvedValueOnce({ recording: { id: 'encrypting' } });
+  let release!: (value: ReturnType<typeof encryptedFixture>) => void;
+  const encrypted = new Promise<ReturnType<typeof encryptedFixture>>(
+    (resolve) => {
+      release = resolve;
+    },
+  );
+  mocks.encrypt.mockReturnValueOnce(encrypted);
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('camera-1', allowed),
+    { initialProps: true },
+  );
+  act(() => result.current.start({} as MediaStream));
+  await waitFor(() => expect(result.current.state.status).toBe('recording'));
+  act(() => result.current.stop());
+  await waitFor(() => expect(mocks.encrypt).toHaveBeenCalledTimes(1));
+  rerender(false);
+  await act(async () => {
+    release(encryptedFixture());
+    await encrypted;
+  });
+  expect(result.current.state.status).toBe('failed');
+  expect(result.current.hasPendingUpload).toBe(false);
+  expect(mocks.upload).not.toHaveBeenCalled();
+  expect(mocks.request.mock.calls.map(([url]) => String(url))).toEqual([
+    '/api/recordings',
+    '/api/recordings/encrypting/fail',
+  ]);
 });
 
 /** A minimal fake MediaStreamTrack/MediaStream good enough to exercise the
@@ -158,5 +262,46 @@ it.each(['unmount', 'abort', 'replaced', 'ended'])(
       '/api/recordings/late/fail',
       expect.objectContaining({ method: 'POST' }),
     );
+  },
+);
+it('rejects delayed stream acquisition after permission loss', () => {
+  const { result, rerender } = renderHook(
+    (allowed) => useClipRecorder('first', allowed),
+    { initialProps: true },
+  );
+  const start = result.current.start;
+  rerender(false);
+  act(() => start({} as MediaStream));
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it.each(['replacement', 'unmount'])(
+  'cancels a pending session on %s',
+  async (reason) => {
+    let release!: () => void;
+    mocks.request
+      .mockResolvedValueOnce({ recording: { id: 'old' } })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = () => resolve({ uploadUrl: 'https://drive.example/old' });
+        }),
+      );
+    const { result, rerender, unmount } = renderHook(
+      (id: string) => useClipRecorder(id),
+      { initialProps: 'first' },
+    );
+    act(() => result.current.start({} as MediaStream));
+    await waitFor(() => expect(result.current.state.status).toBe('recording'));
+    act(() => result.current.stop());
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
+    if (reason === 'replacement') rerender('second');
+    else unmount();
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(mocks.upload).not.toHaveBeenCalled();
+    if (reason === 'replacement')
+      expect(result.current.hasPendingUpload).toBe(false);
   },
 );

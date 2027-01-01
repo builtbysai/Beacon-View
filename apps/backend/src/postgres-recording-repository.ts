@@ -197,12 +197,25 @@ export class PostgresRecordingRepository {
   ): Promise<boolean> {
     return this.transaction(async (client) => {
       const result = await client.query(
-        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
+        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now(),
+           encryption_iv=NULL, encryption_data_key_ciphertext=NULL, encryption_data_key_iv=NULL,
+           thumbnail_encryption_iv=NULL, thumbnail_encryption_data_key_ciphertext=NULL,
+           thumbnail_encryption_data_key_iv=NULL
          WHERE id=$2 AND household_id=$1 AND deleted_at IS NULL
-           AND status IN ('requested', 'failed')`,
+           AND status IN ('requested', 'failed')
+           AND provider_file_id IS NULL AND thumbnail_provider_file_id IS NULL`,
         [householdId, recordingId],
       );
-      if (result.rowCount !== 1) return false;
+      if (result.rowCount !== 1) {
+        // A repeated owner request or a concurrent successful retry is already
+        // complete. Do not write a duplicate audit event or reveal another household.
+        const existing = await client.query(
+          `SELECT 1 FROM recordings WHERE id=$2 AND household_id=$1
+           AND status='deleted' AND deleted_at IS NOT NULL`,
+          [householdId, recordingId],
+        );
+        return existing.rowCount === 1;
+      }
       await this.recordEvent(client, recordingId, 'recording_deleted', actor);
       return true;
     });
@@ -306,10 +319,12 @@ export class PostgresRecordingRepository {
   ): Promise<RecordingDeletionClaim | null> {
     const result = await this.pool.query<RecordingDeletionClaim>(
       `UPDATE recordings SET status='deleting', updated_at=now()
-       WHERE id=$2 AND household_id=$1 AND status='available'
-         AND provider_file_id IS NOT NULL AND deleted_at IS NULL
+       WHERE id=$2 AND household_id=$1 AND deleted_at IS NULL
+         AND status IN ('available', 'deleting', 'requested', 'failed')
+         AND (provider_file_id IS NOT NULL OR thumbnail_provider_file_id IS NOT NULL)
        RETURNING id AS "recordingId", created_by_user_id AS "userId",
-                 provider_file_id AS "providerFileId"`,
+                 provider_file_id AS "providerFileId",
+                 thumbnail_provider_file_id AS "thumbnailProviderFileId"`,
       [householdId, recordingId],
     );
     return result.rows[0] ?? null;
@@ -322,22 +337,27 @@ export class PostgresRecordingRepository {
   ): Promise<boolean> {
     return this.transaction(async (client) => {
       const result = await client.query(
-        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now()
-         WHERE id=$2 AND household_id=$1 AND status='deleting'`,
+        `UPDATE recordings SET status='deleted', deleted_at=now(), updated_at=now(),
+           provider_file_id=NULL, thumbnail_provider_file_id=NULL,
+           encryption_iv=NULL, encryption_data_key_ciphertext=NULL, encryption_data_key_iv=NULL,
+           thumbnail_encryption_iv=NULL, thumbnail_encryption_data_key_ciphertext=NULL,
+           thumbnail_encryption_data_key_iv=NULL
+         WHERE id=$2 AND household_id=$1 AND status='deleting' AND deleted_at IS NULL`,
         [householdId, recordingId],
       );
-      if (result.rowCount !== 1) return false;
+      if (result.rowCount !== 1) {
+        // A repeated owner request or a concurrent successful retry is already
+        // complete. Do not write a duplicate audit event or reveal another household.
+        const existing = await client.query(
+          `SELECT 1 FROM recordings WHERE id=$2 AND household_id=$1
+           AND status='deleted' AND deleted_at IS NOT NULL`,
+          [householdId, recordingId],
+        );
+        return existing.rowCount === 1;
+      }
       await this.recordEvent(client, recordingId, 'recording_deleted', actor);
       return true;
     });
-  }
-
-  async cancelDeletion(recordingId: string): Promise<void> {
-    await this.pool.query(
-      `UPDATE recordings SET status='available', updated_at=now()
-       WHERE id=$1 AND status='deleting' AND deleted_at IS NULL`,
-      [recordingId],
-    );
   }
 
   async beginUpload(input: {
@@ -732,7 +752,8 @@ export class PostgresRecordingRepository {
               thumbnail_encryption_data_key_ciphertext=$8,
               thumbnail_encryption_data_key_iv=$9, updated_at=now()
        WHERE id=$3 AND household_id=$1 AND created_by_user_id=$2
-         AND deleted_at IS NULL AND thumbnail_provider_file_id IS NULL
+         AND deleted_at IS NULL AND status NOT IN ('deleting', 'deleted')
+         AND thumbnail_provider_file_id IS NULL
        RETURNING id AS "recordingId", created_by_user_id AS "userId",
                  thumbnail_byte_size AS "byteSize",
                  thumbnail_mime_type AS "mimeType"`,
@@ -773,7 +794,7 @@ export class PostgresRecordingRepository {
          AND dc.revoked_at IS NULL AND d.revoked_at IS NULL
          AND d.enabled=true AND d.privacy_mode=false AND cs.enabled=true
          AND cs.removed_at IS NULL AND r.deleted_at IS NULL
-         AND r.thumbnail_provider_file_id IS NULL
+         AND r.status NOT IN ('deleting', 'deleted') AND r.thumbnail_provider_file_id IS NULL
        RETURNING r.id AS "recordingId", r.created_by_user_id AS "userId",
                  r.thumbnail_byte_size AS "byteSize",
                  r.thumbnail_mime_type AS "mimeType"`,
@@ -800,7 +821,8 @@ export class PostgresRecordingRepository {
               thumbnail_byte_size AS "byteSize",
               thumbnail_mime_type AS "mimeType"
        FROM recordings WHERE id=$2 AND created_by_user_id=$1
-         AND deleted_at IS NULL AND thumbnail_provider_file_id IS NULL
+         AND deleted_at IS NULL AND status NOT IN ('deleting', 'deleted')
+         AND thumbnail_provider_file_id IS NULL
          AND thumbnail_byte_size IS NOT NULL
          AND thumbnail_mime_type IS NOT NULL`,
       [userId, recordingId],
@@ -821,7 +843,7 @@ export class PostgresRecordingRepository {
        JOIN cameras d ON d.id = cs.device_id
        JOIN device_credentials dc ON dc.camera_id = d.id
        WHERE r.id = $2 AND $1 IN (dc.credential_hash, dc.previous_credential_hash) AND dc.revoked_at IS NULL
-         AND r.deleted_at IS NULL AND r.thumbnail_provider_file_id IS NULL
+         AND r.deleted_at IS NULL AND r.status NOT IN ('deleting', 'deleted') AND r.thumbnail_provider_file_id IS NULL
          AND r.thumbnail_byte_size IS NOT NULL
          AND r.thumbnail_mime_type IS NOT NULL`,
       [credentialHash, recordingId],
@@ -837,7 +859,8 @@ export class PostgresRecordingRepository {
     const result = await this.pool.query(
       `UPDATE recordings SET thumbnail_provider_file_id=$3, updated_at=now()
        WHERE id=$2 AND created_by_user_id=$1
-         AND deleted_at IS NULL AND thumbnail_provider_file_id IS NULL
+         AND deleted_at IS NULL AND status NOT IN ('deleting', 'deleted')
+         AND thumbnail_provider_file_id IS NULL
          AND thumbnail_byte_size IS NOT NULL`,
       [input.userId, input.recordingId, input.providerFileId],
     );
@@ -861,7 +884,8 @@ export class PostgresRecordingRepository {
               created_by_user_id AS "userId"
        FROM recordings
        WHERE id=$2 AND household_id=$1 AND camera_source_id=ANY($3::uuid[])
-         AND deleted_at IS NULL AND thumbnail_provider_file_id IS NOT NULL
+         AND deleted_at IS NULL AND status NOT IN ('deleting', 'deleted')
+         AND thumbnail_provider_file_id IS NOT NULL
          AND thumbnail_byte_size IS NOT NULL
          AND thumbnail_checksum_sha256 IS NOT NULL
          AND thumbnail_mime_type IN ('image/jpeg', 'image/webp')
