@@ -111,6 +111,14 @@ android {
 
     buildTypes {
         debug {
+            // A QA-only single-architecture build permits matched package-size
+            // measurements. Release and Play bundle architecture stay unchanged.
+            providers.gradleProperty("beaconQaAbi").orNull?.let { abi ->
+                require(abi in setOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")) {
+                    "Unsupported beaconQaAbi"
+                }
+                ndk { abiFilters += abi }
+            }
             val beaconApiUrl =
                 providers.gradleProperty("beaconApiUrl")
                     .orElse(providers.environmentVariable("BEACON_API_URL"))

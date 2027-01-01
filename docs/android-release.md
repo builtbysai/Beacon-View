@@ -87,6 +87,31 @@ Play Console or a private key, so it cannot be done from the repository.
   there is no Gradle dependency-vulnerability check in CI yet.
 - R8 and a per-ABI bundle (V62).
 
+## Package-size QA
+
+The default debug APK remains universal. To compare an architecture-targeted
+debug APK on the same source, use the following from the Android project:
+
+- Baseline: `./gradlew --offline :app:assembleDebug`
+- ARM64: `./gradlew --offline -PbeaconQaAbi=arm64-v8a :app:assembleDebug`
+
+Use separate build output directories when comparing both artifacts, and the
+same version, SDK, dependency lockfile and smart-detection setting.
+
+On the January 1, 2027 baseline (`d604407`), matched local debug builds were
+69,489,274 bytes (universal) and 33,688,850 bytes (ARM64), a 51.52% reduction.
+Both had the same package identity, version, minimum/target SDK and debug
+certificate; all 531 retained non-signature and ARM64 entries were
+byte-identical. Only the other native architectures were omitted. This is a
+debug packaging measurement, not a smaller published release or a physical
+upgrade/compatibility test.
+
+The QA property does not change release APKs or Play bundles. Before offering a
+smaller release download, define architecture selection and update routing,
+preserve a universal fallback, verify signed package contents and upgrades on
+supported devices, and test pairing retention, visible camera capture, privacy,
+audio and clips. Do not replace the universal download based on the QA result.
+
 ## Dependency lockfile
 
 `apps/android-camera/app/gradle.lockfile` pins the release dependencies; the weekly dependency-audit workflow scans it with OSV (V24). After changing a dependency, refresh it with `./gradlew :app:dependencies --write-locks` and commit the result. The smart-detection runtime is excluded unless `-PsmartDetectionEnabled=true` (V62).
