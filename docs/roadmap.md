@@ -1,16 +1,24 @@
 # Beacon View active roadmap
 
-## Production snapshot — January 1, 2027, 03:30 ET
+## Production snapshot - January 1, 2027, 06:15 ET
 
-- **Live web** #237 at `d604407728b06ad49d756c83c79625343a149818`. CI 53108580190 passed. Independent production checks verified 57 public assets, health and readiness. Rollback checks passed. Database and TURN were unchanged.
-- **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` is the scoped granular email preferences backport. The full API on main has separate release gates.
+- **Live web** #252 at `1f2093f83fceee77708fcf075ec464ee81763570`. CI 53128896316 passed. Independently verified the production revision, 57 public asset checksums, View and Remote readiness, View health, rollback image, and unchanged PostgreSQL, TURN and backup timers.
+- **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` remains the scoped granular email preferences backport. The full API on main has separate release gates.
 - **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
+- **Backups:** daily post-success marker confirmed January 1. Weekly marker remains unverified until the first scheduled completion after deploying the marker change.
 
 ## Live web changes
 
 - #229 introduced the product landing page, #230 updated public editorial pages and #231 simplified authentication and downloads.
 - #232 refined hover previews. #233 refreshed camera inventory on foreground return and cleaned up scope and picture-in-picture state. #234 reduced initial compressed JS/CSS transfer by 20.5% in a local synthetic five-run cold-browser comparison.
-- #237 added keyboard operation and focus handling for the Activity modal.
+- #237 added keyboard operation and focus handling for the Activity modal. #243 corrected camera status and last-seen presentation. #244 improved clip share expiry and ambiguous-request recovery. #245 restored mobile drawer focus and navigation offsets. #246 handled missing and malformed clip dates. #248 made Activity timestamp and merged-feed pagination robust.
+- #250 simplified connection details and validated partial diagnostic payloads, report contents and stale check resets. #251 finds the explicitly requested older Activity clip across bounded pages and preserves stars. #252 verifies Drive callback and disconnect states against authenticated status. Synthetic local Chromium exercised these flows at 320, 390 and 1280 px in light and dark; this does not establish physical media, Drive, or native delivery.
+
+## Open decisions and acceptance
+
+- **Notification cleanup:** #249 is a draft, not deployed. A missing or wrong-session response does not confirm cleanup. See [receipt proposal](decisions/0134-notification-cleanup-receipt-proposal.md) and [Android cleanup design](android-alert-cleanup.md). Require scoped idempotent confirmation, session recovery and native callback fencing; no automatic re-enrollment. No new backend contract or provider behavior has been qualified.
+- **Android long screenshots:** [scroll capture review](android-scroll-capture-review.md). Ordinary mobile document extents matched synthetic Chromium capture heights; Android Capture more and stitching need device acceptance. Desktop Settings uses a bounded workspace. Investigate Back/Forward offsets without changing the entire shell on speculative evidence.
+- **Passkey autofill:** #247 is design only; reserve existing manual sign-in capacity atomically and fence stale conditional requests. Do not change verification budget or enable the production flag before separate recovery/security and physical authenticator checks.
 
 ## Earlier qualified work
 
