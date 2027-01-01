@@ -168,7 +168,10 @@ it('opens and releases a decrypted recording from Activity', async () => {
   expect(revokeUrl).toHaveBeenCalledWith('blob:beacon-clip');
 });
 
-it('labels and removes a failed recording', async () => {
+it.each([
+  ['failed', 'Recording failed'],
+  ['deleting', 'Removing clip'],
+])('allows removal when status is %s', async (status, label) => {
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(
@@ -179,7 +182,7 @@ it('labels and removes a failed recording', async () => {
               id: 'clip-failed',
               cameraName: 'Back door',
               deviceName: 'Pixel',
-              status: 'failed',
+              status,
               createdAt: '2026-09-25T12:00:00Z',
             },
           ],
@@ -191,7 +194,7 @@ it('labels and removes a failed recording', async () => {
   vi.stubGlobal('fetch', fetchMock);
 
   render(<RecordingLibrary canDelete />);
-  expect(await screen.findByText('Recording failed')).toBeInTheDocument();
+  expect(await screen.findByText(label)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
   expect(await screen.findByText('No recorded clips yet.')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenLastCalledWith(

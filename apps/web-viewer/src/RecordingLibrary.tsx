@@ -626,7 +626,8 @@ export function RecordingLibrary({
                               : 'Play'}
                           </button>
                         </>
-                      ) : recording.status === 'failed' ? (
+                      ) : recording.status === 'failed' ||
+                        recording.status === 'deleting' ? (
                         <>
                           <span className="recording-library-status">
                             {recordingStatusLabels[recording.status]}
