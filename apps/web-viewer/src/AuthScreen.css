@@ -268,7 +268,7 @@
 .download-editorial .app-downloads a.app-downloads-primary {
   background: #0071e3;
   color: white;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   padding: 13px 25px;
   font-size: 16px;
   min-height: 48px;
@@ -304,7 +304,7 @@
   }
 }
 
-/* Preserve the reviewed pill sizing and centered web fallback from the landing page. */
+/* Preserve the reviewed action sizing and centered web fallback from the landing page. */
 html:has(.auth-editorial) {
   scrollbar-gutter: auto;
   background: var(--editorial-paper);
@@ -324,7 +324,7 @@ html:has(.auth-editorial) {
   color: #fff;
   border: 1px solid transparent;
   box-shadow: none;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   min-height: 48px;
   padding: 13px 25px;
   font-size: 16px;
