@@ -1,8 +1,20 @@
 # Beacon View active roadmap
 
-The verified web release as of December 31 is `3f4fccabbaf43257b2a2fac3e72ea34ddb101b43` (#213, main CI 53045937379). The API is `d1426ec7255b9bb1a66911a4fdd4333da5c74c96` (#212). Public version, entry checksum, privacy headers and readiness were verified; PostgreSQL and TURN containers remained unchanged. #211 and #213 simplified device setup and moved optional guidance into Settings. #212 shipped the additive credential-rotation API; signed Android alpha20 is held until intermittent first-frame/active-renewal acceptance is resolved. #198 installer update and uninstall were verified in the Windows lab and merged in source; public signed distribution is separate.
+## Production snapshot — January 1, 2027, 03:30 ET
 
-Earlier verified milestones:
+- **Live web** #237 at `d604407728b06ad49d756c83c79625343a149818`. CI 53108580190 passed. Independent production checks verified 57 public assets, health and readiness. Rollback checks passed. Database and TURN were unchanged.
+- **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` is the scoped granular email preferences backport. The full API on main has separate release gates.
+- **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
+
+## Live web changes
+
+- #229 introduced the product landing page, #230 updated public editorial pages and #231 simplified authentication and downloads.
+- #232 refined hover previews. #233 refreshed camera inventory on foreground return and cleaned up scope and picture-in-picture state. #234 reduced initial compressed JS/CSS transfer by 20.5% in a local synthetic five-run cold-browser comparison.
+- #237 added keyboard operation and focus handling for the Activity modal.
+
+## Earlier qualified work
+
+#211 and #213 simplified device setup and moved optional guidance into Settings. #212 shipped the additive credential-rotation API. #198 installer update and uninstall were verified in the Windows lab and merged in source. Public signed distribution remains separate.
 
 - #184 added weekday, weekend and daily selections with explicit next-day
   summaries. Chromium exercised keyboard input and midnight at 320, 390,
@@ -35,24 +47,15 @@ Each row ends with its release gate.
 
 ## P0 — Get the right picture
 
-- **Passwordless web sign-in.** Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Future browser autofill (Conditional UI) requires username webauthn autocomplete, an abortable conditional WebAuthn request, backend capability gating and legacy fallback. Require explicit enrollment consent and physical verification on native devices before rollout. Android/desktop native integration and recovery codes follow separately. No paid provider.
+- **Passwordless web sign-in.** #214 merged in source. Production flag off. No native passkeys. Opt-in WebAuthn with existing Google/password fallback (ADR [0131](decisions/0131-opt-in-web-passkeys.md)). Isolated PostgreSQL and Chromium virtual authenticator exercised single-use ceremonies, account/RP isolation, enrollment, reauthentication, revocation and password fallback. Keep `PASSKEYS_ENABLED=false` until secure-origin staging, recovery/security review and physical authenticator acceptance. Future browser autofill (Conditional UI) requires username webauthn autocomplete, an abortable conditional WebAuthn request, backend capability gating and legacy fallback. Require explicit enrollment consent and physical verification on native devices before rollout. Android/desktop native integration and recovery codes follow separately. No paid provider.
 - **Pair a signed-out browser.** Released in #166
   ([ADR 0128](decisions/0128-browser-initiated-pairing.md)). Separate Chromium
   sessions matched, confirmed locally and reloaded on synthetic PostgreSQL.
   A generated canvas exercised QR decoding and track teardown. Firefox tested
   the link handoff. Real scanning, native acceptance and permanent hardware
   proof remain open. Downloads and Add a device have separate routes.
-  Physical scan and native parity remain open.
 
-- **Switch and recover.** Draft #156 at 4bd8083 includes #187 and separates
-  signaling, ICE, receipt, decoding and video callback progress. 118 tests
-  across eight viewer suites passed, with the final two suites rerun after
-  lint cleanup. Chromium loopback measured 443 ms to the first synthetic
-  picture and 230/150 ms for A → B → A. With a withheld media track or
-  relay-only policy and no candidates the viewer did not claim Live and
-  retired the peer. A failed transport initially hid Stream details when
-  statistics were absent. The new pre-media menu passed that negative case.
-  Keep the Windows no-frame incident open. No physical or WAN result inferred.
+- **Switch and recover.** Draft #240 at `0a8a89f099030820be6d1cd7015fc3a4b1bb5e33` passed focused checks and a local synthetic A → B → A run. Checks covered stale callbacks and the zero-frame deadline. The Windows/Android no-frame issue still requires physical signoff.
   Require current-stream frame presentation on A → B → A, late callbacks,
   bounded black-screen recovery, no retry after Stop, privacy or sleep, and
   immediate Listen/Talk teardown on revocation. Reproduce household errors with
@@ -65,12 +68,12 @@ Each row ends with its release gate.
 
 ## P1 — Everyday monitoring
 
-- **Eco and wall.** Draft #153 adds opt-in luma sampling and thermal pause.
+- **Eco and wall.** Combined draft #238 at `df1afa50c4aa6ea9c22170dbfe6550cb5f16a41b` integrates Eco and readiness. Original drafts #193 and #235 remain. JVM checks and lint passed offline. Synthetic Android validation used local fake previews with networking deliberately offline. Privacy stopped both fake cameras and resuming required explicit action. No microphone was used. Menu contrast and truthful capture status fixes passed CI; fresh visual review remains. Remote operation, heat and savings remain unverified.
   Measure actual sensor rate, power, heat, missed events and wake delay on older
   phones across idle, configured event, viewer and cooldown. Require visible
   capture, safe severe shutdown and clip finalization. Gate low-resolution wall
   tiles and selected-camera promotion on measured gains and bounded fan-out.
-- **Clip recovery.** Existing BCLIP1 and owner Drive need owner staging sign-in
+- **Clip recovery.** Combined draft #236 covers encrypted retry and removal with mocked PostgreSQL and Drive. It supersedes #195 and #203, both still open. Verify real Drive cleanup after a write succeeds before its ID is saved. Existing BCLIP1 and owner Drive need owner staging sign-in
   and explicit consent. Test bounded encrypted retry across restart, quota,
   revocation and lost acknowledgement. Require one upload, truthful failures,
   fresh-device restore, seek, byte-identical export and wrong-key/account denial.
@@ -85,7 +88,7 @@ Each row ends with its release gate.
 
 ## P2 — Household infrastructure
 
-- **Bosch bridge.** Draft #154 validates synthetic endpoints only. Identify model
+- **Bosch bridge.** Draft #154 documents ONVIF simulator authentication limitations. Keep the local RTSP bridge private. Identify model
   and firmware, test ONVIF T and legacy S with RTSP on simulator then hardware.
   Require visible source indicator, immediate privacy stop, authorized private
   endpoint, protected credentials, licensed codecs, explicit unsupported streams,
@@ -107,7 +110,7 @@ Each row ends with its release gate.
   changes before closing the issue.
 - **Health.** Extend battery, thermal and offline alerts. Simulate frozen frames,
   obstruction and unstable charging. Require unknown state and confirmed recovery.
-- **Temporary shares.** Reuse grants. Require expiry during viewing and reconnect
+- **Temporary shares.** Draft #228 adds guest expiry and revocation. Local synthetic checks covered targeted revocation over direct and relay sessions. Verify legacy and native clients on physical devices. Require expiry during viewing and reconnect
   denial without persistent renewal.
 - **Doorbell.** Add a visible authorized ring action using existing two-way media.
   Verify deduplication and access denial before adding owned local chimes.
@@ -124,6 +127,9 @@ For #20 require sanitized structured
 device and camera changes, permission-aware pagination and retention checks.
 
 ## Release gates
+
+- Draft #217 requires explicit opt-in for smart sharing of screenshots and acceptance on an actual native device.
+- #239 merged at `ae84a5a`; exact main CI 53112768414 passed. Test-only; no runtime change.
 
 Record repository SHA, built artifact, hosted revision and installed version
 separately. Repeat Listen/Talk teardown on freshly signed installs. Audit the
@@ -154,5 +160,5 @@ playback and new infrastructure need separate review.
 | Domain and sender identity (N4)                             | Owner decision; plan TLS, OAuth, Android app-links and rollback before any DNS change.                                                                   |
 | Accessibility pass (N8)                                     | Automated axe check is clean on 120 states; still needed: keyboard, screen reader and reduced-motion check on real browsers/devices.                     |
 | Capacity limits (N9)                                        | Measure older-device decode, CPU, heat, battery and bandwidth; record safe viewer limits.                                                                |
-| MFA and passkeys                                            | Approved in principle; needs the recovery decision (can a passkey be the only credential) first.                                                         |
+| MFA and passkeys                                            | Decide whether a passkey can be the only credential before enabling web sign-in with passkeys.                                                           |
 | GitHub review rule                                          | `main` requires a pull request and green `validate` and `secrets` checks; verified at review, with no second reviewer required.                          |
