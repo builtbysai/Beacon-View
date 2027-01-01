@@ -341,3 +341,170 @@
   width: 16px;
   height: 16px;
 }
+
+/* Standalone setup only. The active camera and in-app modal remain unchanged. */
+#root .broadcast-setup-page {
+  --text-primary: #1d1d1f;
+  --text-secondary: #626269;
+  --text-muted: #626269;
+  --bg-canvas: #fff;
+  --bg-surface: #fff;
+  --bg-surface-hover: #f5f5f7;
+  --border-default: #d2d2d7;
+  --accent-base: #0066cc;
+  --action-base: #0071e3;
+  --action-text: #fff;
+  color-scheme: light;
+  background: #fff;
+  color: #1d1d1f;
+  align-items: start;
+  padding: 28px 22px 60px;
+}
+#root .broadcast-setup-page .broadcast-setup-wrap {
+  width: min(100%, 490px);
+}
+#root .broadcast-setup-brand {
+  color: #1d1d1f;
+  margin-bottom: 40px;
+}
+#root .broadcast-setup-brand .brand-word {
+  color: #1d1d1f;
+  font-weight: 650;
+}
+#root .broadcast-setup-page .local-modal {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+#root .broadcast-setup-page .local-eyebrow {
+  display: none;
+}
+#root .broadcast-setup-page .local-mh h2 {
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 650;
+  line-height: 1.13;
+  letter-spacing: -0.045em;
+  margin: 0 0 11px;
+}
+#root .broadcast-setup-page .local-mh p {
+  font-size: 16px;
+  color: #626269;
+  line-height: 1.5;
+}
+#root .broadcast-setup-page .local-steps {
+  margin: 24px 0;
+}
+#root .broadcast-setup-page .local-step.on {
+  background: #0071e3;
+}
+#root .broadcast-setup-page .local-hint:has(> label > select) {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #d2d2d7;
+  margin: 0 0 18px;
+}
+#root .broadcast-setup-page .local-hint > label:has(> select) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #626269;
+  font-size: 13px;
+  flex: 1;
+  min-width: 120px;
+}
+#root .broadcast-setup-page .local-hint > label > select {
+  color: #1d1d1f;
+  border: 1px solid #bdbdc2;
+  border-radius: 8px;
+  background: #fff;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 16px;
+}
+#root .broadcast-setup-page .local-hint .btn {
+  min-height: 44px;
+  border-radius: 999px;
+  color: #0066cc;
+  font-size: 14px;
+  font-weight: 500;
+  background: white;
+  border-color: #0066cc;
+}
+#root .broadcast-setup-page .local-permission {
+  padding: 15px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin: 8px 0 18px;
+  align-items: flex-start;
+}
+#root .broadcast-setup-page .local-permission-icon {
+  background: #f5f5f7;
+  border: 0;
+  color: #0066cc;
+}
+#root .broadcast-setup-page .local-permission b {
+  font-size: 16px;
+  font-weight: 600;
+}
+#root .broadcast-setup-page .local-permission p {
+  font-size: 14px;
+  color: #626269;
+}
+#root .broadcast-setup-page .local-actions .btn {
+  min-height: 48px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: normal;
+}
+#root .broadcast-setup-page .local-actions .primary {
+  color: #fff;
+  background: #0071e3;
+  border-color: transparent;
+}
+#root .broadcast-setup-page .local-actions .secondary {
+  color: #0066cc;
+  background: #fff;
+  border-color: #0066cc;
+}
+#root .broadcast-setup-page .broadcast-setup-note {
+  margin: 28px 0 0;
+  color: #626269;
+  font-size: 13px;
+}
+#root .broadcast-setup-page .local-field label {
+  font-weight: 550;
+  font-size: 13px;
+}
+#root
+  .broadcast-setup-page
+  .local-field
+  input:not([type='checkbox'], [type='radio']),
+#root .broadcast-setup-page .local-field select {
+  min-height: 48px;
+  font-size: 16px;
+  border-color: #bdbdc2;
+  background: white;
+}
+#root .broadcast-setup-page .local-check {
+  font-size: 14px;
+}
+@media (max-width: 420px) {
+  #root .broadcast-setup-page .local-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+}
+
+html:has(.broadcast-setup-page) {
+  scrollbar-gutter: auto;
+  background: #fff;
+}

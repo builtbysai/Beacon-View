@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiError, request } from './api';
 import { Brand, Icon } from './Icon';
+import './PublicEditorial.css';
 import { LiveVideo } from './LiveVideo';
 import type { Camera } from './domain';
 import './GuestViewPage.css';
@@ -109,12 +110,18 @@ export function GuestViewPage() {
 
   if (status === 'entering')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="guest-view-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared camera</p>
+
           <h1 id="guest-view-title">Connecting…</h1>
         </section>
       </main>
@@ -122,12 +129,18 @@ export function GuestViewPage() {
 
   if (status === 'invalid')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="guest-view-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared camera</p>
+
           <h1 id="guest-view-title">This link is no longer available.</h1>
           <p className="trust-lead">
             It may have expired or been turned off by whoever shared it. Ask
@@ -142,12 +155,18 @@ export function GuestViewPage() {
 
   if (status === 'unavailable')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="guest-view-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared camera</p>
+
           <h1 id="guest-view-title">Couldn’t connect right now.</h1>
           <p className="trust-lead">
             Check your connection and try again. Your link may still be valid.
@@ -165,12 +184,18 @@ export function GuestViewPage() {
 
   if (status === 'empty')
     return (
-      <main className="shell trust-shell pair-link-shell">
+      <main className="public-editorial editorial-status-shell">
         <section className="trust-page" aria-labelledby="guest-view-title">
-          <a className="trust-brand" href="/" aria-label="Beacon View home">
-            <Brand />
+          <a className="ed-status-brand" href="/" aria-label="Beacon View home">
+            <img
+              className="ed-pair-icon"
+              src="/icons/icon-192.png"
+              alt=""
+              width={64}
+              height={64}
+            />
           </a>
-          <p className="eyebrow">Shared camera</p>
+
           <h1 id="guest-view-title">Nothing to show right now.</h1>
           <p className="trust-lead">
             No cameras are shared on this link. Ask the owner to update access.
