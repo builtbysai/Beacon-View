@@ -133,6 +133,12 @@ class StreamingStateTest {
     @Test
     fun cameraRuntimeLabelPrioritizesPrivacyRecordingAndActiveViewing() {
         assertEquals(
+            "CAMERA OFF",
+            cameraRuntimeLabel(
+                CameraRuntimeState(device = DeviceLifecycle.Online, sourceLifecycle = CameraSourceLifecycle.Disabled),
+            ),
+        )
+        assertEquals(
             "PRIVACY ON",
             cameraRuntimeLabel(
                 CameraRuntimeState(
