@@ -78,9 +78,10 @@ export function relativeLastSeen(
   value: string | null,
   now = Date.now(),
 ): string {
-  if (!value) return 'Never';
+  if (value === null) return 'Never';
   const observedAt = new Date(value);
   const elapsed = now - observedAt.getTime();
+  if (!Number.isFinite(elapsed) || elapsed < 0) return 'Unknown';
   if (elapsed < 60_000) return 'Just now';
   if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)} min ago`;
   if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} hr ago`;

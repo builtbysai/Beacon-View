@@ -993,7 +993,19 @@ describe('App', () => {
                           privacyMode: true,
                           streaming: true,
                           viewerCount: 0,
-                          lastSeenAt: null,
+                          lastSeenAt: 'broken',
+                        },
+                        {
+                          id: 'offline-camera',
+                          deviceId: 'porch',
+                          deviceName: 'Porch',
+                          name: 'Front',
+                          online: false,
+                          enabled: true,
+                          credentialRevoked: false,
+                          streaming: false,
+                          viewerCount: 0,
+                          lastSeenAt: '2099-01-01T00:00:00Z',
                         },
                       ],
                     },
@@ -1011,6 +1023,13 @@ describe('App', () => {
       name: /View live: Hallway phone/,
     });
     expect(open).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      screen.getByRole('button', { name: /Offline.*Porch/ }),
+    ).toBeDisabled();
+    expect(screen.queryByText(/Reconnect required|Needs pairing/)).toBeNull();
+    expect(screen.queryByText('Just now')).toBeNull();
+    expect(screen.queryByText(/Reconnect it to restore/)).toBeNull();
+    expect(screen.getAllByText('Privacy on')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Favorites' })).toBeVisible();
     fireEvent.click(
       screen.getByRole('button', { name: 'Hallway phone options' }),
@@ -1018,6 +1037,12 @@ describe('App', () => {
     expect(
       screen.getByRole('menuitem', { name: 'Open live view' }),
     ).toBeDisabled();
+    const settings = screen.getByRole('menuitem', { name: 'Camera settings' });
+    expect(settings).toHaveFocus();
+    fireEvent.keyDown(settings, { key: 'Escape' });
+    expect(
+      screen.getByRole('button', { name: 'Hallway phone options' }),
+    ).toHaveFocus();
     fireEvent.click(open);
     expect(window.location.pathname).toBe('/');
     expect(screen.queryByText('Connecting to camera')).not.toBeInTheDocument();
