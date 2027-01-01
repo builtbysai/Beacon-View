@@ -9,8 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-
-import { LiveVideo } from './LiveVideo';
+import { LiveVideo } from './LazyLiveVideo';
 
 type LiveProps = ComponentProps<typeof LiveVideo>;
 

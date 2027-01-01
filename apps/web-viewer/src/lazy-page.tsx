@@ -8,7 +8,7 @@ export function lazyPage<Page extends ComponentType<any>>(
   const Loaded = lazy(load);
   function LazyPage(props: React.ComponentProps<Page>) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<p role="status">Loading…</p>}>
         <Loaded {...props} />
       </Suspense>
     );

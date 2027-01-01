@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cameraStatus, type CameraAvailability } from './camera-status';
 import { Icon } from './Icon';
 import { InlineRename } from './InlineRename';
-import { LiveVideo } from './LiveVideo';
+import { LiveVideo } from './LazyLiveVideo';
 import { WALL_TILE_KBPS } from './data-saver';
 import { useHoverPreview } from './useHoverPreview';
 import { OverflowMenu } from './OverflowMenu';

@@ -44,14 +44,16 @@ function Fixture() {
 }
 
 describe('LivePlayerHost', () => {
-  it('preserves ordinary picture-in-picture navigation but stops parked media when the session is cleared', () => {
+  it('preserves ordinary picture-in-picture navigation but stops parked media when the session is cleared', async () => {
     render(
       <LivePlayerProvider>
         <Fixture />
       </LivePlayerProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open live view' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Float fixture' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Float fixture' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Leave live view' }));
     expect(screen.getByTestId('media-peer')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear session' }));
