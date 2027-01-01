@@ -50,7 +50,7 @@ it('leads with the download for this device and lists the other ways', async () 
   expect(document.querySelector('details')).toBeNull();
   expect(screen.queryByRole('img', { name: /QR/ })).toBeNull();
   expect(screen.queryByText('Show pairing code')).toBeNull();
-  expect(screen.getByText(/Android asks you to allow/)).toBeVisible();
+  expect(screen.getByText(/If Android asks/)).toBeVisible();
   const android = screen.getByRole('link', { name: 'Download for Android' });
   expect(android).toHaveAttribute(
     'href',
@@ -82,4 +82,31 @@ it('copies only the selected package checksum and restores focus', async () => {
   expect(writeText).toHaveBeenCalledWith(files[1]?.sha256);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(trigger).toHaveFocus();
+});
+
+it('shows a retry rather than a permanent checking state after a failed manifest', async () => {
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
+  render(<AppDownloads variant="app" />);
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(
+    screen.queryByRole('link', { name: 'Download for Windows' }),
+  ).toBeNull();
+  fireEvent.click(retry);
+  expect(
+    await screen.findByRole('link', { name: 'Download for Windows' }),
+  ).toBeVisible();
+});
+
+it('does not unexpectedly promote iPhone instructions for an unknown signed-in device', async () => {
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    userAgent: 'unknown',
+    maxTouchPoints: 0,
+  });
+  render(<AppDownloads variant="app" />);
+  await screen.findByRole('link', { name: 'Download for Windows' });
+  expect(screen.queryByText('This device')).toBeNull();
+  expect(
+    screen.getByRole('heading', { name: 'Choose your device' }),
+  ).toBeVisible();
 });

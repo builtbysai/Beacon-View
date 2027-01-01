@@ -65,6 +65,7 @@ import {
   type User,
 } from './domain';
 import {
+  currentOffset,
   goBack,
   pushRoute,
   replaceRoute,
@@ -268,7 +269,12 @@ function AppShell() {
       return;
     const host = document.getElementById('main-content');
     if (!host) return;
-    const restore = restoreOffset(host);
+    // A newly requested settings section owns its anchor jump. Resetting to
+    // zero here competes with that jump; restored history positions still win.
+    const restore =
+      page === 'settings' && settingsSection && currentOffset() === 0
+        ? () => {}
+        : restoreOffset(host);
     window.addEventListener('pagehide', rememberOffset);
     return () => {
       restore();
@@ -1528,7 +1534,9 @@ function AppShell() {
   const pageWidthClass = contentWidthClass(page);
   return (
     <SidebarProvider>
-      <div className="app-shell">
+      <div
+        className={`app-shell${page !== 'wall' && !browserCameraActive ? ' app-shell-document' : ''}`}
+      >
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>

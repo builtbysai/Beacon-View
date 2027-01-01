@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { scrollHostFor } from './history-nav';
 import './ModalDialog.css';
 
 export function ModalDialog({
@@ -19,7 +20,8 @@ export function ModalDialog({
     if (!dialog) return;
 
     const trigger = document.activeElement as HTMLElement | null;
-    const scrollHost = document.querySelector<HTMLElement>('.main-content');
+    const main = document.querySelector<HTMLElement>('.main-content');
+    const scrollHost = main && scrollHostFor(main);
     const scrollTop = scrollHost?.scrollTop ?? 0;
     let restoreFrame = 0;
 

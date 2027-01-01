@@ -18,7 +18,7 @@ export interface AppOption {
   file?: DownloadFile;
   /** The release the file belongs to (the Android app has its own version). */
   version?: string;
-  /** A second package for the same system (the Linux .deb). */
+  /** A second published package for this system (format or CPU architecture). */
   alternate?: DownloadFile;
   /** Steps instead of a file (iPhone and iPad). */
   steps?: string[];
@@ -49,6 +49,17 @@ export function appOptions(manifest: DownloadsManifest | null): AppOption[] {
   const withVersion = (file: DownloadFile) =>
     manifest ? { file, version: fileVersion(file, manifest) } : { file };
   const mac = primaryDownload(manifest, 'macos');
+  const alternateArchitecture = (file: DownloadFile) =>
+    manifest?.files.find(
+      (other) =>
+        other.platform === file.platform &&
+        other.kind === file.kind &&
+        other.arch !== file.arch,
+    );
+  const alternatePackage = (file: DownloadFile) => {
+    const alternate = alternateArchitecture(file);
+    return alternate ? { alternate } : {};
+  };
   return [
     {
       icon: 'browser',
@@ -59,7 +70,8 @@ export function appOptions(manifest: DownloadsManifest | null): AppOption[] {
       ...(windows
         ? {
             ...withVersion(windows),
-            note: 'The app is not code-signed yet, so Windows may show "More info", then "Run anyway".',
+            ...alternatePackage(windows),
+            note: 'Unsigned Windows installer. Verify the checksum before opening.',
           }
         : { note: 'Not published on this server yet.' }),
     },
@@ -71,7 +83,8 @@ export function appOptions(manifest: DownloadsManifest | null): AppOption[] {
       ...(mac
         ? {
             ...withVersion(mac),
-            note: 'The app is not notarized yet: on first launch, Control-click it and choose Open.',
+            ...alternatePackage(mac),
+            note: 'Not notarized by Apple. Verify the checksum before opening.',
           }
         : { note: 'Not published on this server yet.' }),
     },
@@ -91,12 +104,12 @@ export function appOptions(manifest: DownloadsManifest | null): AppOption[] {
       icon: 'phone',
       id: 'android',
       summary:
-        'Turns a spare phone or tablet into a camera that keeps running with the screen off, and watches your cameras.',
+        'Use your phone as a camera or watch your cameras. Camera mode works with the screen off.',
       title: 'Android',
       ...(android
         ? {
             ...withVersion(android),
-            note: 'Android asks you to allow installs from your browser for this one file. Updates are installed the same way for now.',
+            note: 'If Android asks, allow installation from your browser. Turn it off afterward. Updates use the same process.',
           }
         : { note: 'The Android app is in private alpha.' }),
     },
@@ -104,9 +117,9 @@ export function appOptions(manifest: DownloadsManifest | null): AppOption[] {
       icon: 'phone',
       id: 'ios',
       steps: [
-        'Open this page in Safari.',
+        'Open Beacon in Safari.',
         'Tap Share, then Add to Home Screen.',
-        'Open Beacon from your Home Screen.',
+        'Launch Beacon from your Home Screen.',
       ],
       summary:
         'Watch your cameras and get alerts (iOS 16.4 or later). An iPhone or iPad can also be a camera while it stays awake and plugged in.',

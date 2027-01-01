@@ -12,10 +12,24 @@ function currentDepth(): number {
   return (window.history.state as BeaconHistoryState | null)?.beaconDepth ?? 0;
 }
 
+/** The responsive document route scrolls the viewport instead of the workspace.
+ * Resolve the actual scroll container at navigation and modal boundaries. */
+export function scrollHostFor(host: HTMLElement): HTMLElement {
+  if (
+    host.closest('.app-shell-document') &&
+    getComputedStyle(host).overflowY === 'visible' &&
+    document.scrollingElement instanceof HTMLElement
+  ) {
+    return document.scrollingElement;
+  }
+  return host;
+}
+
 // Store a position on the exact history entry. Never persist user, camera,
 // recording or search data in a global preference.
 export function rememberOffset() {
-  const host = document.getElementById('main-content');
+  const main = document.getElementById('main-content');
+  const host = main && scrollHostFor(main);
   if (!host || !Number.isFinite(host.scrollTop)) return;
   const state = window.history.state as BeaconHistoryState | null;
   try {
@@ -44,11 +58,12 @@ export function restoreOffset(
     typeof value === 'number' && Number.isSafeInteger(value) && value > 0
       ? value
       : 0;
+  const scrollHost = scrollHostFor(host);
   let closed = false;
   const apply = () => {
     if (closed) return;
-    host.scrollTop = offset;
-    if (host.scrollTop >= offset - 1) stop();
+    scrollHost.scrollTop = offset;
+    if (scrollHost.scrollTop >= offset - 1) stop();
   };
   function stop() {
     closed = true;
