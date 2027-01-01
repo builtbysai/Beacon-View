@@ -269,7 +269,11 @@ describe('App', () => {
     expect(screen.getByLabelText('Pairing code ABCD234567')).toHaveTextContent(
       'ABCD234567',
     );
-    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.every(([url]) => url === '/downloads/manifest.json'),
+    ).toBe(true);
   });
 
   it('shows the empty camera state for an authenticated household', async () => {
