@@ -116,3 +116,113 @@ Recording this now gives IP-camera work a reviewable starting point without
 committing to hosting cost, writing a network-facing service, or touching the
 household authorization model yet. It does not move IP cameras out of the
 roadmap's deferred table.
+
+## P2 offline acceptance gaps
+
+Design only for [household infrastructure](../roadmap.md#p2--household-infrastructure).
+Assume the owner can approve devices online before an outage and keep an owned
+machine awake on a private home VLAN. First target one owner,
+one source and one viewer with video only. Offline means WAN lost with LAN intact.
+The roadmap's manual endpoint restriction supersedes WS-Discovery for this trial.
+
+### What can run locally today
+
+In `apps/web-viewer/src`, `BrowserProducer.ts` and `LiveVideo.tsx` negotiate
+WebRTC through sockets. Android's `CameraSignalingClient.kt` also consumes
+server ICE configuration. A direct media pair can still depend on the backend
+for startup and repair. See `apps/backend/src/signaling-route.ts` for access
+rechecks and `signaling.ts` for restart handling (ADRs 0002, 0003 and 0112).
+The backend signaling authorization and integration tests exercise loss of
+authority. Android's `PrivacyGateTest.kt` covers local pause logic (ADR 0020).
+Neither establishes WAN-isolated cold start or physical shutdown.
+
+ADR 0010 saves layout preferences. ADRs 0050 and 0128 bind reconnect or
+pairing to server state. The shared device integration contract describes
+capabilities only. No independent local issuer, offline viewer bootstrap or
+Bosch ingest path was identified here. Verify the simulator evidence in draft #154 before extending its work. The
+owner has identified Bosch cameras in storage; exact firmware and
+compatibility remain unverified.
+
+### Proposed order and exit criteria
+
+1. **Prove the access rules with synthetic identities first.** Require fresh
+   online owner authorization and local confirmation of the hub and each
+   endpoint. Bind approval to household, owner, hub, source, viewer key,
+   live-only scope, revocation generation and absolute expiry. Keep private
+   keys device-bound. Require a fresh single-use challenge bound to each
+   channel and operation. Race duplicate opens, replay after restart, swap
+   households, keys and sources, and try guests, former owners and expired
+   approvals. Deny before capture. Neither retries, ICE repair, reboot nor
+   WAN restoration extend trust. Stop active media at expiry. Require fresh
+   online owner approval to renew. Deny on uncertain time or restored stale
+   state. Review key custody, maximum outage window and identity migration
+   before enabling any access.
+
+2. **Exercise a private path with fake tracks.** Compare a foreground browser
+   producer and native Android using direct LAN WebRTC. Browser tabs can sleep
+   and need a trusted secure origin. Android can enforce a local service stop
+   but needs offline signaling and visible foreground operation. Neither
+   consumes Bosch RTSP directly. Prefer the owned PC/NAS for local control
+   and viewer assets, with direct phone-to-viewer media. Only the Bosch leg
+   needs the hub to terminate media and hold camera secrets. Hub sleep or
+   failure costs availability. Require an explicitly configured trusted local
+   origin and authenticated encrypted signaling. Prove offline name resolution
+   and certificate validation without bypasses. Allow only approved interfaces,
+   peers and VLAN routes. Block scanning, multicast discovery, arbitrary URL
+   forwarding, port mapping, public listeners and external STUN/TURN.
+   Reject redirects, DNS rebinding and off-target stream URIs before sending
+   credentials. Verify selected pairs and egress including IPv6 and VPN changes.
+
+3. **Test outage and stop together.** In an isolated harness block WAN and
+   external DNS before opening a fresh tab with empty asset cache on an
+   enrolled viewer. Restart hub and source, explicitly start locally and
+   verify advancing frames. Repeat by cutting WAN during playback, then
+   drop LAN, restore LAN alone and finally restore WAN. Inject stale offers,
+   lost acknowledgments and concurrent opens. Require fresh proof on reconnect,
+   one active path and no silent cloud fallback. In groups clear frozen frames,
+   distinguish local live from cloud unreachable, hub unavailable, source
+   stalled, busy, paused, expired and revoked. Show retry only for recoverable
+   failures. Label timeline origin and stale history separately.
+
+   While WAN is down, revoke at the hub and stop existing peers, deny reopen
+   across restart and retain the deny decision through reconciliation.
+   Require a short control heartbeat deadline enforced by both endpoints
+   even for direct media. A disconnected cloud revocation is unknowable
+   locally until sync or trust expiry. Show pending status and reconcile
+   denials before any online handoff. If that exposure is unacceptable,
+   block offline access. Local privacy must immediately release camera and
+   microphone and stop writers even with the hub gone. Persist pause across
+   restart, reject late callbacks and require explicit authorized resume.
+   Show remote stop as unconfirmed until the source acknowledges it.
+
+4. **Qualify sources separately after review.** Reuse the simulator work for
+   authentication failure, malformed replies, unsupported codecs and stream
+   loss. Require separate authorization for physical trials in a controlled
+   empty scene. Record only sanitized outcomes by model and firmware. Test
+   Profile T and legacy S separately against actual Bosch capabilities,
+   including protected transport, credential rotation and reboot without WAN.
+   Reject insecure downgrade and vendor dependencies. Verify the physical
+   indicator and immediate source stop even with the bridge disconnected.
+   Closing RTSP proves only disconnect. Exclude models lacking independent
+   stop or indicator proof. On older Android verify hardware release, visible
+   notification, permission loss, sleep, process death and explicit recovery.
+   Compare startup and recovery latency, frame stalls, LAN bitrate, CPU,
+   memory, heat and battery against ordinary direct viewing. Measure hub
+   idle power and H.264 repackaging load. Reject required paid codecs,
+   hosted relays or subscriptions. Report owner power and maintenance costs.
+
+5. **Gate local clips independently.** After storage review require separate
+   consent, visible recording and playback authority, encryption at rest
+   with protected household keys, and no upload. Enforce byte and age limits,
+   evict oldest first and stop writes on full disk or key failure. Exercise
+   interrupted writes, restart cleanup, expiry, deletion and revoked playback.
+   Verify timeline gaps and unavailable keys are explicit, deleted clips
+   stay deleted after recovery and live privacy still works under disk pressure.
+
+Start disabled with empty local approvals. Require a reviewed additive platform
+and household migration before adapter enrollment. Never import existing
+sessions as local authority. Rehearse downgrade by stopping peers and writers,
+revoking bindings, removing local listeners and clearing secrets. Resolve clip
+deletion under owner policy before retiring keys. Preserve denial state across
+rollback and require fresh enrollment on re-enable. Verify existing online
+pairing, privacy and viewing with local support disabled.
