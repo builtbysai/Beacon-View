@@ -9,7 +9,7 @@
 const CACHE_VERSION = 'beacon-shell-v1';
 // Hashed build assets accumulate across releases; keep only the newest.
 const MAX_CACHED_ASSETS = 80;
-const APP_SHELL = ['/', '/manifest.webmanifest', '/favicon.svg'];
+const APP_SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/theme.js'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -63,6 +63,20 @@ self.addEventListener('fetch', (event) => {
   // Its server response sets a stricter referrer policy and no-store.
   if (url.pathname.startsWith('/shared/')) return;
 
+  // The same-origin theme bootstrap is part of the static shell. Prefer a
+  // fresh script online; preserve the saved device theme on offline reloads.
+  if (
+    url.pathname === '/theme.js' &&
+    !url.search &&
+    request.destination === 'script'
+  ) {
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match('/theme.js').then((cached) => cached ?? Response.error()),
+      ),
+    );
+    return;
+  }
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(() =>
