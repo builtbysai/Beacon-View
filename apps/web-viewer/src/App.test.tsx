@@ -416,6 +416,79 @@ describe('App', () => {
     ).toBeVisible();
   });
 
+  it('returns from the sign-in brand to the landing even after the first visit', async () => {
+    window.history.replaceState({}, '', '/sign-in');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: () =>
+          Promise.resolve({ code: 'session_required', error: 'Sign in' }),
+      }),
+    );
+    const auth = render(<App />);
+    await screen.findByRole('form', { name: 'Password sign in' });
+    const href = screen
+      .getByRole('link', { name: 'Beacon View home' })
+      .getAttribute('href');
+    expect(href).toBe('/?landing=1');
+    auth.unmount();
+    window.history.replaceState({}, '', href);
+    const landing = render(<App />);
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Turn a spare device into a camera.',
+      }),
+    ).toBeVisible();
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Open Beacon' }))[0]!,
+    );
+    expect(
+      await screen.findByRole('form', { name: 'Password sign in' }),
+    ).toBeVisible();
+    expect(window.location.pathname).toBe('/sign-in');
+    expect(window.location.search).toBe('');
+    landing.unmount();
+    render(<App />);
+    expect(
+      await screen.findByRole('form', { name: 'Password sign in' }),
+    ).toBeVisible();
+  });
+
+  it('does not show the landing when the visitor is already signed in', async () => {
+    window.history.replaceState({}, '', '/?landing=1');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((path: string) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve(
+              path === '/api/auth/me'
+                ? {
+                    user: { id: 'u', email: 'owner@example.com' },
+                    household: { id: 'h', role: 'owner' },
+                  }
+                : path === '/api/cameras'
+                  ? { cameras: [] }
+                  : path === '/api/devices'
+                    ? { devices: [] }
+                    : {},
+            ),
+        }),
+      ),
+    );
+    render(<App />);
+    expect(await screen.findByText('Add your first device')).toBeVisible();
+    expect(
+      screen.queryByRole('heading', {
+        name: 'Turn a spare device into a camera.',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it('offers downloads before the welcome screen and a direct sign-in route', async () => {
     localStorage.removeItem('beacon.splash.seen.v1');
     vi.stubGlobal(
