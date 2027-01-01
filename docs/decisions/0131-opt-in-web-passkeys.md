@@ -48,6 +48,7 @@ and explicit selection/fallback with a local Chromium virtual authenticator.
 Repeat on secure staging with a physical authenticator and recovery/security
 review. The existing production feature flag stays false. This section is a
 design constraint, not an activation or change to the current decision.
+
 ## Acceptance and rollout
 
 Run the focused PostgreSQL persistence suite against a disposable `*_test` database, verify the generated additive migration, then build the backend and viewer and run `node scripts/Test-BeaconPasskeys.mjs` with `TEST_DATABASE_URL` pointing to a separate migrated loopback test database on a non-default port. The script serves actual local build assets and an actual backend, uses a Chrome virtual WebAuthn authenticator, blocks external page requests, exercises enrollment/sign-in/replay/reauth/revoke/password fallback and captures synthetic desktop/mobile screenshots. It never connects to production or sends email. Node 22 and a local Chromium browser are required. Use `BEACON_QA_EXECUTABLE` or `BEACON_QA_CHANNEL` if needed.
