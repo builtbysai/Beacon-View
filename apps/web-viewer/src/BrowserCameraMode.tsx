@@ -1254,30 +1254,38 @@ export function BrowserCameraMode({
   }
 
   const setup = (
-    <section className="local-modal">
+    <section
+      className={standalone ? 'local-modal' : 'local-modal camera-setup'}
+    >
       <div className="local-mh">
         <div>
-          <div className="local-eyebrow">Use this device</div>
+          {standalone && <div className="local-eyebrow">Use this device</div>}
           <h2 id="localTitle">
             {inputs.length > 0
               ? 'Choose a camera'
               : 'Use this device as a camera'}
           </h2>
-          <p id="localSub">
-            {inputs.length > 0
-              ? standalone
+          {!standalone && inputs.length === 0 && (
+            <p>Keep this tab open while the camera is active.</p>
+          )}
+          {standalone && (
+            <p id="localSub">
+              {inputs.length > 0
                 ? 'Enter a one-time code from a signed-in Beacon account, then choose this camera.'
-                : 'Select the camera Beacon should use on this device.'
-              : 'Keep this browser open while the camera is active. A Beacon account is needed to pair it.'}
-          </p>
+                : 'Keep this browser open while the camera is active. A Beacon account is needed to pair it.'}
+            </p>
+          )}
         </div>
       </div>
 
-      <div className="local-steps">
-        <span className="local-step on"></span>
-        <span className={`local-step ${inputs.length > 0 ? 'on' : ''}`}></span>
-      </div>
-
+      {standalone && (
+        <div className="local-steps">
+          <span className="local-step on"></span>
+          <span
+            className={`local-step ${inputs.length > 0 ? 'on' : ''}`}
+          ></span>
+        </div>
+      )}
       {error && (
         <p role="alert" style={{ color: 'var(--status-error)' }}>
           {error}
@@ -1319,19 +1327,28 @@ export function BrowserCameraMode({
       )}
       {pairingPending ? null : inputs.length === 0 ? (
         <div id="permission">
-          <div className="local-permission">
-            <div className="local-permission-icon">
-              <Icon name="camera" />
+          {standalone ? (
+            <div className="local-permission">
+              <div className="local-permission-icon">
+                <Icon name="camera" />
+              </div>
+              <div>
+                <b>Camera access is required</b>
+                <p>
+                  Beacon needs permission to find cameras connected to this
+                  device. Your browser or operating system may show a permission
+                  prompt.
+                </p>
+              </div>
             </div>
-            <div>
-              <b>Camera access is required</b>
+          ) : (
+            !error && (
               <p>
-                Beacon needs permission to find cameras connected to this
-                device. Your browser or operating system may show a permission
-                prompt.
+                Beacon briefly opens the camera to find available cameras.
+                Choose one, then select Start camera.
               </p>
-            </div>
-          </div>
+            )
+          )}
           <div className="local-actions">
             <button className="btn secondary" onClick={onBack}>
               Cancel
@@ -1405,9 +1422,11 @@ export function BrowserCameraMode({
                 maxLength={100}
                 onChange={(event) => setDeviceName(event.target.value)}
               />
-              <div className="local-hint">
-                How this device appears in Beacon.
-              </div>
+              {standalone && (
+                <div className="local-hint">
+                  How this device appears in Beacon.
+                </div>
+              )}
             </div>
             <div className="local-field">
               <label htmlFor="cameraSelect">Camera</label>
@@ -1436,10 +1455,13 @@ export function BrowserCameraMode({
                   }))
                 }
               />
-              <div className="local-hint">You can rename it later.</div>
+              {standalone && (
+                <div className="local-hint">You can rename it later.</div>
+              )}
             </div>
             <CameraPowerFields
               idPrefix="setup"
+              inDialog={!standalone}
               disabled={clipBusy}
               microphone={microphone}
               power={power}
@@ -1514,13 +1536,18 @@ export function BrowserCameraMode({
       </main>
     );
   return (
-    <ModalDialog labelledBy="localTitle" onDismiss={onBack}>
+    <ModalDialog
+      className="camera-setup-backdrop"
+      labelledBy="localTitle"
+      onDismiss={onBack}
+    >
       {setup}
     </ModalDialog>
   );
 }
 
 function CameraPowerFields({
+  inDialog = false,
   disabled,
   idPrefix,
   microphone,
@@ -1532,6 +1559,7 @@ function CameraPowerFields({
   power,
 }: {
   disabled: boolean;
+  inDialog?: boolean;
   idPrefix: string;
   microphone: boolean;
   microphoneId: string;
@@ -1552,7 +1580,8 @@ function CameraPowerFields({
           type="radio"
         />
         <span>
-          <b>Keep the camera on</b> — viewers see video instantly
+          <b>Keep the camera on</b>
+          {!inDialog && ' — viewers see video instantly'}
         </span>
       </label>
       <label className="local-check">
@@ -1563,7 +1592,10 @@ function CameraPowerFields({
           type="radio"
         />
         <span>
-          <b>Standby</b> — camera stays off until someone opens the live view
+          <b>Standby</b>
+          {inDialog
+            ? ' — off until someone opens live view'
+            : ' — camera stays off until someone opens the live view'}
         </span>
       </label>
       <label className="local-check">
@@ -1572,7 +1604,11 @@ function CameraPowerFields({
           onChange={(event) => onMicrophoneChange(event.target.checked)}
           type="checkbox"
         />
-        <span>Include sound so viewers can listen</span>
+        <span>
+          {inDialog
+            ? 'Share microphone audio with viewers'
+            : 'Include sound so viewers can listen'}
+        </span>
       </label>
       {microphone && microphones.length > 1 && (
         <label className="camera-power-microphone">
