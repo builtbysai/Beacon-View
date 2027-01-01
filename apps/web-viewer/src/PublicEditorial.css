@@ -382,7 +382,7 @@ html:has(.public-editorial) {
   font-size: 14px;
 }
 .public-editorial .pair-link-panel .btn {
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   min-height: 48px;
   font-size: 15px;
   font-weight: 500;
@@ -534,7 +534,7 @@ main.public-editorial.editorial-status-shell {
   ) {
   min-height: 48px;
   width: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   font-weight: 500;
   font-size: 15px;
   text-align: center;
