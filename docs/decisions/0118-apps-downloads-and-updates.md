@@ -50,3 +50,9 @@ stops and says why; and a busy camera is tried once more after a short wait.
 
 - Android has no silent background update outside Play; the person taps Download and Install.
 - The web check needs the server's `version.json`; a page that cannot read it simply never offers an update.
+
+## Download page revision (2026-12-31)
+
+The signed-in download page now treats the detected platform as the principal action, distinguishes the browser-installed web app from the native package, exposes both published Windows and Mac CPU architectures explicitly (without guessing the processor), and places package verification after the list. No unpublished installer is linked; missing manifests have a retry state. Unsigned or unnotarized packages retain an explicit warning. The Android package version and all checksums continue to come from the server manifest.
+
+On narrow screens regular signed-in routes (Home, Cameras, Settings, Activity, Downloads, Connection details and inactive Add a device) use document scrolling rather than the fixed-height application workspace. This removes an unnecessary nested scroll root that interferes with browser scrolling and full-page screenshots. OS-dependent scrolling screenshot support itself is controlled by the browser and Android, so physical-device confirmation is still required. Live viewer, active camera mode, and camera wall retain their bounded workspaces; history, modal restoration and the Settings jump navigation resolve the active scroll root instead of assuming the same element everywhere.
