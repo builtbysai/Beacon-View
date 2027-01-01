@@ -81,3 +81,45 @@ it('requires bounded whole hours and new consent and only opens the native sheet
   expect(screen.getByText('Create link')).toBeDisabled();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('requires a verified lookup before offering creation or replacement', async () => {
+  const invalid = [
+    { active: { id: 'fixture', expiresAt: 'broken' } },
+    { active: { id: 'fixture' } },
+    { active: { id: 'fixture', expiresAt: new Date(0).toISOString() } },
+    { active: { expiresAt: expiry } },
+    {},
+  ];
+  for (const response of invalid) api.mockResolvedValueOnce(response);
+  api.mockResolvedValueOnce({ active: null });
+  open();
+  for (let index = 0; index < invalid.length; index++) {
+    expect(await screen.findByRole('alert')).toBeVisible();
+    const retry = await screen.findByText('Retry check');
+    expect(retry).toHaveFocus();
+    expect(screen.queryByText('Create link')).toBeNull();
+    expect(screen.queryByText('Replace with a new link')).toBeNull();
+    fireEvent.click(retry);
+  }
+  expect(await screen.findByText('Create link')).toBeDisabled();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(api.mock.calls.every(([, options]) => !options)).toBe(true);
+});
+
+it('withholds an expired creation result and rechecks before fresh consent', async () => {
+  api
+    .mockResolvedValueOnce({ active: null })
+    .mockResolvedValueOnce({
+      id: 'fixture',
+      url: 'https://example.invalid/synthetic',
+      expiresAt: new Date(0).toISOString(),
+    })
+    .mockResolvedValueOnce({ active: null });
+  open();
+  fireEvent.click(await screen.findByRole('checkbox'));
+  fireEvent.click(screen.getByText('Create link'));
+  const retry = await screen.findByText('Retry check');
+  expect(screen.queryByLabelText('Share link')).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText('Create link')).toBeDisabled();
+});
