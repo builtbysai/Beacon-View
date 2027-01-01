@@ -1,4 +1,4 @@
-import { currentOffset } from './history-nav';
+import { currentOffset, scrollHostFor } from './history-nav';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { IconName } from './Icon';
@@ -211,7 +211,7 @@ export function SettingsPage({
       const destination = document.getElementById(target);
       if (!destination?.closest('.settings-sections')) return;
       if (!destination) return;
-      destination.scrollIntoView({ block: 'start' });
+      destination.scrollIntoView({ block: 'start', behavior: 'instant' });
       destination.focus({ preventScroll: true });
     }, 150);
     return () => clearTimeout(timer);
@@ -222,13 +222,16 @@ export function SettingsPage({
       .map((section) => sectionRefs.current[section])
       .filter((element): element is HTMLElement => Boolean(element));
     if (elements.length === 0) return;
-    const scrollParent = elements[0]!.closest('.main-content');
+    const scrollParent = elements[0]!.closest<HTMLElement>('.main-content');
     if (!scrollParent) return;
 
     let frame = 0;
     function update() {
       frame = 0;
-      const parentTop = scrollParent!.getBoundingClientRect().top;
+      const parentTop =
+        scrollHostFor(scrollParent!) === scrollParent
+          ? scrollParent.getBoundingClientRect().top
+          : 0;
       let current = sections[0]!;
       for (const section of sections) {
         const element = sectionRefs.current[section];
@@ -247,9 +250,13 @@ export function SettingsPage({
     }
 
     scrollParent.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
     update();
     return () => {
       scrollParent.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [sections]);
@@ -269,11 +276,15 @@ export function SettingsPage({
   }, [activeSection]);
 
   function jumpTo(section: SettingsSection) {
-    sectionRefs.current[section]?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
-    });
-    setActiveSection(section);
+    if (requestedSection === section) {
+      sectionRefs.current[section]?.scrollIntoView({
+        behavior: 'instant',
+        block: 'start',
+      });
+      setActiveSection(section);
+      return;
+    }
+    // Save the previous history offset before the requested anchor scrolls.
     onSectionChange(section);
   }
 

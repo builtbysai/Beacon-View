@@ -681,3 +681,25 @@
 .mobile-brand-header .mark {
   color: var(--accent);
 }
+
+/* Regular mobile routes are documents, not live monitoring workspaces.
+   Use actual viewport scrolling, while camera mode and the camera wall
+   retain bounded video workspaces when active. Android/Chrome can inspect
+   the full document extent when offering system scrolling screenshots. */
+@media (max-width: 768px) {
+  .app-shell.app-shell-document {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .app-shell-document .main-content {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+  .app-shell-document .app-topbar {
+    background: var(--bg-canvas);
+    backdrop-filter: none;
+  }
+}
