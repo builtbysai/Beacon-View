@@ -889,7 +889,7 @@ export interface MilestoneStore {
     tokenHash: string,
     publicCameraId: string,
     now: Date,
-  ): Promise<CameraAccess | null>;
+  ): Promise<(CameraAccess & { expiresAt: Date }) | null>;
   /** For the guest's own camera list: every camera the token covers,
    * presented exactly like listAccessibleCameras so the same
    * presentCamera() output shape works for both. */

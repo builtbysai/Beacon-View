@@ -542,13 +542,13 @@ export class PostgresSharingRepository {
     tokenHash: string,
     publicCameraId: string,
     now: Date,
-  ): Promise<CameraAccess | null> {
-    const result = await this.pool.query<CameraAccess>(
+  ): Promise<(CameraAccess & { expiresAt: Date }) | null> {
+    const result = await this.pool.query<CameraAccess & { expiresAt: Date }>(
       `SELECT cs.id AS "cameraId", d.id AS "deviceId",
               d.household_id AS "householdId",
               cs.public_camera_id AS "publicCameraId",
               d.public_device_id AS "publicDeviceId",
-              gl.can_listen AS "canListen", gl.can_talk AS "canTalk",
+              gl.expires_at AS "expiresAt", gl.can_listen AS "canListen", gl.can_talk AS "canTalk",
               gl.can_flip AS "canFlip", gl.can_pause AS "canPause"
        FROM guest_links gl
        JOIN guest_link_cameras glc ON glc.guest_link_id = gl.id

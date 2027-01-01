@@ -56,6 +56,7 @@ type ViewerRejection =
   'camera_unavailable' | 'camera_stopped' | 'camera_busy' | 'turn_capacity';
 
 interface ViewerAdmission {
+  expiresAt?: number;
   reserveIce: () => boolean;
   onRejected?: (reason: ViewerRejection) => void;
 }
@@ -84,6 +85,8 @@ interface ActiveSession {
   canListen: boolean;
   canTalk: boolean;
   cameraId: string;
+  expiresAt?: number | undefined;
+  expiryTimer?: NodeJS.Timeout;
   connected: boolean;
   connectionId: string;
   device: WebSocket;
@@ -221,6 +224,7 @@ export class SignalingHub {
       canListen,
       canTalk,
       cameraId,
+      expiresAt: admission?.expiresAt,
       connected: false,
       connectionId,
       device: device.socket,
@@ -239,6 +243,8 @@ export class SignalingHub {
     );
     session.timeout.unref();
     this.#sessions.set(connectionId, session);
+    if (session.expiresAt !== undefined && this.#checkExpiry(session))
+      return false;
     const cameraSessions = this.#cameraSessions.get(cameraId) ?? new Set();
     cameraSessions.add(connectionId);
     this.#cameraSessions.set(cameraId, cameraSessions);
@@ -461,6 +467,28 @@ export class SignalingHub {
     });
   }
 
+  #checkExpiry(session: ActiveSession): boolean {
+    if (session.expiresAt === undefined) return false;
+    const remaining = session.expiresAt - Date.now();
+    if (remaining <= 0) {
+      this.#cleanup(session.connectionId, session.viewer, 'authorization_lost');
+      session.viewer.close(4003, 'Authorization lost');
+      return true;
+    }
+    // A 30-day link can exceed Node's signed 32-bit timer limit.
+    if (!session.expiryTimer) {
+      session.expiryTimer = setTimeout(
+        () => {
+          delete session.expiryTimer;
+          this.#checkExpiry(session);
+        },
+        Math.min(remaining, 2_147_483_647),
+      );
+      session.expiryTimer.unref();
+    }
+    return false;
+  }
+
   #forward(
     role: PeerRole,
     socket: WebSocket,
@@ -475,6 +503,7 @@ export class SignalingHub {
       this.#send(socket, { code: 'invalid_connection', type: 'error' });
       return;
     }
+    if (this.#checkExpiry(session)) return;
     if (message.type === 'ice-restart') {
       // The viewer's network changed or its relay credentials are running
       // out. Hand both ends fresh ICE servers; the camera answers by sending a
@@ -584,6 +613,7 @@ export class SignalingHub {
     if (source && source !== session.viewer && source !== session.device)
       return;
     this.#sessions.delete(connectionId);
+    if (session.expiryTimer) clearTimeout(session.expiryTimer);
     this.#releaseTalk(session);
     const cameraSessions = this.#cameraSessions.get(session.cameraId);
     cameraSessions?.delete(connectionId);

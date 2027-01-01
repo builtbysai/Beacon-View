@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import WebSocket from 'ws';
 
 import { buildApp } from '../src/app.js';
@@ -320,6 +328,153 @@ describe.skipIf(!app || !store)('anonymous guest links', () => {
       url: '/api/guest/enter',
     });
     expect(enteredAfterRevoke.statusCode).toBe(404);
+  });
+
+  it('ends only the active temporary peer at expiry and rejects replay', async () => {
+    const owner = await registerAndSignIn('deadline@example.com', '10.1.3.1');
+    const camera = await pairCamera(owner, 'Synthetic');
+    const created = await app!.inject({
+      headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrf },
+      method: 'POST',
+      payload: {
+        cameraIds: [camera.cameraId],
+        canListen: true,
+        canTalk: true,
+        expiresInHours: 1,
+      },
+      url: '/api/household/guest-links',
+    });
+    expect(created.statusCode).toBe(201);
+    const { token, expiresAt } = created.json<{
+      token: string;
+      expiresAt: string;
+    }>();
+    const enter = () =>
+      app!.inject({
+        method: 'POST',
+        payload: { token },
+        url: '/api/guest/enter',
+      });
+    const cookie = guestCookie((await enter()).headers);
+    const query = 'role=viewer&cameraId=' + camera.cameraId;
+    const headers = { Cookie: cookie, Origin: config!.WEB_ORIGIN };
+    const device = connect('role=device&cameraId=' + camera.cameraId, {
+      Authorization: 'Bearer ' + camera.credential,
+    });
+    const sockets = [device];
+    try {
+      await nextMessage(device);
+      const join = async (credentials: typeof headers) => {
+        const admission = nextMessage(device);
+        const viewer = connect(query, credentials);
+        sockets.push(viewer);
+        const [ready, notice] = await Promise.all([
+          nextMessage(viewer),
+          admission,
+        ]);
+        expect(ready.type).toBe('ready');
+        expect(notice).toMatchObject({
+          type: 'viewer-ready',
+          connectionId: ready.connectionId,
+        });
+        expect(JSON.stringify([notice, ready]).includes(token)).toBe(false);
+        return { viewer, connectionId: ready.connectionId };
+      };
+      const independent = await join({ ...headers, Cookie: owner.cookie });
+      // Advance only the grant clock and deadline, leaving socket I/O and polling real.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(Date.parse(expiresAt) - 1000);
+      const cancelled = await join(headers);
+      const left = nextMessage(device);
+      cancelled.viewer.close();
+      expect(await left).toMatchObject({
+        type: 'peer-left',
+        connectionId: cancelled.connectionId,
+      });
+      const { viewer, connectionId } = await join(headers);
+      const connected = nextMessage(viewer);
+      device.send(JSON.stringify({ type: 'connected', connectionId }));
+      expect(await connected).toMatchObject({
+        type: 'connected',
+        connectionId,
+      });
+      const events: Record<string, unknown>[] = [];
+      device.on('message', (data) => {
+        if (!Buffer.isBuffer(data))
+          throw new Error('Expected a signaling buffer');
+        events.push(
+          JSON.parse(data.toString('utf8')) as Record<string, unknown>,
+        );
+      });
+      const talk = nextMessage(device);
+      viewer.send(JSON.stringify({ type: 'talk-request', connectionId }));
+      expect(await talk).toMatchObject({
+        type: 'talk-state',
+        active: true,
+        connectionId,
+      });
+      vi.advanceTimersByTime(999);
+      expect(viewer.readyState).toBe(WebSocket.OPEN);
+      const closed = nextClose(viewer);
+      vi.advanceTimersByTime(1);
+      await vi.waitFor(() =>
+        expect(events).toContainEqual({
+          type: 'peer-left',
+          connectionId,
+          code: 'authorization_lost',
+        }),
+      );
+      expect(await closed).toBe(4003);
+      expect(events).toContainEqual({
+        type: 'talk-state',
+        active: false,
+        connectionId,
+      });
+      const stale = nextMessage(device);
+      device.send(
+        JSON.stringify({ type: 'offer', sdp: 'synthetic', connectionId }),
+      );
+      expect(await stale).toMatchObject({
+        type: 'error',
+        code: 'invalid_connection',
+      });
+      const stillLive = nextMessage(device);
+      independent.viewer.send(
+        JSON.stringify({
+          type: 'talk-request',
+          connectionId: independent.connectionId,
+        }),
+      );
+      expect(await stillLive).toMatchObject({
+        type: 'talk-state',
+        active: true,
+        connectionId: independent.connectionId,
+      });
+      expect((await enter()).statusCode).toBe(404);
+      expect(
+        (
+          await app!.inject({
+            headers: { cookie },
+            method: 'GET',
+            url: '/api/guest/cameras',
+          })
+        ).statusCode,
+      ).toBe(401);
+      const replay = connect(query, headers);
+      sockets.push(replay);
+      replay.on('message', () => events.push({ type: 'unexpected replay' }));
+      expect(await nextClose(replay)).toBe(4003);
+      expect(events.map((event) => event.type)).toEqual([
+        'talk-state',
+        'talk-state',
+        'peer-left',
+        'error',
+        'talk-state',
+      ]);
+    } finally {
+      vi.useRealTimers();
+      for (const socket of sockets) socket.close();
+    }
   });
 
   it('connects a guest viewer over signaling only for a camera included in the link, and cuts it off once revoked', async () => {

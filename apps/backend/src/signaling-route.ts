@@ -309,10 +309,7 @@ function createIceServers(
   ];
 }
 
-// A guest-link viewer connects the same way a signed-in viewer does, just
-// authorized by a token hash instead of a session -- there's no sessionId
-// to key an immediate forced-disconnect on, so a revoked or expired link
-// is caught by monitorAuthorization's periodic re-check instead.
+// The stored deadline handles expiry. Periodic checks also catch revocation.
 async function connectGuestViewer(
   hub: SignalingHub,
   store: MilestoneStore,
@@ -329,7 +326,7 @@ async function connectGuestViewer(
     publicCameraId,
     new Date(),
   );
-  if (!camera) {
+  if (!camera || camera.expiresAt.getTime() <= Date.now()) {
     await store.audit({
       eventType: 'live_view_rejected',
       ipAddress: request.ip,
@@ -356,6 +353,7 @@ async function connectGuestViewer(
     undefined,
     camera.canListen,
     {
+      expiresAt: camera.expiresAt.getTime(),
       reserveIce: () => reserveTurnPair(limiter, budgetContext),
       onRejected: (reason) => {
         rejectionReason = reason;
