@@ -38,6 +38,9 @@ function fetchRequest(route: string, offline = false, destination = '') {
 
 describe('service worker capability links', () => {
   it.each([
+    '/g/synthetic-capability',
+    '/g/synthetic-capability?cast=1',
+    '/api/guest/cameras',
     '/shared/synthetic-capability',
     '/api/shared-recordings/synthetic-capability',
     '/api/shared-recordings/synthetic-capability/playback',

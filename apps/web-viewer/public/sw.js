@@ -61,7 +61,8 @@ self.addEventListener('fetch', (event) => {
   if (isApiRequest(url)) return;
   // Do not replace a capability-bearing navigation with the offline app shell.
   // Its server response sets a stricter referrer policy and no-store.
-  if (url.pathname.startsWith('/shared/')) return;
+  if (url.pathname.startsWith('/shared/') || url.pathname.startsWith('/g/'))
+    return;
 
   // The same-origin theme bootstrap is part of the static shell. Prefer a
   // fresh script online; preserve the saved device theme on offline reloads.

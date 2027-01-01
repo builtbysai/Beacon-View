@@ -41,3 +41,40 @@ it('reports a revoked guest link as unavailable', async () => {
     await screen.findByText('This link is no longer available.'),
   ).toBeVisible();
 });
+
+it.each([
+  ['/g/guest-token', true],
+  ['/g/guest-token?cast=1', false],
+])(
+  'offers a static no-referrer setup link only in the guest picker (%s)',
+  async (path, visible) => {
+    window.history.replaceState(null, '', path);
+    const cameras = ['porch', 'garden'].map((name) => ({
+      id: name,
+      name,
+      deviceName: 'Fixture',
+    }));
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('{}', { status: 200 }))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ cameras }), { status: 200 }),
+        ),
+    );
+    render(<GuestViewPage />);
+    expect(
+      (await screen.findByText('porch')).closest('button'),
+    ).toBeInTheDocument();
+    const link = screen.queryByRole('link', {
+      name: 'Turn an old phone into a camera',
+    });
+    if (visible) {
+      expect(link).toHaveAttribute('href', '/?landing=1');
+      expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+      expect(link).toHaveAttribute('rel', 'noreferrer');
+      expect(link).not.toHaveAttribute('target');
+    } else expect(link).not.toBeInTheDocument();
+  },
+);

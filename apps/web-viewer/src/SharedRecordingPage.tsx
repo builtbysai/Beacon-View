@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, request } from './api';
 import { friendlyError } from './friendly-errors';
 import { downloadBlob } from './browser-download';
-import { Brand } from './Icon';
+import { Brand, CameraSetupLink } from './Icon';
 import './PublicEditorial.css';
 import {
   extensionForRecordingMime,
@@ -304,6 +304,7 @@ export function SharedRecordingPage() {
             />
           </div>
         )}
+        {!error && <CameraSetupLink />}
       </section>
     </main>
   );

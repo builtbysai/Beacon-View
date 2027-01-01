@@ -139,3 +139,26 @@ it('never extends the original deadline when a grant recheck returns a later dat
   await act(async () => vi.advanceTimersByTimeAsync(60000));
   expect(screen.getByText(/no longer available/)).toBeVisible();
 });
+
+it('offers an untracked setup link outside clip playback and removes it on expiry', async () => {
+  await open();
+  const link = screen.getByRole('link', {
+    name: 'Turn an old phone into a camera',
+  });
+  expect(link).toHaveAttribute('href', '/?landing=1');
+  expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+  expect(link).toHaveAttribute('rel', 'noreferrer');
+  expect(link).not.toHaveAttribute('target');
+  expect(load).not.toHaveBeenCalled();
+  load.mockResolvedValueOnce(new Blob(['synthetic']));
+  await act(async () => {
+    fireEvent.click(screen.getByText('Play clip'));
+    await Promise.resolve();
+  });
+  expect(screen.getByLabelText('Shared clip')).toBeVisible();
+  expect(link).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1200));
+  expect(
+    screen.queryByRole('link', { name: 'Turn an old phone into a camera' }),
+  ).not.toBeInTheDocument();
+});

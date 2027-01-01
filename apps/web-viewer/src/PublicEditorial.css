@@ -641,3 +641,14 @@ main.public-editorial.editorial-status-shell {
     padding-block: 6px;
   }
 }
+
+a.camera-setup-link {
+  display: block;
+  width: fit-content;
+  margin-top: 16px;
+  padding-block: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
