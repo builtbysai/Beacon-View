@@ -11,10 +11,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { RecordingLibrary } from './RecordingLibrary';
 
-const playback = vi.hoisted(() => ({ load: vi.fn() }));
+const playback = vi.hoisted(() => ({ load: vi.fn(), download: vi.fn() }));
 vi.mock('./recording-playback', () => ({
   loadRecordingForPlayback: playback.load,
+  extensionForRecordingMime: () => 'webm',
 }));
+vi.mock('./browser-download', () => ({ downloadBlob: playback.download }));
 
 afterEach(() => {
   cleanup();
@@ -22,6 +24,7 @@ afterEach(() => {
   Reflect.deleteProperty(URL, 'createObjectURL');
   Reflect.deleteProperty(URL, 'revokeObjectURL');
   playback.load.mockReset();
+  playback.download.mockReset();
   vi.restoreAllMocks();
   localStorage.clear();
 });
@@ -393,4 +396,40 @@ it('keeps undated clips last and limits recent clips to known elapsed times', as
   expect(names()).toEqual(['Recent']);
   fireEvent.change(filter, { target: { value: '7' } });
   expect(names()).toEqual(['Recent', 'Older']);
+});
+
+it('keeps a clip with invalid metadata playable and suggests a sanitized download name', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json({
+        recordings: [
+          {
+            id: 'fixture',
+            cameraName: '../Front\\porch',
+            deviceName: 'Fixture device',
+            status: 'available',
+            createdAt: '../private',
+          },
+        ],
+      }),
+    ),
+  );
+  playback.load.mockRejectedValueOnce(new Error('synthetic unavailable'));
+  render(<RecordingLibrary />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Play clip' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/Unknown date/)).toBeVisible();
+  await dialog.findByText(/synthetic unavailable|couldn.t be played/i);
+  fireEvent.click(dialog.getByRole('button', { name: 'Close clip' }));
+  const fake = new Blob([], { type: 'video/webm' });
+  playback.load.mockResolvedValueOnce(fake);
+  fireEvent.click(screen.getByRole('button', { name: /Clip options/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /Download/ }));
+  await waitFor(() =>
+    expect(playback.download).toHaveBeenCalledWith(
+      fake,
+      'beacon--front-porch-unknown-date.webm',
+    ),
+  );
 });
