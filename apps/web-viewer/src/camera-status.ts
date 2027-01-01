@@ -10,6 +10,7 @@ export function cameraStatus(camera: CameraAvailability) {
   if (camera.credentialRevoked)
     return {
       label: 'Pair again',
+      hint: 'Access removed',
       tone: 'warning',
       available: false,
       explanation:
@@ -18,6 +19,7 @@ export function cameraStatus(camera: CameraAvailability) {
   if (!camera.enabled)
     return {
       label: 'Disabled',
+      hint: 'Check settings',
       tone: 'offline',
       available: false,
       explanation: 'Camera access is disabled. Check this device’s settings.',
@@ -25,6 +27,7 @@ export function cameraStatus(camera: CameraAvailability) {
   if (camera.privacyMode)
     return {
       label: 'Privacy on',
+      hint: 'Viewing blocked',
       tone: 'privacy',
       available: false,
       explanation:
@@ -33,6 +36,7 @@ export function cameraStatus(camera: CameraAvailability) {
   if (!camera.online)
     return {
       label: 'Offline',
+      hint: 'Check connection',
       tone: 'offline',
       available: false,
       explanation: 'Check the camera’s power and internet connection.',
@@ -40,12 +44,14 @@ export function cameraStatus(camera: CameraAvailability) {
   if (camera.streaming)
     return {
       label: 'Live',
+      hint: 'Ready to view',
       tone: 'streaming',
       available: true,
       explanation: 'Open the live view to see this camera.',
     };
   return {
     label: 'Ready',
+    hint: 'Ready to view',
     tone: 'online',
     available: true,
     explanation: 'Open the live view to see this camera.',

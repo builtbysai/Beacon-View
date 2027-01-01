@@ -34,7 +34,6 @@ function CameraGlyph({ privacyMode }: { privacyMode?: boolean | undefined }) {
  * out for "glance and open," not "manage." */
 export function FavoriteCameraCard({
   camera,
-  needsPairing,
   canReconnect,
   onOpen,
   onDevice,
@@ -43,7 +42,6 @@ export function FavoriteCameraCard({
   onContinueCamera,
 }: {
   camera: TileCamera;
-  needsPairing: boolean;
   canReconnect: boolean;
   onOpen: (camera: TileCamera) => void;
   onDevice: (deviceId: string) => void;
@@ -52,19 +50,11 @@ export function FavoriteCameraCard({
   onContinueCamera?: () => void;
 }) {
   const state = cameraStatus(camera);
+  const lastSeen = relativeLastSeen(camera.lastSeenAt);
   const { previewing, startHover, endHover } = useHoverPreview(
     camera.id,
     state.available,
   );
-  const statusLine = state.available
-    ? 'Ready to view'
-    : state.label === 'Privacy on'
-      ? 'Privacy on'
-      : onContinueCamera
-        ? 'Camera stopped here'
-        : needsPairing
-          ? 'Needs pairing'
-          : 'Reconnect required';
 
   return (
     <article
@@ -115,10 +105,8 @@ export function FavoriteCameraCard({
       <div className="favorite-card-body">
         <div className="favorite-card-headline">
           <strong>{camera.deviceName}</strong>
-          {camera.lastSeenAt && (
-            <time dateTime={camera.lastSeenAt}>
-              {relativeLastSeen(camera.lastSeenAt)}
-            </time>
+          {camera.lastSeenAt && lastSeen !== 'Unknown' && (
+            <time dateTime={camera.lastSeenAt}>{lastSeen}</time>
           )}
         </div>
         <p className="favorite-card-sub">
@@ -134,7 +122,7 @@ export function FavoriteCameraCard({
             }
           >
             <i />
-            {statusLine}
+            {state.hint}
           </span>
           <button
             type="button"

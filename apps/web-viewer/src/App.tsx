@@ -1857,46 +1857,21 @@ function AppShell() {
                   } privacy on.`;
                 }
 
-                let attentionTitle = `${attentionCount} cameras need attention`;
-                let attentionDesc =
-                  'Multiple cameras are offline or need to be reconnected.';
-                if (attentionCount === 1) {
-                  attentionTitle = `${attentionCamera!.deviceName} needs attention`;
-                  attentionDesc = isLocalBrowserCamera(
-                    attentionCamera!.deviceId,
-                  )
-                    ? 'This browser was used as the camera. Open Camera Mode here to start it again.'
-                    : cameraNeedsPairing(attentionCamera!)
-                      ? 'Camera needs to be paired.'
-                      : 'Camera is offline. Reconnect it to restore live viewing.';
-                } else if (attentionCount > 1 && attentionCount <= 4) {
-                  const offlineNames = attentionCameras
-                    .filter((camera) => !cameraNeedsPairing(camera))
-                    .map((camera) => camera.deviceName);
-                  const pairingNames = attentionCameras
-                    .filter((camera) => cameraNeedsPairing(camera))
-                    .map((camera) => camera.deviceName);
-                  const parts: string[] = [];
-                  if (offlineNames.length > 0) {
-                    parts.push(
-                      offlineNames.length === 1
-                        ? `${offlineNames[0]} is offline`
-                        : offlineNames.length === 2
-                          ? `${offlineNames.join(' and ')} are offline`
-                          : `${offlineNames.slice(0, -1).join(', ')} and ${offlineNames[offlineNames.length - 1]} are offline`,
-                    );
-                  }
-                  if (pairingNames.length > 0) {
-                    parts.push(
-                      pairingNames.length === 1
-                        ? `${pairingNames[0]} needs pairing`
-                        : pairingNames.length === 2
-                          ? `${pairingNames.join(' and ')} need pairing`
-                          : `${pairingNames.slice(0, -1).join(', ')} and ${pairingNames[pairingNames.length - 1]} need pairing`,
-                    );
-                  }
-                  attentionDesc = parts.join('. ') + '.';
-                }
+                const attentionTitle =
+                  attentionCount === 1
+                    ? `${attentionCamera!.deviceName} needs attention`
+                    : `${attentionCount} cameras need attention`;
+                const attentionDesc =
+                  attentionCount === 1
+                    ? cameraStatus(attentionCamera!).explanation
+                    : attentionCount <= 4
+                      ? attentionCameras
+                          .map(
+                            (camera) =>
+                              `${camera.deviceName}: ${cameraStatus(camera).label}`,
+                          )
+                          .join(' · ')
+                      : 'Review camera status in Devices.';
 
                 return (
                   <div className="home-dashboard">
@@ -1990,7 +1965,6 @@ function AppShell() {
                               <FavoriteCameraCard
                                 key={camera.deviceId}
                                 camera={camera}
-                                needsPairing={cameraNeedsPairing(camera)}
                                 canReconnect={cameraCanReconnect(camera)}
                                 onOpen={openCamera}
                                 onDevice={openCameraSettings}

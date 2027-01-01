@@ -55,6 +55,27 @@ describe('CameraTile', () => {
     viewerCount: 0,
   };
 
+  it('keeps offline privacy and disabled states distinct from connectivity advice', () => {
+    const camera = {
+      ...baseCamera,
+      online: false,
+      privacyMode: true,
+      streaming: true,
+    };
+    const onOpen = vi.fn();
+    const { rerender } = render(<CameraTile camera={camera} onOpen={onOpen} />);
+    expect(screen.getByRole('button', { name: /Privacy on/ })).toBeDisabled();
+    expect(screen.queryByText(/Online/)).toBeNull();
+    rerender(
+      <CameraTile camera={{ ...camera, enabled: false }} onOpen={onOpen} />,
+    );
+    expect(screen.getByRole('button', { name: /Disabled/ })).toBeDisabled();
+    expect(screen.queryByText(/Offline/)).toBeNull();
+    rerender(<CameraTile camera={baseCamera} onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole('button', { name: /Ready/ }));
+    expect(onOpen).toHaveBeenCalledWith(baseCamera);
+  });
+
   it('offers Remove when the viewer paired this camera themselves', () => {
     const onDelete = vi.fn();
     render(
