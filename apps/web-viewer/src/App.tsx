@@ -1863,7 +1863,10 @@ function AppShell() {
                     : `${attentionCount} cameras need attention`;
                 const attentionDesc =
                   attentionCount === 1
-                    ? cameraStatus(attentionCamera!).explanation
+                    ? cameraStatus(
+                        attentionCamera!,
+                        isLocalBrowserCamera(attentionCamera!.deviceId),
+                      ).explanation
                     : attentionCount <= 4
                       ? attentionCameras
                           .map(

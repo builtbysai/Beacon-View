@@ -6,7 +6,7 @@ export interface CameraAvailability {
   streaming: boolean;
 }
 
-export function cameraStatus(camera: CameraAvailability) {
+export function cameraStatus(camera: CameraAvailability, localBrowser = false) {
   if (camera.credentialRevoked)
     return {
       label: 'Pair again',
@@ -36,10 +36,12 @@ export function cameraStatus(camera: CameraAvailability) {
   if (!camera.online)
     return {
       label: 'Offline',
-      hint: 'Check connection',
+      hint: localBrowser ? 'Resume here' : 'Check connection',
       tone: 'offline',
       available: false,
-      explanation: 'Check the camera’s power and internet connection.',
+      explanation: localBrowser
+        ? 'Open Camera Mode on this browser to start the camera again.'
+        : 'Check the camera’s power and internet connection.',
     };
   if (camera.streaming)
     return {

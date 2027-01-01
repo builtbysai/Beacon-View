@@ -50,7 +50,7 @@ export function CameraTile({
   previewOnHover?: boolean;
   conciseStatus?: boolean;
 }) {
-  const state = cameraStatus(camera);
+  const state = cameraStatus(camera, Boolean(onContinueCamera));
   const [renaming, setRenaming] = useState(false);
   const { previewing, startHover, endHover } = useHoverPreview(
     camera.id,

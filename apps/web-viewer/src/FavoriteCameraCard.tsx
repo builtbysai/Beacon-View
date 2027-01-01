@@ -49,7 +49,7 @@ export function FavoriteCameraCard({
   onRemoveFavorite: (deviceId: string) => void;
   onContinueCamera?: () => void;
 }) {
-  const state = cameraStatus(camera);
+  const state = cameraStatus(camera, Boolean(onContinueCamera));
   const lastSeen = relativeLastSeen(camera.lastSeenAt);
   const { previewing, startHover, endHover } = useHoverPreview(
     camera.id,
