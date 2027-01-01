@@ -7,6 +7,7 @@ import { registerAccountRecoveryRoutes } from './account-recovery-routes.js';
 import { registerAccountRoutes } from './account-routes.js';
 import { registerActivityRoutes } from './activity-routes.js';
 import { registerAuthenticationRoutes } from './authentication-routes.js';
+import { registerPasskeyRoutes } from './passkey-routes.js';
 import { registerCameraManagementRoutes } from './camera-management-routes.js';
 import type { AppConfig } from './config.js';
 import { registerDeviceRuntimeRoutes } from './device-runtime-routes.js';
@@ -66,6 +67,7 @@ export function buildApp(
           'req.headers.cookie',
           'req.body.password',
           'req.body.pairingCode',
+          'req.body.nextCredential',
           'req.body.token',
           'req.body.fid',
           'req.body.subscription',
@@ -96,11 +98,24 @@ export function buildApp(
     store,
     suppliedHouseholdEvents,
   );
-  const signaling = registerSignaling(app, config, store, householdEvents);
+  const signaling = registerSignaling(
+    app,
+    config,
+    store,
+    limiter,
+    householdEvents,
+  );
   app.addHook('onClose', async () => store.close());
   app.addHook('onClose', () => limiter.close());
   registerServiceRoutes(app, config, store, limiter);
   registerAuthenticationRoutes(app, {
+    auth: sessionAuth,
+    config,
+    limiter,
+    store,
+    tell,
+  });
+  registerPasskeyRoutes(app, {
     auth: sessionAuth,
     config,
     limiter,
@@ -157,6 +172,7 @@ export function buildApp(
   registerDeviceRuntimeRoutes(app, {
     auth: sessionAuth,
     householdEvents,
+    limiter,
     signaling,
     store,
   });

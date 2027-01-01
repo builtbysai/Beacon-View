@@ -59,7 +59,7 @@ describe('GET /api/capabilities', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      auth: { google: false },
+      auth: { google: false, passkeys: false },
       contact: false,
       googleDrive: false,
       notifications: { firebase: false, webPush: false },
@@ -102,6 +102,36 @@ describe('GET /api/capabilities', () => {
   });
 });
 
+describe('Passkey deployment safety', () => {
+  it('leaves passkey routes absent unless explicitly enabled', async () => {
+    const app = buildApp(config);
+    apps.add(app);
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/passkeys/options',
+      headers: { origin: config.WEB_ORIGIN },
+      payload: {},
+    });
+    expect(response.statusCode).toBe(404);
+  });
+  it('requires an exact local test or secure canonical production origin', () => {
+    const env = {
+      NODE_ENV: 'test',
+      DATABASE_URL: config.DATABASE_URL,
+      TURN_SHARED_SECRET: config.TURN_SHARED_SECRET,
+      ALLOW_INSECURE_LOCAL_DEV: 'true',
+      PASSKEYS_ENABLED: 'true',
+      WEB_ORIGIN: 'http://localhost:5173',
+    };
+    expect(parseConfig(env).PASSKEYS_ENABLED).toBe(true);
+    expect(() =>
+      parseConfig({ ...env, WEB_ORIGIN: 'http://example.test' }),
+    ).toThrow(/Passkeys require/);
+    expect(() =>
+      parseConfig({ ...env, WEB_ORIGIN: 'https://beacon.example.test/path' }),
+    ).toThrow(/Passkeys require/);
+  });
+});
 describe('GET /ready', () => {
   it('reports ready only after the store accepts a database probe', async () => {
     const app = buildApp(config, {

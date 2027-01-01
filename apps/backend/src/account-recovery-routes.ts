@@ -68,7 +68,7 @@ export function registerAccountRecoveryRoutes(
     if (!parsed.success)
       return reply.code(400).send({ error: 'Invalid password reset request' });
     // Password reset must never hand the raw token back over HTTP the way
-    // household invitations can — the caller here has proven nothing, not
+    // household invitations can â€” the caller here has proven nothing, not
     // even that they own the target email. If email delivery is not
     // configured, fail closed uniformly (before any user lookup) rather
     // than ever falling back to returning the token in the response.
@@ -272,7 +272,13 @@ export function registerAccountRecoveryRoutes(
   app.post('/api/account/reauth', async (request, reply) => {
     const session = await auth.authenticateStateChange(request, reply);
     if (!session) return;
-    if (!limiter.take(`reauth:${session.id}`, 5, FIFTEEN_MINUTES))
+    // Existing per-session protection is retained. Additional authenticated
+    // user and source budgets prevent repeated checks across signed-in sessions.
+    if (
+      !limiter.take(`reauth-ip:${request.ip}`, 30, FIFTEEN_MINUTES) ||
+      !limiter.take(`reauth:${session.id}`, 5, FIFTEEN_MINUTES) ||
+      !limiter.take(`reauth-user:${session.userId}`, 10, FIFTEEN_MINUTES)
+    )
       return reply.code(429).send({ error: 'Too many requests' });
     const parsed = reauthenticationSchema.safeParse(request.body);
     if (!parsed.success)

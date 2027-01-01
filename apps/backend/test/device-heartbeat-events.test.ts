@@ -3,11 +3,17 @@ import { afterAll, afterEach, expect, it, vi } from 'vitest';
 
 import { registerDeviceRuntimeRoutes } from '../src/device-runtime-routes.js';
 import type { HouseholdEventHub } from '../src/household-events.js';
+import { RateLimiter } from '../src/rate-limit.js';
 import type { SessionAuth } from '../src/session-auth.js';
 import type { SignalingHub } from '../src/signaling.js';
 import type { MilestoneStore } from '../src/store.js';
 
 const app = Fastify();
+const limiter = new RateLimiter();
+app.addHook('onClose', () => {
+  limiter.close();
+  return Promise.resolve();
+});
 const publish = vi.fn();
 const identity = {
   cameraId: 'source-db-id',
@@ -23,6 +29,7 @@ const identity = {
 const findDeviceByCredential = vi.fn().mockResolvedValue(identity);
 const recordDeviceRecoveredIfOffline = vi.fn().mockResolvedValue(false);
 registerDeviceRuntimeRoutes(app, {
+  limiter,
   auth: {} as SessionAuth,
   householdEvents: { publish } as unknown as HouseholdEventHub,
   signaling: {} as SignalingHub,
@@ -80,4 +87,24 @@ it('broadcasts a device health change', async () => {
   });
   expect((await heartbeat()).statusCode).toBe(204);
   expect(publish).toHaveBeenCalledTimes(1);
+});
+
+it('broadcasts when a reported snapshot stops reporting a sensor', async () => {
+  findDeviceByCredential.mockResolvedValueOnce({
+    ...identity,
+    thermalStatus: 'severe',
+  });
+  expect((await heartbeat()).statusCode).toBe(204);
+  expect(publish).toHaveBeenCalledTimes(1);
+});
+
+it('does not treat an empty presence heartbeat as a new health snapshot', async () => {
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/device/heartbeat',
+    headers: { authorization: 'Bearer device-test-token' },
+    payload: {},
+  });
+  expect(response.statusCode).toBe(204);
+  expect(publish).not.toHaveBeenCalled();
 });

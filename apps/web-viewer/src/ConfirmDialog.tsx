@@ -15,6 +15,8 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = true,
   busy = false,
+  confirmDisabled = false,
+  showConfirm = true,
   onConfirm,
   onCancel,
 }: {
@@ -24,6 +26,8 @@ export function ConfirmDialog({
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
+  showConfirm?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -48,14 +52,16 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <button
-            className={`btn ${destructive ? 'danger' : 'primary'}`}
-            disabled={busy}
-            onClick={onConfirm}
-            type="button"
-          >
-            {busy ? 'Working…' : confirmLabel}
-          </button>
+          {showConfirm && (
+            <button
+              className={`btn ${destructive ? 'danger' : 'primary'}`}
+              disabled={busy || confirmDisabled}
+              onClick={onConfirm}
+              type="button"
+            >
+              {busy ? 'Working…' : confirmLabel}
+            </button>
+          )}
         </div>
       </section>
     </ModalDialog>

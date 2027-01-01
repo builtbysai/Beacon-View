@@ -164,7 +164,7 @@ internal fun PairingScreen(
             )
             Button(enabled = !busy, onClick = onScan, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.QrCodeScanner, null, modifier = Modifier.size(20.dp))
-                Text("Scan and connect", modifier = Modifier.padding(start = 8.dp))
+                Text("Scan code", modifier = Modifier.padding(start = 8.dp))
                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, modifier = Modifier.padding(start = 8.dp).size(18.dp))
             }
             Row(

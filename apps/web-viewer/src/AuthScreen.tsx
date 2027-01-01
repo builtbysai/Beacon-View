@@ -2,6 +2,7 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { androidApp, isAndroidApp } from './android-shell';
 import { ApiError, request } from './api';
 import { Icon } from './Icon';
+import { supportsPasskeys } from './passkeys';
 import { PublicHeader } from './PublicHeader';
 import './AuthScreen.css';
 
@@ -11,6 +12,8 @@ export function AuthScreen({
   error,
   notice = '',
   googleAvailable = true,
+  passkeysAvailable = false,
+  onPasskey,
   onSubmit,
   onMode,
 }: {
@@ -20,6 +23,8 @@ export function AuthScreen({
   /** A non-error message, such as "check your email" after sign-up. */
   notice?: string;
   googleAvailable?: boolean;
+  passkeysAvailable?: boolean;
+  onPasskey?: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onMode: () => void;
 }) {
@@ -235,6 +240,16 @@ export function AuthScreen({
                   <span className="google" aria-disabled="true">
                     <span className="g">G</span>Google sign-in unavailable
                   </span>
+                )}
+                {passkeysAvailable && onPasskey && supportsPasskeys() && (
+                  <button
+                    className="google passkey-option"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onPasskey}
+                  >
+                    Sign in with a passkey
+                  </button>
                 )}
                 <p className="switch">
                   New to Beacon?{' '}
