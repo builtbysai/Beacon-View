@@ -29,6 +29,49 @@ function renderNotificationSettings() {
 }
 
 describe('NotificationSettings', () => {
+  it('uses saved overnight hours through repeated local minutes and invalid edits', async () => {
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.parse('2026-11-01T05:00Z'));
+    try {
+      vi.mocked(request).mockResolvedValueOnce({
+        preferences: [
+          {
+            deviceId: 'hall',
+            deviceName: 'Hall',
+            motionEnabled: false,
+            offlineEnabled: true,
+            quietHours: {
+              start: '22:00',
+              end: '01:30',
+              timeZone: 'America/New_York',
+            },
+          },
+        ],
+      });
+      renderNotificationSettings();
+      const start = await screen.findByLabelText('Quiet hours start for Hall');
+      fireEvent.change(start, { target: { value: '01:30' } });
+      expect(screen.getByRole('alert')).toBeVisible();
+      for (const [time, status] of [
+        ['05:00', 'Quiet now'],
+        ['05:30', 'Outside quiet hours'],
+        ['06:00', 'Quiet now'],
+        ['06:30', 'Outside quiet hours'],
+        ['02:00', 'Quiet now'],
+      ] as const) {
+        clock.mockReturnValue(Date.parse(`2026-11-01T${time}Z`));
+        fireEvent.focus(window);
+        expect(
+          screen.getByText(/Motion alerts off. Saved: 22:00/),
+        ).toHaveTextContent(status);
+      }
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('refreshes an expired snooze on browser focus without enabling alerts or sending a mutation', async () => {
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
@@ -259,7 +302,7 @@ describe('NotificationSettings', () => {
       deviceName: 'Hallway camera',
       motionEnabled: false,
       offlineEnabled: false,
-      quietHours: null,
+      quietHours: { start: '22:00', end: '07:00', timeZone: 'UTC' },
     };
     let finishFirst: ((value: { preference: typeof base }) => void) | undefined;
     const requests: string[] = [];
@@ -275,7 +318,7 @@ describe('NotificationSettings', () => {
       const updated = JSON.parse(body) as {
         motionEnabled: boolean;
         offlineEnabled: boolean;
-        quietHours: null;
+        quietHours: typeof base.quietHours;
       };
       return Promise.resolve({ preference: { ...base, ...updated } });
     });
@@ -286,18 +329,27 @@ describe('NotificationSettings', () => {
     const offline = screen.getByRole('switch', {
       name: 'Camera problem alerts for Hallway camera',
     });
-    fireEvent.click(motion);
+    fireEvent.change(
+      screen.getByLabelText('Quiet hours start for Hallway camera'),
+      { target: { value: '21:00' } },
+    );
     fireEvent.click(offline);
     await waitFor(() => expect(requests).toHaveLength(1));
-    expect(motion).toBeChecked();
+    expect(screen.getByText(/Saved: 22:00/)).toBeVisible();
     expect(offline).toBeChecked();
-    finishFirst!({ preference: { ...base, motionEnabled: true } });
+    finishFirst!({
+      preference: {
+        ...base,
+        quietHours: { ...base.quietHours, start: '21:00' },
+      },
+    });
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(JSON.parse(requests[1]!)).toMatchObject({
-      motionEnabled: true,
+      motionEnabled: false,
       offlineEnabled: true,
     });
-    expect(motion).toBeChecked();
+    expect(await screen.findByText(/Saved: 21:00/)).toBeVisible();
+    expect(motion).not.toBeChecked();
     expect(offline).toBeChecked();
   });
 
@@ -378,8 +430,10 @@ describe('NotificationSettings', () => {
       screen.getByLabelText('Quiet hours end for Hallway camera'),
     ).toHaveValue('07:00');
     expect(
-      screen.getByText(
-        `Time zone: ${savedQuietHours!.timeZone.replace(/_/g, ' ')}`,
+      screen.getByText((value) =>
+        value.includes(
+          `Saved: 23:30–07:00 overnight · ${savedQuietHours!.timeZone.replace(/_/g, ' ')}`,
+        ),
       ),
     ).toBeVisible();
   });
