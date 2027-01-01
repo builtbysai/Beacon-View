@@ -319,7 +319,7 @@ it('stops at a repeated cursor without playing another clip', async () => {
   expect(playback.load).not.toHaveBeenCalled();
 });
 
-it('cancels a pending download before making a local playback URL', async () => {
+it('keeps retry focus and cancels pending playback before making a local URL', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue(
@@ -340,6 +340,7 @@ it('cancels a pending download before making a local playback URL', async () => 
     ),
   );
   let resolve!: (b: Blob) => void;
+  playback.load.mockRejectedValueOnce(new Error('Unavailable'));
   playback.load.mockReturnValueOnce(
     new Promise((done) => {
       resolve = done;
@@ -355,8 +356,13 @@ it('cancels a pending download before making a local playback URL', async () => 
   const dialog = within(screen.getByRole('dialog', { name: 'Fixture' }));
   expect(dialog.getByText(/1:01/)).toBeVisible();
   expect(dialog.getByRole('button', { name: 'Share clip' })).toBeDisabled();
-  const signal = playback.load.mock.calls[0]![1] as AbortSignal;
-  fireEvent.click(dialog.getByRole('button', { name: 'Close clip' }));
+  const retry = await dialog.findByRole('button', { name: 'Retry playback' });
+  retry.focus();
+  fireEvent.click(retry);
+  const close = dialog.getByRole('button', { name: 'Close clip' });
+  expect(close).toHaveFocus();
+  const signal = playback.load.mock.calls[1]![1] as AbortSignal;
+  fireEvent.click(close);
   expect(signal.aborted).toBe(true);
   await act(async () => {
     resolve(new Blob(['synthetic']));

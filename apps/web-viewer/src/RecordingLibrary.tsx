@@ -200,6 +200,7 @@ export function RecordingLibrary({
   const urlRef = useRef<string | null>(null);
   // A disabled Play button loses focus before the dialog mounts.
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const closeClipRef = useRef<HTMLButtonElement>(null);
   const highlightRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
@@ -925,6 +926,7 @@ export function RecordingLibrary({
               <h2 id="clip-heading">{playback.clip.cameraName}</h2>
               <button
                 className="btn secondary"
+                ref={closeClipRef}
                 onClick={closePlayback}
                 type="button"
               >
@@ -950,7 +952,10 @@ export function RecordingLibrary({
                 <button
                   type="button"
                   className="btn secondary"
-                  onClick={() => void play(playback.clip)}
+                  onClick={() => {
+                    closeClipRef.current?.focus();
+                    void play(playback.clip);
+                  }}
                 >
                   Retry playback
                 </button>
