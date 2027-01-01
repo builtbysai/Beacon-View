@@ -1,3 +1,4 @@
+import type { MailPreferences } from './store-contract.js';
 import { Pool } from 'pg';
 import {
   type CameraMotionSettings,
@@ -523,12 +524,17 @@ export class PostgresStore implements MilestoneStore {
     return this.notices.find(userId, id);
   }
 
-  async optionalMail(userId: string): Promise<boolean> {
-    return this.notices.optionalMail(userId);
+  async mailPreferences(userId: string): Promise<MailPreferences> {
+    return this.notices.mailPreferences(userId);
   }
 
-  async setOptionalMail(userId: string, optional: boolean): Promise<void> {
-    await this.notices.setOptionalMail(userId, optional);
+  async setMailPreferences(
+    userId: string,
+    patch:
+      | { [K in keyof MailPreferences]?: boolean | undefined }
+      | { optional: boolean },
+  ): Promise<void> {
+    await this.notices.setMailPreferences(userId, patch);
   }
 
   async accountTimeZone(userId: string): Promise<string | null> {

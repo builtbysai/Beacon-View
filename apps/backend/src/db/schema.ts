@@ -40,8 +40,14 @@ export const users = pgTable(
     googleSubject: text('google_subject'),
     avatarUrl: text('avatar_url'),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
-    /** Whether emails that are not about signing in are wanted (ADR 0126). */
+    /** Legacy household default for categories without an override. */
     optionalMail: boolean('optional_mail').notNull().default(true),
+    cameraAddedMail: boolean('camera_added_mail'),
+    cameraRemovedMail: boolean('camera_removed_mail'),
+    memberRemovedMail: boolean('member_removed_mail'),
+    guestLinkMail: boolean('guest_link_mail'),
+    driveReminders: boolean('drive_reminders').notNull().default(true),
+    driveRestored: boolean('drive_restored').notNull().default(true),
     ...timestamps,
   },
   (table) => [

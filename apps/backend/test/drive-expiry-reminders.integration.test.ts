@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  sendDriveConfirmation,
   DRIVE_MAX_REMINDERS,
   DRIVE_REMINDER_GAP_MS,
   runDriveExpirySweep,
@@ -62,6 +63,16 @@ describe.skipIf(!store)('Google Drive expiry reminders (ADR 0116)', () => {
     const send = vi.fn().mockResolvedValue(undefined);
     const start = new Date('2026-10-12T12:00:00Z');
 
+    await store!.setMailPreferences(owner.id, { driveReminders: false });
+    expect(
+      await runDriveExpirySweep(store!, health, config, logger, start, send),
+    ).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+    expect(await store!.googleDriveReminded(owner.id)).toBe(false);
+    await store!.setMailPreferences(owner.id, {
+      driveReminders: true,
+      driveRestored: false,
+    });
     expect(
       await runDriveExpirySweep(store!, health, config, logger, start, send),
     ).toBe(1);
@@ -82,6 +93,18 @@ describe.skipIf(!store)('Google Drive expiry reminders (ADR 0116)', () => {
       await runDriveExpirySweep(store!, health, config, logger, soon, send),
     ).toBe(0);
 
+    await store!.setMailPreferences(owner.id, { driveReminders: false });
+    expect(
+      await runDriveExpirySweep(
+        store!,
+        health,
+        config,
+        logger,
+        new Date(start.getTime() + DRIVE_REMINDER_GAP_MS),
+        send,
+      ),
+    ).toBe(0);
+    await store!.setMailPreferences(owner.id, { driveReminders: true });
     let at = start;
     let total = 1;
     for (let round = 0; round < DRIVE_MAX_REMINDERS + 2; round++) {
@@ -121,6 +144,33 @@ describe.skipIf(!store)('Google Drive expiry reminders (ADR 0116)', () => {
     expect(
       await runDriveExpirySweep(store!, health, config, logger, now, working),
     ).toBe(1);
+
+    const confirmation = vi.fn().mockResolvedValue(undefined);
+    await store!.setMailPreferences(owner.id, { driveRestored: false });
+    await sendDriveConfirmation(
+      store!,
+      config,
+      owner.id,
+      'drive-retry@example.com',
+      confirmation,
+    );
+    expect(confirmation).not.toHaveBeenCalled();
+    await store!.setMailPreferences(owner.id, {
+      driveRestored: true,
+      driveReminders: false,
+    });
+    await sendDriveConfirmation(
+      store!,
+      config,
+      owner.id,
+      'drive-retry@example.com',
+      confirmation,
+    );
+    expect(confirmation).toHaveBeenCalledWith(
+      config,
+      expect.objectContaining({ subject: 'Clips are being saved again' }),
+    );
+    await store!.setMailPreferences(owner.id, { driveReminders: true });
 
     // Reconnecting clears the expiry and the reminder history.
     await store!.saveGoogleDriveConnection({
