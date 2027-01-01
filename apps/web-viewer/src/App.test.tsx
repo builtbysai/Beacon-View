@@ -7,9 +7,28 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { App } from './App';
+
+beforeAll(async () => {
+  // Keep cold Vite transforms outside the DOM query deadlines. App still
+  // renders the real lazy screens through Suspense.
+  await Promise.all([
+    import('./CameraBrowser'),
+    import('./FavoriteCameraCard'),
+    import('./BrowserCameraMode'),
+    import('./SettingsPage'),
+  ]);
+});
 
 beforeEach(() => {
   // Most tests exercise post-splash behavior; the splash itself has its own
@@ -92,7 +111,10 @@ describe('App', () => {
       return Promise.resolve(response({}));
     });
     vi.stubGlobal('fetch', fetch);
-    render(<App />);
+    await act(async () => {
+      render(<App />);
+      await Promise.resolve();
+    });
     await screen.findByRole('button', { name: /View live: Initial camera/ });
     list = [{ ...camera, deviceName: 'Stale camera' }];
     delayNext = true;
@@ -179,17 +201,19 @@ describe('App', () => {
           ),
         ),
       );
-      render(<App />);
+      await act(async () => {
+        render(<App />);
+        await Promise.resolve();
+      });
       await screen.findByRole('button', {
         name: /View live: Old household camera/,
       });
       household = 'new';
-      if (source === 'focus') fireEvent(window, new Event('focus'));
-      else
-        await act(async () => {
-          TestSocket.instance?.onclose?.({ code: 4002 } as CloseEvent);
-          await Promise.resolve();
-        });
+      await act(async () => {
+        if (source === 'focus') fireEvent(window, new Event('focus'));
+        else TestSocket.instance?.onclose?.({ code: 4002 } as CloseEvent);
+        await Promise.resolve();
+      });
       await screen.findByRole('button', {
         name: /View live: New household camera/,
       });
@@ -587,7 +611,13 @@ describe('App', () => {
     ).toBeVisible();
     window.history.pushState({}, '', '/');
     fireEvent(window, new PopStateEvent('popstate'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Setup guide' }));
+    const setupGuide = await screen.findByRole('button', {
+      name: 'Setup guide',
+    });
+    await act(async () => {
+      fireEvent.click(setupGuide);
+      await Promise.resolve();
+    });
     expect(window.location.pathname).toBe('/settings');
     expect(window.location.search).toBe('?section=household');
     expect(await screen.findByText('Device setup guide')).toBeVisible();
@@ -971,7 +1001,12 @@ describe('App', () => {
         }),
       ),
     );
-    render(<App />);
+    // This fixture resolves its initial requests immediately. Flush the React
+    // updates before querying the real, lazily loaded favorites screen.
+    await act(async () => {
+      render(<App />);
+      await Promise.resolve();
+    });
     const open = await screen.findByRole('button', {
       name: /View live: Hallway phone/,
     });
