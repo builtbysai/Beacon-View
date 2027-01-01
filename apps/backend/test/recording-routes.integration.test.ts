@@ -800,22 +800,28 @@ describe.skipIf(!app || !store)('recording routes', () => {
     });
     expect(hiddenThumbnail.statusCode).toBe(404);
     // Hold one provider response until a concurrent retry has finalized.
-    const started = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    let markStarted!: () => void;
+    let releaseProvider!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
     vi.mocked(drive.deleteDriveRecordingFile).mockImplementationOnce(
       async () => {
-        started.resolve();
-        await release.promise;
+        markStarted();
+        await release;
       },
     );
     const overlapping = requestDeletion().then(
       (response) => response.statusCode,
     );
-    await started.promise;
+    await started;
     try {
       expect((await requestDeletion()).statusCode).toBe(204);
     } finally {
-      release.resolve();
+      releaseProvider();
     }
     expect(await overlapping).toBe(204);
     const audit = await store!.pool.query(
