@@ -22,7 +22,7 @@ class CameraSocket {
     CameraSocket.instances.push(this);
   }
   close() {}
-  send() {}
+  send = vi.fn();
 }
 
 class FakeMediaRecorder {
@@ -257,7 +257,19 @@ describe('BrowserCameraMode', () => {
     expect(localStorage.getItem('beacon_browser_camera_device_id')).toBe(
       'local-device',
     );
+    const producerSocket = CameraSocket.instances.at(-1)!;
+    act(() => {
+      producerSocket.onmessage?.({
+        data: JSON.stringify({
+          type: 'device-ready',
+          supportsCameraStop: true,
+        }),
+      } as MessageEvent);
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Stop Camera Mode' }));
+    expect(producerSocket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: 'device-stopped' }),
+    );
     view.unmount();
 
     render(<BrowserCameraMode standalone onBack={() => undefined} />);

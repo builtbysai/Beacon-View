@@ -149,6 +149,7 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
       Authorization: `Bearer ${deviceCredential}`,
     });
     expect(await nextMessage(device, 'device ready')).toEqual({
+      supportsCameraStop: true,
       type: 'device-ready',
     });
 
@@ -320,6 +321,31 @@ describe.skipIf(!app || !store)('authorized WebSocket signaling', () => {
           expect(
             Number(user.split(':')[0]) * 1000 - Date.now(),
           ).toBeGreaterThan(30000);
+
+        const denied = nextMessage(viewer, 'viewer cannot stop a camera');
+        viewer.send(JSON.stringify({ type: 'device-stopped' }));
+        expect(await denied).toEqual({
+          type: 'error',
+          code: 'invalid_message',
+        });
+        const ended = nextMessage(viewer, 'camera stopped sharing');
+        device.send(JSON.stringify({ type: 'device-stopped' }));
+        expect(await ended).toEqual({
+          type: 'peer-left',
+          connectionId: ready.connectionId,
+          code: 'camera_stopped',
+        });
+
+        const retry = connect(`role=viewer&cameraId=${cameraId}`, {
+          Cookie: 'beacon_session=' + token,
+          Origin: config!.WEB_ORIGIN,
+        });
+        const [notice, close] = await Promise.all([
+          nextMessage(retry, 'recent confirmed stop'),
+          nextClose(retry),
+        ]);
+        expect(notice).toEqual({ type: 'error', code: 'camera_stopped' });
+        expect(close).toBe(4004);
       } finally {
         viewer.close();
       }
