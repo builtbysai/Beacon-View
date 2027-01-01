@@ -114,3 +114,38 @@ internal fun currentClipCapability(
 ): Boolean? = outcome?.takeIf {
     authorized && generation == currentGeneration && revision == currentRevision
 }
+
+// Main-thread binding decisions. Only the analyzer writes the completion time.
+// A new window isolates late analysis from a previous camera configuration.
+internal class IdleAnalysisHealth {
+    private class Window(val revision: Long, now: Long) {
+        @Volatile var completedAt = now
+    }
+
+    enum class Action { Wait, RebindStandard, Fail }
+
+    @Volatile private var window: Window? = null
+    var standard = false
+        private set
+
+    fun bound(revision: Long, now: Long) {
+        window = Window(revision, now)
+    }
+
+    fun cancel() {
+        window = null
+    }
+
+    fun completed(revision: Long, now: Long) {
+        window?.takeIf { it.revision == revision }?.completedAt = now
+    }
+
+    fun check(revision: Long, now: Long): Action? {
+        val current = window?.takeIf { it.revision == revision } ?: return null
+        if (now - current.completedAt < 3_000L) return Action.Wait
+        cancel()
+        if (standard) return Action.Fail
+        standard = true
+        return Action.RebindStandard
+    }
+}

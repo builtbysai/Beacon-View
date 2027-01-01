@@ -708,6 +708,7 @@ internal fun cameraRuntimeLabel(runtime: CameraRuntimeState): String =
     when {
         runtime.privacyMode -> "PRIVACY ON"
         runtime.energyLabel == "Cooling: paused" -> runtime.energyLabel
+        runtime.sourceLifecycle == CameraSourceLifecycle.Disabled -> "CAMERA OFF"
         runtime.recordingActive -> "RECORDING"
         runtime.energyLabel == "Heat limited" -> runtime.energyLabel
         runtime.activeViewers > 0 -> "LIVE"
@@ -720,6 +721,7 @@ internal fun cameraRuntimeLabel(runtime: CameraRuntimeState): String =
 private fun cameraRuntimeColor(runtime: CameraRuntimeState): Color =
     when {
         runtime.privacyMode -> BeaconPrivacy
+        runtime.sourceLifecycle == CameraSourceLifecycle.Disabled -> BeaconOffline
         runtime.recordingActive -> BeaconLive
         runtime.activeViewers > 0 -> BeaconLive
         runtime.device == DeviceLifecycle.Idle || runtime.device == DeviceLifecycle.Online -> BeaconOnline

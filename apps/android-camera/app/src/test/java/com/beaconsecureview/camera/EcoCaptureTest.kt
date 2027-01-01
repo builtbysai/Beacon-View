@@ -6,6 +6,25 @@ import kotlin.test.assertNull
 
 class EcoCaptureTest {
     @Test
+    fun idleTimeoutAllowsOneStandardAttemptAndIgnoresLateWork() {
+        val health = IdleAnalysisHealth()
+        assertNull(health.check(0, 9000))
+        health.bound(1, 0)
+        assertEquals(IdleAnalysisHealth.Action.Wait, health.check(1, 2999))
+        health.completed(1, 2900)
+        assertEquals(IdleAnalysisHealth.Action.Wait, health.check(1, 3000))
+        assertEquals(IdleAnalysisHealth.Action.RebindStandard, health.check(1, 5900))
+        assertEquals(true, health.standard)
+        assertNull(health.check(1, 6000))
+        health.bound(2, 6000)
+        health.completed(1, 8900)
+        assertEquals(IdleAnalysisHealth.Action.Fail, health.check(2, 9000))
+        health.bound(3, 10000)
+        health.cancel()
+        assertNull(health.check(3, 13000))
+    }
+
+    @Test
     fun idleOrStaleBindingPreservesCapabilityUntilActiveResult() {
         assertNull(currentClipCapability(1, 1, 1, 1, true, null))
         assertEquals(true, currentClipCapability(1, 1, 2, 2, true, true))
