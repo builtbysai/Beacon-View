@@ -177,7 +177,7 @@ describe('LiveVideo', () => {
     );
     try {
       const socket = FakeWebSocket.instances[0]!;
-      await act(async () => {
+      act(() => {
         socket.message({
           type: 'ready',
           connectionId: 'current',
@@ -224,7 +224,7 @@ describe('LiveVideo', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(FakeWebSocket.instances).toHaveLength(2);
       const next = FakeWebSocket.instances[1]!;
-      await act(async () => {
+      act(() => {
         next.message({
           type: 'ready',
           connectionId: 'fresh',

@@ -258,7 +258,7 @@ describe('BrowserCameraMode', () => {
       'local-device',
     );
     const producerSocket = CameraSocket.instances.at(-1)!;
-    await act(async () => {
+    act(() => {
       producerSocket.onmessage?.({
         data: JSON.stringify({
           type: 'device-ready',
