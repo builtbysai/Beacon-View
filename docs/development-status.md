@@ -1,6 +1,6 @@
 # Development status
 
-Latest web development validation: November 2, 2026. Earlier backend/Android/build records below are from November 1; re-run relevant checks after future changes.
+See the [active roadmap](roadmap.md) for the January 1, 2027, 03:30 ET production snapshot and candidate gates. The November 2 web validation and November 1 backend, Android and build records below are historical.
 
 ## Recording and sharing event details
 
