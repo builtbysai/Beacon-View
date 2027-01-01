@@ -72,6 +72,17 @@ describe('merged Activity feeds', () => {
     expect(completeThroughEvents(events, feeds(false, false))).toHaveLength(2);
   });
 
+  it('keeps the valid motion cutoff despite an impossible date', () => {
+    const events = [
+      motion('boundary', 10),
+      { ...motion('bad', 9), occurredAt: '2026-02-30T09:00:00Z' },
+      system('older', 8),
+    ];
+    expect(
+      completeThroughEvents(events, feeds(true, false)).map((e) => e.id),
+    ).toEqual(['boundary']);
+  });
+
   it('uses the newest limit when both feeds have more', () => {
     const events = [
       motion('m1', 12),
