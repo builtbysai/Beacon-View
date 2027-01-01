@@ -381,3 +381,14 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+
+.settings-card .mail-choice {
+  flex-wrap: nowrap;
+  cursor: pointer;
+  padding-block: var(--space-3);
+}
+
+.mail-choice .settings-row-identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

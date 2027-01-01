@@ -191,6 +191,14 @@ export interface NewNotice {
   detail: string[];
   browser: string | null;
 }
+export interface MailPreferences {
+  'camera-added': boolean;
+  'camera-removed': boolean;
+  'member-removed': boolean;
+  'guest-link': boolean;
+  driveReminders: boolean;
+  driveRestored: boolean;
+}
 export interface SavedNotice {
   id: string;
   at: Date;
@@ -639,8 +647,13 @@ export interface MilestoneStore {
   googleDriveReminded(userId: string): Promise<boolean>;
   addAccountNotice(input: NewNotice): Promise<SavedNotice | null>;
   findAccountNotice(userId: string, id: string): Promise<AccountNotice | null>;
-  optionalMail(userId: string): Promise<boolean>;
-  setOptionalMail(userId: string, optional: boolean): Promise<void>;
+  mailPreferences(userId: string): Promise<MailPreferences>;
+  setMailPreferences(
+    userId: string,
+    patch:
+      | { [K in keyof MailPreferences]?: boolean | undefined }
+      | { optional: boolean },
+  ): Promise<void>;
   accountTimeZone(userId: string): Promise<string | null>;
   markGoogleDriveReminderSent(userId: string, now: Date): Promise<void>;
   notificationsConfigured(): boolean;

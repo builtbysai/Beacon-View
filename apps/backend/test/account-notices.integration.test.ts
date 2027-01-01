@@ -8,6 +8,7 @@ import {
   vi,
 } from 'vitest';
 
+import { createTell } from '../src/account-notices.js';
 import { buildApp } from '../src/app.js';
 import type { AppConfig } from '../src/config.js';
 import { PostgresStore } from '../src/store.js';
@@ -140,6 +141,71 @@ describe.skipIf(!app || !store)('emails about an account (ADR 0126)', () => {
       payload,
       url,
     });
+
+  it('applies independent choices only to the signed-in recipient and preserves legacy writes', async () => {
+    const owner = await registerVerified('owner@example.com');
+    const friend = await registerVerified('friend@example.com');
+    const url = '/api/account/mail';
+    const read = async (who: typeof owner): Promise<unknown> =>
+      (await app!.inject({ url, headers: { cookie: who.cookie } })).json();
+    for (const invalid of [
+      {},
+      { 'guest-link': 1 },
+      { optional: true, driveRestored: false },
+      { 'member-joined': false },
+    ]) {
+      expect((await post(url, invalid, owner, 'PUT')).statusCode).toBe(400);
+    }
+    await post(url, { optional: false }, owner, 'PUT');
+    await Promise.all([
+      post(url, { 'camera-added': true }, owner, 'PUT'),
+      post(url, { driveRestored: false }, owner, 'PUT'),
+    ]);
+    expect(await read(owner)).toEqual({
+      optional: false,
+      'camera-added': true,
+      'camera-removed': false,
+      'member-removed': false,
+      'guest-link': false,
+      driveRestored: false,
+      driveReminders: true,
+    });
+    expect(await read(friend)).toMatchObject({
+      optional: true,
+      driveRestored: true,
+    });
+    const user = await store!.findUserByEmail('owner@example.com');
+    const delivery = stubResend();
+    const tell = createTell(store!, config!, (error) => {
+      throw error;
+    });
+    for (const kind of [
+      'camera-added',
+      'camera-removed',
+      'member-removed',
+      'guest-link',
+    ] as const) {
+      await tell({ userId: user!.id }, kind);
+      const notice = await store!.addAccountNotice({
+        userId: user!.id,
+        kind,
+        detail: [],
+        browser: null,
+      });
+      expect(notice?.optionalMail).toBe(kind === 'camera-added');
+      expect(
+        await store!.findAccountNotice(user!.id, notice!.id),
+      ).toMatchObject({ kind });
+    }
+    expect(sent(delivery.calls).map((message) => message.subject)).toEqual([
+      'A camera was added to Beacon View',
+    ]);
+    await post(url, { optional: true }, owner, 'PUT');
+    expect(await read(owner)).toMatchObject({
+      optional: true,
+      driveRestored: false,
+    });
+  });
 
   it('reports a browser that never signed in before, once, and only to its own account', async () => {
     const owner = await registerVerified('owner@example.com');

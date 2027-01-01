@@ -1,61 +1,105 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { request } from './api';
-import { friendlyError } from './friendly-errors';
-import { SettingsRow } from './SettingsUI';
+import { SettingsCard } from './SettingsUI';
 import { Switch } from './Switch';
 
-/** Emails that are not about signing in. The rest always go out. */
+const labels = {
+  'camera-added': 'Camera added',
+  'camera-removed': 'Camera removed',
+  'member-removed': 'Household member removed',
+  'guest-link': 'Guest link created',
+  driveReminders: 'Google Drive reconnect reminders',
+  driveRestored: 'Google Drive connection restored',
+};
+type Category = keyof typeof labels;
+type Choices = Record<Category, boolean>;
+const categories = Object.keys(labels) as Category[];
+
 export function MailSettings() {
-  const [optional, setOptional] = useState<boolean | null>(null);
-  const [error, setError] = useState('');
+  const [choices, setChoices] = useState<Choices | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [errors, setErrors] = useState<Partial<Record<Category, boolean>>>({});
+  const confirmed = useRef<Choices | null>(null);
+  const pending = useRef(new Map<Category, Promise<void>>());
+  const active = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    void request<{ optional: boolean }>('/api/account/mail')
+    active.current = true;
+    let current = true;
+    void request<Choices>('/api/account/mail')
       .then((result) => {
-        if (active) setOptional(result.optional);
+        if (!current) return;
+        if (!categories.every((key) => typeof result[key] === 'boolean'))
+          throw new Error('Missing preferences');
+        confirmed.current = { ...result };
+        setChoices(result);
       })
       .catch(() => {
-        if (active) setError('This setting couldn’t be loaded.');
+        if (current) setLoadError(true);
       });
     return () => {
-      active = false;
+      current = false;
+      active.current = false;
     };
   }, []);
 
-  async function change(next: boolean) {
-    const before = optional;
-    setOptional(next);
-    setError('');
-    try {
-      await request('/api/account/mail', {
-        body: JSON.stringify({ optional: next }),
-        method: 'PUT',
-      });
-    } catch (caught) {
-      setOptional(before);
-      setError(friendlyError(caught, 'That wasn’t saved. Try again.'));
-    }
+  function change(key: Category, next: boolean) {
+    setChoices((previous) => previous && { ...previous, [key]: next });
+    setErrors((previous) => ({ ...previous, [key]: false }));
+    const prior = pending.current.get(key) ?? Promise.resolve();
+    const save = prior.then(async () => {
+      if (!active.current) return;
+      try {
+        await request('/api/account/mail', {
+          method: 'PUT',
+          body: JSON.stringify({ [key]: next }),
+        });
+        if (confirmed.current) confirmed.current[key] = next;
+      } catch {
+        if (pending.current.get(key) === save && active.current) {
+          const before = confirmed.current![key];
+          setChoices((previous) => previous && { ...previous, [key]: before });
+          setErrors((previous) => ({ ...previous, [key]: true }));
+        }
+      } finally {
+        if (pending.current.get(key) === save) pending.current.delete(key);
+      }
+    });
+    pending.current.set(key, save);
   }
 
   return (
-    <div className="settings-card">
-      <SettingsRow
-        title="Household emails"
-        description="When a camera is added or removed, someone is removed, or a guest link is made. Changes to how you sign in, and people joining, are always emailed."
-      >
-        <Switch
-          checked={optional ?? true}
-          disabled={optional === null}
-          label="Household emails"
-          onChange={(next) => void change(next)}
-        />
-      </SettingsRow>
-      {error && (
+    <SettingsCard
+      title="Email notifications"
+      description="We always email you about account security and new household members."
+    >
+      {loadError ? (
         <p role="alert" className="settings-card-inline-message">
-          {error}
+          Email settings could not be loaded.
+        </p>
+      ) : choices ? (
+        categories.map((key) => (
+          <label className="settings-row mail-choice" key={key}>
+            <span className="settings-row-identity">
+              <span>
+                <strong>{labels[key]}</strong>
+                {errors[key] && (
+                  <span role="alert">Could not save. Try again.</span>
+                )}
+              </span>
+            </span>
+            <Switch
+              checked={choices[key]}
+              label={labels[key]}
+              onChange={(next) => change(key, next)}
+            />
+          </label>
+        ))
+      ) : (
+        <p role="status" className="settings-card-inline-message">
+          Loading...
         </p>
       )}
-    </div>
+    </SettingsCard>
   );
 }

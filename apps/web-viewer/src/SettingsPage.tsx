@@ -340,7 +340,7 @@ export function SettingsPage({
           key={`notifications_${user.id}_${household.id}`}
           webPushAvailable={webPushAvailable}
         />
-        <MailSettings />
+        <MailSettings key={`mail_${user.id}_${household.id}`} />
       </>
     ),
     access: (
