@@ -1,8 +1,18 @@
 # Beacon View active roadmap
 
-## Production snapshot - January 1, 2027, 11:29 ET
+## Approved requirements awaiting implementation and qualification
 
-- **Live web** #273 at `4379d9d393d032a2b6010a4cbaf3fa621bccb794`. Exact main CI 53165006138 passed; deployment marker, public asset checksums, View/Remote readiness, View health, rollback image and unchanged API/PostgreSQL/TURN/backup timers verified. Per-camera desktop shortcut uses an authenticated web link, not a native installer update.
+Hans approved these opportunities January 1, 2027 at 15:45 ET. The deletion and offline outbox work is in progress; the items below are not release claims.
+
+- **P0 · Reliable clip deletion.** Immediately deny playback and revoke shares. Remove video, thumbnails and associated keys. Inject crashes and lost responses at every boundary and verify retries converge without touching unrelated files. Keep uncertain uploads inaccessible and visibly unresolved across restarts. Audit actor, time and outcome without secrets or media.
+- **P0 · Offline evidence and event outbox.** Require opt-in and visible authorized capture. Persist encrypted pending work across restart, enforce storage and age limits, and surface expiry or eviction. Reauthorize before replay, deduplicate retries and show pending until acknowledged. Verify privacy stops capture immediately, with no automatic hidden recording or cloud AI.
+- **P1 · Alert filtering and private previews.** Offer optional on-device person, vehicle and pet filters and separately opt-in private thumbnail push. Hide previews on locked screens by default. Verify no biometric identification or third-party media transfer. Measure missed and false alerts, battery and heat on older phones before enabling supported configurations.
+- **P1 · Household presence.** Default remote sensing off. Require individual opt-in to local home Wi-Fi or privacy-preserving geofencing without location history. Arm automatically only when every participating member is confidently away and at least one participates. Test offline, unknown and timed-out signals as unknown, never absent. Manual controls and privacy take precedence.
+- **P2 · Guest self-setup.** Place a discreet nontracking setup link at the natural end of guest and clip pages. Verify uninterrupted viewing without signup, popups, tracking parameters or disclosure of guest or clip tokens.
+
+## Production snapshot - January 1, 2027, 16:16 ET
+
+- **Live web** #276 at `89904cdcb3cedb57182b6e251d634e9bee0a23ff`. Exact main CI 53187436884 passed; deployment marker, public asset checksums, View/Remote readiness, View health, rollback image and unchanged API/PostgreSQL/TURN/backup timers verified. Per-camera desktop shortcut uses an authenticated web link, not a native installer update.
 - **Live API** #226 at `951796207326a86b2066ce3643dcb11cd1864524` remains the scoped granular email preferences backport. The full API on main has separate release gates.
 - **Public downloads** remain Android alpha19 (universal APK, 62,607,953 bytes) and desktop 0.4.1. Draft #241 measured opt-in ARM64-only debug packaging (33,688,850 vs 69,489,274 bytes universal, 51.52% smaller). Default and release packaging unchanged; no signed release or physical upgrade acceptance. Hold alpha20 for first-frame and active credential renewal acceptance.
 - **Backups:** daily post-success marker confirmed January 1. Weekly marker remains unverified until the first scheduled completion after deploying the marker change.
