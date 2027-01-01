@@ -72,6 +72,7 @@ import {
   pushRoute,
   replaceRoute,
   rememberOffset,
+  scrollHostFor,
   restoreOffset,
 } from './history-nav';
 import {
@@ -293,14 +294,41 @@ function AppShell() {
     if (!host) return;
     // A newly requested settings section owns its anchor jump. Resetting to
     // zero here competes with that jump; restored history positions still win.
+    const offset = currentOffset();
+    let pending = offset > 0;
     const restore =
-      page === 'settings' && settingsSection && currentOffset() === 0
+      page === 'settings' && settingsSection && offset === 0
         ? () => {}
-        : restoreOffset(host);
-    window.addEventListener('pagehide', rememberOffset);
+        : restoreOffset(host, offset, () => {
+            pending = false;
+          });
+    const previousMode = window.history.scrollRestoration;
+    window.history.scrollRestoration = 'manual';
+    const target =
+      scrollHostFor(host) === document.scrollingElement ? document : host;
+    // Browser Back bypasses pushRoute. Save settled scrolling for Forward.
+    // A temporarily short page can emit scrollend at its clamped maximum.
+    let saveTimer: number | undefined;
+    const save = () => {
+      window.clearTimeout(saveTimer);
+      if (!pending) rememberOffset();
+    };
+    // Older browser/WebView versions do not reliably dispatch scrollend.
+    // Debounce ordinary scroll events rather than writing history each frame.
+    const scheduleSave = () => {
+      window.clearTimeout(saveTimer);
+      if (!pending) saveTimer = window.setTimeout(save, 160);
+    };
+    target.addEventListener('scroll', scheduleSave, { passive: true });
+    target.addEventListener('scrollend', save);
+    window.addEventListener('pagehide', save);
     return () => {
       restore();
-      window.removeEventListener('pagehide', rememberOffset);
+      window.clearTimeout(saveTimer);
+      target.removeEventListener('scroll', scheduleSave);
+      target.removeEventListener('scrollend', save);
+      window.history.scrollRestoration = previousMode;
+      window.removeEventListener('pagehide', save);
     };
   }, [
     page,
