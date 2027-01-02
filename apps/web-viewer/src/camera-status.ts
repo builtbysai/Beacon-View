@@ -45,6 +45,14 @@ export function cameraStatus(camera: CameraAvailability, localBrowser = false) {
       explanation:
         'Live viewing is blocked. Capture stops when the device receives privacy mode.',
     };
+  if (camera.online !== true && camera.online !== false)
+    return {
+      label: 'Status unknown',
+      hint: 'Connection unknown',
+      tone: 'offline',
+      available: false,
+      explanation: 'Camera connection status is unavailable.',
+    };
   if (!camera.online)
     return {
       label: 'Offline',
@@ -57,7 +65,7 @@ export function cameraStatus(camera: CameraAvailability, localBrowser = false) {
     };
   if (camera.streaming)
     return {
-      label: 'Live',
+      label: 'In use',
       hint: 'Ready to view',
       tone: 'streaming',
       available: true,

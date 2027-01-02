@@ -63,6 +63,7 @@ export function CameraTile({
   const hasMenu = Boolean(
     onDevice || onReconnect || onRename || showRemove || showLeave,
   );
+  const showSettings = !state.available && Boolean(onDevice);
   const primaryName = groupedByHost ? camera.deviceName : camera.name;
 
   return (
@@ -75,11 +76,11 @@ export function CameraTile({
       <button
         type="button"
         className="camera-tile-open"
-        aria-label={`${state.label}. View live: ${primaryName}`}
-        disabled={!state.available}
-        aria-disabled={!state.available}
+        aria-label={`${state.label}. ${showSettings ? 'Camera settings' : 'View live'}: ${primaryName}`}
+        disabled={!state.available && !showSettings}
         onClick={() => {
-          if (state.available && !renaming) {
+          if (showSettings) onDevice?.(camera.deviceId);
+          else if (state.available && !renaming) {
             endHover();
             onOpen(camera);
           }
@@ -100,7 +101,14 @@ export function CameraTile({
               data-tone={state.tone}
               aria-hidden="true"
             >
-              {conciseStatus && <Icon name="camera" />}
+              {showSettings ? (
+                <span className="camera-tile-settings">
+                  <Icon name="settings" />
+                  Camera settings
+                </span>
+              ) : (
+                conciseStatus && <Icon name="camera" />
+              )}
             </span>
           )}
           <span
@@ -108,7 +116,7 @@ export function CameraTile({
           >
             {state.label}
           </span>
-          {camera.viewerCount > 0 && (
+          {state.available && camera.viewerCount > 0 && (
             <span className="camera-tile-viewers" aria-hidden="true">
               <Icon name="eye" />
               {camera.viewerCount}
