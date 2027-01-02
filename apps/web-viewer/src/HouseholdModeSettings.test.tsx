@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -11,7 +12,11 @@ import {
   HouseholdModeBar,
   HouseholdModeSettings,
 } from './HouseholdModeSettings';
-import { describeWindow, type HouseholdModeState } from './household-mode';
+import {
+  announceModeChange,
+  describeWindow,
+  type HouseholdModeState,
+} from './household-mode';
 import { SettingsAutosaveProvider } from './SettingsAutosave';
 
 afterEach(() => {
@@ -82,6 +87,8 @@ describe('HouseholdModeSettings', () => {
       'aria-checked',
       'true',
     );
+    expect(screen.getByText(/Away mode selected/)).toBeVisible();
+    expect(screen.queryByText(/Nobody is home/)).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Home' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(
@@ -205,6 +212,69 @@ describe('HouseholdModeSettings', () => {
     renderSettings();
     expect(await screen.findByRole('radio', { name: 'Home' })).toBeDisabled();
   });
+});
+
+describe('failed household mode refresh', () => {
+  it.each(['bar', 'settings'] as const)(
+    'hides stale mode controls and retries in %s',
+    async (surface) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(respond(base))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(respond({ ...base, mode: 'home' }));
+      vi.stubGlobal('fetch', fetchMock);
+      if (surface === 'bar') render(<HouseholdModeBar />);
+      else renderSettings();
+      expect(
+        await screen.findByRole('radio', { name: 'Away' }),
+      ).toHaveAttribute('aria-checked', 'true');
+      announceModeChange();
+      expect(await screen.findByText('Mode unavailable')).toBeVisible();
+      expect(screen.queryByRole('radio', { name: 'Away' })).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(
+        await screen.findByRole('radio', { name: 'Home' }),
+      ).toHaveAttribute('aria-checked', 'true');
+      expect(screen.queryByText('Mode unavailable')).toBeNull();
+    },
+  );
+});
+
+it('ignores an older failed refresh after the newer mode has loaded', async () => {
+  let rejectOlder: (error: Error) => void = () => undefined;
+  const older = new Promise<never>((_, reject) => {
+    rejectOlder = reject;
+  });
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(respond(base))
+    .mockReturnValueOnce(older)
+    .mockResolvedValueOnce(respond({ ...base, mode: 'home' }));
+  vi.stubGlobal('fetch', fetchMock);
+  render(<HouseholdModeBar />);
+  expect(await screen.findByRole('radio', { name: 'Away' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  announceModeChange();
+  announceModeChange();
+  await waitFor(() =>
+    expect(screen.getByRole('radio', { name: 'Home' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    ),
+  );
+  await act(async () => {
+    rejectOlder(new Error('late failure'));
+    await older.catch(() => undefined);
+  });
+  expect(screen.queryByText('Mode unavailable')).toBeNull();
+  expect(screen.getByRole('radio', { name: 'Home' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
 });
 
 describe('HouseholdModeBar', () => {

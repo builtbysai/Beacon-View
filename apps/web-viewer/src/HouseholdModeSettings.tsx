@@ -269,14 +269,29 @@ function ScheduleEditor({
 /** Settings → Home & Away (ADR 0094). */
 export function HouseholdModeSettings() {
   const { run } = useSettingsAutosave();
-  const { failed, saveSettings, setMode, state } = useHouseholdMode();
+  const { failed, refresh, saveSettings, setMode, state } = useHouseholdMode();
 
-  if (!state)
+  if (failed || !state)
     return (
       <SettingsCard aria-label="Home and Away">
-        <p className="settings-card-inline-message">
-          {failed ? 'Could not load.' : 'Loading…'}
-        </p>
+        {failed ? (
+          <SettingsRow
+            title="Mode unavailable"
+            description="Check the current mode before changing it."
+          >
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => void refresh()}
+            >
+              Retry
+            </button>
+          </SettingsRow>
+        ) : (
+          <p className="settings-card-inline-message" role="status">
+            Loading…
+          </p>
+        )}
       </SettingsCard>
     );
 
@@ -287,7 +302,7 @@ export function HouseholdModeSettings() {
     <SettingsCard aria-label="Home and Away">
       <SettingsRow
         title="Right now"
-        description={`${state.mode === 'home' ? 'Someone is home.' : 'Nobody is home.'} ${modeCaption(state)}`}
+        description={`${state.mode === 'home' ? 'Home mode selected.' : 'Away mode selected.'} ${modeCaption(state)}`}
       >
         <ModeChoice
           disabled={!state.canChange}
@@ -344,9 +359,25 @@ export function HouseholdModeSettings() {
 
 /** A compact Home / Away switch for the cameras page. */
 export function HouseholdModeBar() {
-  const { setMode, state } = useHouseholdMode();
+  const { failed, refresh, setMode, state } = useHouseholdMode();
   const [error, setError] = useState('');
   if (!state?.canChange) return null;
+  if (failed)
+    return (
+      <div className="mode-bar">
+        <div role="status">
+          <strong>Mode unavailable</strong>
+          <span>Could not check the current mode.</span>
+        </div>
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => void refresh()}
+        >
+          Retry
+        </button>
+      </div>
+    );
   return (
     <div className="mode-bar">
       <div>
@@ -356,7 +387,7 @@ export function HouseholdModeBar() {
             ? state.settings.muteMotionWhenHome
               ? 'Motion alerts are muted.'
               : 'Motion alerts stay on.'
-            : 'Watching normally.'}
+            : 'Away mode settings apply.'}
         </span>
       </div>
       <ModeChoice
