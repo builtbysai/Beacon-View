@@ -14,7 +14,9 @@ export function Diagnostics() {
   const [error, setError] = useState(false);
   const [requestRevision, setRequestRevision] = useState(0);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
-  const [copyStatus, setCopyStatus] = useState('');
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'failed' | null>(
+    null,
+  );
   const [viewing, setViewing] = useState(false);
   const [copying, setCopying] = useState(false);
 
@@ -44,7 +46,7 @@ export function Diagnostics() {
     setError(false);
     setDiagnostics(null);
     setCheckedAt(null);
-    setCopyStatus('');
+    setCopyStatus(null);
     setRequestRevision((revision) => revision + 1);
   }
 
@@ -53,14 +55,13 @@ export function Diagnostics() {
   const report = diagnostics ? JSON.stringify(diagnostics, null, 2) : '';
 
   async function copyReport() {
+    setCopyStatus(null);
     setCopying(true);
     try {
       await navigator.clipboard.writeText(report);
-      setCopyStatus('Report copied. Review it before sharing.');
+      setCopyStatus('copied');
     } catch {
-      setCopyStatus(
-        'Copy is unavailable. Choose View report to select the text and copy it manually.',
-      );
+      setCopyStatus('failed');
     } finally {
       setCopying(false);
     }
@@ -77,7 +78,15 @@ export function Diagnostics() {
       >
         {copying ? 'Copying…' : 'Copy report'}
       </button>
-      {copyStatus && <p role="status">{copyStatus}</p>}
+      {copyStatus && (
+        <p role="status">
+          {copyStatus === 'copied'
+            ? 'Report copied. Review it before sharing.'
+            : viewing
+              ? 'Copy is unavailable. Select the report text below and copy it manually.'
+              : 'Copy is unavailable. Choose View report to select the text and copy it manually.'}
+        </p>
+      )}
     </>
   );
   return (

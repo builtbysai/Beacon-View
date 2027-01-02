@@ -77,6 +77,12 @@ it('keeps report text available when clipboard access fails', async () => {
   );
   fireEvent.click(screen.getByText('View report'));
   expect(screen.getByLabelText('Report contents')).toBeVisible();
+  expect(screen.getByRole('status')).not.toHaveTextContent('View report');
+  fireEvent.click(screen.getByRole('button', { name: 'Copy report' }));
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'copy it manually',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(screen.queryByRole('dialog')).toBeNull();
 });
