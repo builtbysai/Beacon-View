@@ -829,7 +829,7 @@ export function MotionEventList({
         </button>
       )}
 
-      {filteredEvents.length === 0 && (
+      {events !== null && filteredEvents.length === 0 && (
         <div className="events-empty">
           <i>
             <Icon name="activity" />

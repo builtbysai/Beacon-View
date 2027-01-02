@@ -803,6 +803,24 @@ describe('Activity timeline', () => {
     expect(fetch.mock.calls[1]![0]).toContain('cameraId=camera-two');
   });
 
+  it('shows an empty result only after a failed first page retries successfully', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(response([])),
+    );
+    render(<MotionEventList {...props} />);
+    const retry = await screen.findByRole('button', {
+      name: 'Retry loading activity',
+    });
+    expect(screen.queryByText('No matching activity')).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await screen.findByText('No matching activity');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('retains loaded activity and retries the failed next page without duplicate requests', async () => {
     const fetch = vi
       .fn<
