@@ -196,6 +196,9 @@ it('labels and removes a failed recording', async () => {
   render(<RecordingLibrary canDelete />);
   expect(await screen.findByText('Recording failed')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }),
+  );
   expect(await screen.findByText('No recorded clips yet.')).toBeInTheDocument();
   expect(fetchMock).toHaveBeenLastCalledWith(
     '/api/recordings/clip-failed',
@@ -536,8 +539,137 @@ it('does not overwrite another star changed while a removal is pending', async (
   );
   render(<RecordingLibrary canDelete bookmarkStorageKey="stars" />);
   fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+  fireEvent(dialog, new Event('cancel'));
   fireEvent.click(screen.getByRole('button', { name: 'Star clip' }));
   finish(new Response(null, { status: 204 }));
   await waitFor(() => expect(screen.queryByText('Failed clip')).toBeNull());
   expect(localStorage.getItem('stars')).toBe('["keep"]');
+});
+
+it('requires an explicit acknowledgement even when a refresh loses the clip', async () => {
+  const clip = {
+    id: 'door',
+    cameraName: 'Front door',
+    deviceName: 'Phone',
+    status: 'available',
+  };
+  const inventory = () => Response.json({ recordings: [clip] });
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(inventory())
+    .mockResolvedValueOnce(Response.json({}, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ recordings: [] }));
+  vi.stubGlobal('fetch', fetchMock);
+  localStorage.setItem('stars', '["door"]');
+  render(<RecordingLibrary canDelete bookmarkStorageKey="stars" />);
+  fireEvent.click(await screen.findByRole('button', { name: /Clip options/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /Delete clip/ }));
+  const dialog = screen.getByRole('dialog');
+  expect(dialog).toHaveTextContent(/may remain/);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete clip' }));
+  await screen.findByText(/confirm removal/);
+  expect(screen.getByText('Front door')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('No recorded clips yet.');
+  expect(screen.getByText(/confirm removal/)).toBeVisible();
+  expect(localStorage.getItem('stars')).toBe('["door"]');
+});
+
+it('ignores a late refresh and blocks playback while removing a clip', async () => {
+  const clip = {
+    id: 'one',
+    cameraName: 'Porch',
+    deviceName: 'Test',
+    status: 'available',
+  };
+  const page = () => Response.json({ recordings: [clip] });
+  let list!: (r: Response) => void;
+  let finish!: (r: Response) => void;
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(page())
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        list = resolve;
+      }),
+    )
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(page());
+  vi.stubGlobal('fetch', fetchMock);
+  render(<RecordingLibrary canDelete />);
+  await screen.findByText('Porch');
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  fireEvent.click(screen.getByRole('button', { name: /Clip options/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: /Delete clip/ }));
+  const dialog = screen.getByRole('dialog');
+  const confirm = within(dialog).getByRole('button', { name: 'Delete clip' });
+  fireEvent.click(confirm);
+  expect(dialog).toHaveTextContent(/Removing/);
+  expect(
+    within(dialog).queryByRole('button', { name: 'Delete clip' }),
+  ).toBeNull();
+  fireEvent(dialog, new Event('cancel'));
+  expect(screen.getByRole('button', { name: 'Play clip' })).toBeDisabled();
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    finish(new Response(null, { status: 204 }));
+    await Promise.resolve();
+  });
+  await act(async () => {
+    list(page());
+    await Promise.resolve();
+  });
+  expect(screen.queryByText('Porch')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled(),
+  );
+  expect(screen.queryByText('Porch')).toBeNull();
+  expect(screen.getByText(/Removed from Clips/)).toBeVisible();
+});
+
+it('discards a removal response after changing accounts', async () => {
+  const page = (cameraName: string) =>
+    Response.json({
+      recordings: [
+        { id: 'shared', deviceName: 'Phone', cameraName, status: 'failed' },
+      ],
+    });
+  let finish!: (response: Response) => void;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(page('First home'))
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(page('Second home')),
+  );
+  localStorage.setItem('first', '["shared"]');
+  const view = render(
+    <RecordingLibrary key="first" canDelete bookmarkStorageKey="first" />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }),
+  );
+  view.rerender(<RecordingLibrary key="second" bookmarkStorageKey="second" />);
+  await screen.findByText('Second home');
+  await act(async () => {
+    finish(new Response(null, { status: 204 }));
+    await Promise.resolve();
+  });
+  expect(screen.getByText('Second home')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(screen.queryByText(/removed from Clips/)).toBeNull();
+  expect(localStorage.getItem('first')).toBe('["shared"]');
 });

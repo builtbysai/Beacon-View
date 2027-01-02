@@ -1,7 +1,7 @@
 import { utcTimestamp } from './utc-timestamp';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { request } from './api';
+import { ApiError, request } from './api';
 import { friendlyError } from './friendly-errors';
 import { ModalDialog } from './ModalDialog';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -143,6 +143,22 @@ export function RecordingLibrary({
   const [confirmDelete, setConfirmDelete] = useState<RecordingSummary | null>(
     null,
   );
+  // Lock synchronously, before React disables the controls.
+  const removing = useRef(false);
+  const [removingClip, setRemovingClip] = useState(false);
+  const removalStatus = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (removingClip) removalStatus.current?.focus();
+  }, [removingClip]);
+  // A paginated response can still contain an acknowledged ID. App keys
+  // the library by account, household, role and membership revision.
+  const removed = useRef(new Set<string>());
+  const [removalMessage, setRemovalMessage] = useState('');
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (removalMessage && document.activeElement === document.body)
+      refreshButton.current?.focus();
+  }, [removalMessage]);
   const [shareTarget, setShareTarget] = useState<RecordingSummary | null>(null);
   const [search, setSearch] = useState('');
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
@@ -222,6 +238,7 @@ export function RecordingLibrary({
   const listRequest = useRef<AbortController | null>(null);
 
   async function refresh(append = false) {
+    if (removing.current) return;
     setError('');
     setListError(false);
     setNotice('');
@@ -247,24 +264,26 @@ export function RecordingLibrary({
       if (!Array.isArray(result.recordings))
         throw new Error('Invalid recording list');
       if (
-        !append &&
-        playback &&
-        !result.recordings.some(
-          (item) => item.id === playback.clip.id && item.status === 'available',
-        )
-      )
-        closePlayback();
-      if (
         result.nextCursor != null &&
         (typeof result.nextCursor !== 'string' ||
           !result.nextCursor ||
           result.nextCursor.length > 2048)
       )
         throw new Error('Invalid clip cursor');
-      const page = result.recordings.map((clip) => ({
-        ...clip,
-        ...clipDate(clip.createdAt),
-      }));
+      const page = result.recordings
+        .filter((clip) => !removed.current.has(clip.id))
+        .map((clip) => ({
+          ...clip,
+          ...clipDate(clip.createdAt),
+        }));
+      // Reconcile against the dialogs open when the response arrives.
+      const unavailable = (clip: RecordingSummary) => {
+        const updated = page.find((item) => item.id === clip.id);
+        return updated ? updated.status !== clip.status : !append;
+      };
+      if (playing.current && unavailable(playing.current)) closePlayback();
+      setShareTarget((clip) => (clip && unavailable(clip) ? null : clip));
+      setConfirmDelete((clip) => (clip && unavailable(clip) ? null : clip));
       setRecordings((current) => {
         if (!append) return page;
         const combined = new Map(
@@ -306,7 +325,10 @@ export function RecordingLibrary({
     }
   }, [playback, shareTarget, busyId]);
 
+  const playing = useRef<RecordingSummary | null>(null);
+
   function closePlayback() {
+    playing.current = null;
     abortRef.current?.abort();
     abortRef.current = null;
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -321,6 +343,7 @@ export function RecordingLibrary({
     closePlayback();
     const controller = new AbortController();
     abortRef.current = controller;
+    playing.current = recording;
     setPlayback({ clip: recording });
     setBusyId(recording.id);
     setError('');
@@ -355,6 +378,7 @@ export function RecordingLibrary({
     setError('');
     try {
       const blob = await loadRecordingForPlayback(recording.id);
+      if (!mounted.current) return;
       const stamp =
         recording.createdAt?.slice(0, 19).replace(/[:T]/g, '-') ??
         'unknown-date';
@@ -372,24 +396,58 @@ export function RecordingLibrary({
   }
 
   async function removeRecording(recording: RecordingSummary) {
-    setConfirmDelete(null);
+    if (
+      !canDelete ||
+      removing.current ||
+      busyId ||
+      removed.current.has(recording.id)
+    )
+      return;
+    removing.current = true;
+    setRemovingClip(true);
+    listRequest.current?.abort();
+    setLoadingMore(false);
+    setRefreshing(false);
+    setTarget(null);
+    if (playing.current) closePlayback();
+    setShareTarget(null);
     setBusyId(recording.id);
+    setRemovalMessage('');
     setError('');
     try {
-      await request(`/api/recordings/${recording.id}`, { method: 'DELETE' });
-      setRecordings((current) =>
-        (current ?? []).filter((item) => item.id !== recording.id),
+      await request(
+        `/api/recordings/${recording.id}`,
+        { method: 'DELETE', redirect: 'error' },
+        204,
       );
-      if (playback?.clip.id === recording.id) closePlayback();
+      if (!mounted.current) return;
+      removed.current.add(recording.id);
+      setRecordings(
+        (current) =>
+          current?.filter((item) => item.id !== recording.id) ?? null,
+      );
       const current = bookmarksRef.current;
       if (current.includes(recording.id))
         saveBookmarks(current.filter((id) => id !== recording.id));
+      setRemovalMessage(
+        recording.status === 'failed'
+          ? 'Failed entry removed from Clips. Files may remain in Drive.'
+          : 'Removed from Clips. Files may remain in Google Drive.',
+      );
     } catch (caught) {
-      setError(
-        friendlyError(caught, 'The clip couldn’t be deleted. Try again.'),
+      if (!mounted.current) return;
+      setRemovalMessage(
+        caught instanceof ApiError && caught.status === 403
+          ? 'Removal denied. Refresh Clips to check your access.'
+          : 'Couldn’t confirm removal. Refresh Clips before trying again. Files may remain in Google Drive.',
       );
     } finally {
-      setBusyId(null);
+      removing.current = false;
+      if (mounted.current) {
+        setBusyId(null);
+        setConfirmDelete(null);
+        setRemovingClip(false);
+      }
     }
   }
 
@@ -516,6 +574,15 @@ export function RecordingLibrary({
 
   return (
     <div className="clips-container">
+      <div
+        role="status"
+        className="clips-context"
+        hidden={!removalMessage && !(removingClip && !confirmDelete)}
+      >
+        {removingClip && !confirmDelete
+          ? 'Removing from Clips…'
+          : removalMessage}
+      </div>
       {notice && (
         <p role="status" className="clips-context">
           {notice}
@@ -575,8 +642,9 @@ export function RecordingLibrary({
               className="clips-tool btn secondary"
               type="button"
               aria-label="Refresh"
+              ref={refreshButton}
               title="Refresh"
-              disabled={refreshing || loadingMore}
+              disabled={refreshing || loadingMore || removingClip}
               onClick={() => void refresh(false)}
             >
               <Icon name="refresh" />
@@ -635,7 +703,7 @@ export function RecordingLibrary({
             <button
               type="button"
               className="btn secondary"
-              disabled={refreshing || loadingMore}
+              disabled={refreshing || loadingMore || removingClip}
               onClick={() => void refresh(Boolean(target && cursor))}
             >
               Retry
@@ -686,7 +754,7 @@ export function RecordingLibrary({
                 <button
                   className="btn secondary"
                   type="button"
-                  disabled={refreshing || loadingMore}
+                  disabled={refreshing || loadingMore || removingClip}
                   onClick={() => void refresh(false)}
                 >
                   <Icon name="refresh" /> Refresh
@@ -782,10 +850,12 @@ export function RecordingLibrary({
                             }}
                             type="button"
                           >
-                            {busyId === recording.id &&
-                            playback?.clip.id !== recording.id
-                              ? 'Opening…'
-                              : 'Play'}
+                            {removingClip && busyId === recording.id
+                              ? 'Removing…'
+                              : busyId === recording.id &&
+                                  playback?.clip.id !== recording.id
+                                ? 'Opening…'
+                                : 'Play'}
                           </button>
                         </>
                       ) : recording.status === 'failed' ? (
@@ -797,7 +867,7 @@ export function RecordingLibrary({
                             <button
                               className="btn secondary"
                               disabled={busyId !== null}
-                              onClick={() => void removeRecording(recording)}
+                              onClick={() => setConfirmDelete(recording)}
                               type="button"
                             >
                               {busyId === recording.id ? 'Removing…' : 'Remove'}
@@ -898,7 +968,7 @@ export function RecordingLibrary({
           <button
             className="btn secondary"
             onClick={() => void refresh(true)}
-            disabled={loadingMore || refreshing}
+            disabled={loadingMore || refreshing || removingClip}
             type="button"
           >
             {loadingMore ? 'Loading…' : 'Load more'}
@@ -1011,12 +1081,42 @@ export function RecordingLibrary({
           </div>
         </ModalDialog>
       )}
-      {confirmDelete && (
+      {canDelete && confirmDelete && (
         <ConfirmDialog
-          title="Delete this clip?"
-          description="This permanently deletes the recorded clip from your Google Drive. This action can't be undone."
-          confirmLabel="Delete clip"
-          busy={busyId === confirmDelete.id}
+          title={
+            confirmDelete.status === 'failed'
+              ? 'Remove failed recording?'
+              : 'Delete clip?'
+          }
+          description={
+            <span
+              role="status"
+              tabIndex={-1}
+              ref={removalStatus}
+              className="clip-removal-status"
+            >
+              {removingClip ? (
+                'Removing from Clips…'
+              ) : (
+                <>
+                  {confirmDelete.cameraName} ·{' '}
+                  {confirmDelete.timestamp === null
+                    ? 'Unknown date'
+                    : recordingTime(confirmDelete.timestamp)}
+                  <br />
+                  {confirmDelete.status === 'failed'
+                    ? 'This removes the failed entry from Clips.'
+                    : 'Beacon will ask Google Drive to delete the clip.'}{' '}
+                  Files may remain in Drive.
+                </>
+              )}
+            </span>
+          }
+          confirmLabel={
+            confirmDelete.status === 'failed' ? 'Remove' : 'Delete clip'
+          }
+          cancelLabel={removingClip ? 'Close' : 'Cancel'}
+          showConfirm={!removingClip}
           onConfirm={() => void removeRecording(confirmDelete)}
           onCancel={() => setConfirmDelete(null)}
         />

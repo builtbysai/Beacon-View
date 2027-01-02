@@ -390,3 +390,8 @@
     grid-row: 3;
   }
 }
+
+.clip-removal-status {
+  display: block;
+  overflow-wrap: anywhere;
+}
