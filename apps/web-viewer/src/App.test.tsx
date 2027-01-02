@@ -2011,11 +2011,18 @@ describe('App', () => {
       expect.objectContaining({
         method: 'DELETE',
         body: JSON.stringify({ confirmation: 'DELETE' }),
-        headers: expect.objectContaining({
-          'x-csrf-token': 'synthetic-original',
-        }),
       }),
     );
+    for (const [url, init] of fetchMock.mock.calls as [
+      string,
+      RequestInit?,
+    ][]) {
+      if (url === '/api/account' && init?.method === 'DELETE') {
+        expect(new Headers(init.headers).get('x-csrf-token')).toBe(
+          'synthetic-original',
+        );
+      }
+    }
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/account/reauth',
       expect.objectContaining({ method: 'POST' }),
