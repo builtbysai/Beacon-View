@@ -49,6 +49,7 @@ const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export async function request<T>(
   path: string,
   options?: RequestInit,
+  expectedStatus?: number,
 ): Promise<T> {
   const hasBody = options?.body !== undefined && options.body !== null;
   const cache =
@@ -109,6 +110,8 @@ export async function request<T>(
       serverMessage,
     );
   }
+  if (expectedStatus !== undefined && response.status !== expectedStatus)
+    throw new Error('Unexpected response status');
   return response.status === 204
     ? (undefined as T)
     : ((await response.json()) as T);
