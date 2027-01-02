@@ -70,11 +70,29 @@ export function contentWidthClass(page: Page): string {
   return width ? `workspace-${width}` : '';
 }
 
+function routeId(segment: string | undefined): string | null {
+  if (!segment) return null;
+  try {
+    const id = decodeURIComponent(segment);
+    return !id.trim() || id === '.' || id === '..' || /[/\\?#\p{Cc}]/u.test(id)
+      ? null
+      : id;
+  } catch {
+    return null;
+  }
+}
+
+export function cameraIdFromPath(
+  pathname = window.location.pathname,
+): string | null {
+  return routeId(pathname.match(/^\/cameras\/([^/]+)$/)?.[1]);
+}
+
 export function legacyDeviceIdFromPath(
   pathname = window.location.pathname,
 ): string | null {
   const match = pathname.match(/^\/devices\/([^/]+)$/);
-  return match ? decodeURIComponent(match[1]!) : null;
+  return routeId(match?.[1]);
 }
 
 export function deviceSettingsIdFromPath(
@@ -83,17 +101,31 @@ export function deviceSettingsIdFromPath(
   const legacy = legacyDeviceIdFromPath(pathname);
   if (legacy) return legacy;
   const match = pathname.match(/^\/cameras\/([^/]+)\/settings$/);
-  return match ? decodeURIComponent(match[1]!) : null;
+  return routeId(match?.[1]);
 }
 
-export function pageFromPath(pathname = window.location.pathname): Page {
+export function pageFromPath(pathname = window.location.pathname): Page | null {
+  // These entry points have dedicated handlers in App before workspace rendering.
+  if (
+    [
+      '/sign-in',
+      '/join',
+      '/account/notice',
+      '/pair',
+      '/auth/desktop/complete',
+      '/account/verify-email',
+      '/account/reset-password',
+    ].includes(pathname) ||
+    routeId(pathname.match(/^\/(?:g|shared)\/([^/]+)$/)?.[1])
+  )
+    return 'dashboard';
   if (pathname === '/camera-mode/setup') return 'camera mode';
-  if (pathname.startsWith('/devices/') || pathname.startsWith('/cameras/')) {
+  if (cameraIdFromPath(pathname) || deviceSettingsIdFromPath(pathname)) {
     return 'cameras';
   }
   return (
     (Object.entries(pagePaths).find(([, path]) => path === pathname)?.[0] as
-      Page | undefined) ?? 'dashboard'
+      Page | undefined) ?? null
   );
 }
 

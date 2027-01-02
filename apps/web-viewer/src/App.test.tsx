@@ -36,6 +36,26 @@ beforeEach(() => {
   localStorage.setItem('beacon.splash.seen.v1', 'true');
 });
 
+it('recovers from a broken bookmark and restores the previous page on Back', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response(null, { status: 401 })),
+  );
+  window.history.replaceState({}, '', '/trust');
+  render(<App />);
+  const title = document.title;
+  window.history.pushState({}, '', '/devices/%ZZ?token=private-example');
+  fireEvent(window, new PopStateEvent('popstate'));
+  expect(screen.getByRole('link', { name: 'Go to Home' })).toHaveAttribute(
+    'href',
+    '/',
+  );
+  expect(document.body.textContent).not.toContain('private-example');
+  window.history.back();
+  await waitFor(() => expect(document.title).toBe(title));
+  expect(screen.queryByRole('link', { name: 'Go to Home' })).toBeNull();
+});
+
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
