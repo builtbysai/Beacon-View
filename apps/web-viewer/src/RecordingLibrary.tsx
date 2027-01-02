@@ -154,6 +154,7 @@ export function RecordingLibrary({
   // the library by account, household, role and membership revision.
   const removed = useRef(new Set<string>());
   const [removalMessage, setRemovalMessage] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (removalMessage && document.activeElement === document.body)
@@ -565,11 +566,17 @@ export function RecordingLibrary({
     cameraFilter !== 'all' ||
     timeFilter !== 'all' ||
     Boolean(search.trim());
+  const starsOnly =
+    bookmarkedOnly &&
+    !search.trim() &&
+    cameraFilter === 'all' &&
+    timeFilter === 'all';
   const clearFilters = () => {
     setBookmarkedOnly(false);
     setCameraFilter('all');
     setTimeFilter('all');
     setSearch('');
+    searchInput.current?.focus();
   };
 
   return (
@@ -631,6 +638,7 @@ export function RecordingLibrary({
                 <Icon name="search" />
               </span>
               <input
+                ref={searchInput}
                 type="search"
                 aria-label="Search clips"
                 placeholder="Search clips"
@@ -719,25 +727,23 @@ export function RecordingLibrary({
       ) : !hasClips && error ? null : filtered.length === 0 ? (
         <div className="clips-empty">
           <Icon name={hasClips && bookmarkedOnly ? 'star' : 'film'} />
-          <h3>
+          <h3 aria-live="polite">
             {!hasClips
               ? 'No recorded clips yet.'
-              : bookmarkedOnly &&
-                  !search.trim() &&
-                  cameraFilter === 'all' &&
-                  timeFilter === 'all'
-                ? 'No starred clips'
-                : 'No matching clips'}
+              : cursor || listError || notice
+                ? 'No matches in loaded clips'
+                : starsOnly
+                  ? 'No starred clips'
+                  : 'No matching clips'}
           </h3>
           <p>
             {!hasClips
               ? 'Record from a camera to see clips here.'
-              : bookmarkedOnly &&
-                  !search.trim() &&
-                  cameraFilter === 'all' &&
-                  timeFilter === 'all'
-                ? 'Star a clip to find it quickly here.'
-                : 'Try a different search or filter.'}
+              : cursor && !target
+                ? 'Load more to check older clips with these filters.'
+                : starsOnly && !cursor && !listError && !notice
+                  ? 'Star a clip to find it quickly here.'
+                  : 'Try a different search or filter.'}
           </p>
           <div className="clips-empty-actions">
             {!hasClips ? (
@@ -962,7 +968,7 @@ export function RecordingLibrary({
 
       {cursor && !target && (
         <div className="events-bottom">
-          {hasFilters && (
+          {hasFilters && filtered.length > 0 && (
             <p className="clips-context">Filters only include loaded clips.</p>
           )}
           <button

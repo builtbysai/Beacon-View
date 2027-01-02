@@ -103,6 +103,8 @@ it('keeps bookmarks scoped and only shows authorized clips across reload and pag
   expect(
     screen.queryByRole('button', { name: 'Play clip' }),
   ).not.toBeInTheDocument();
+  expect(screen.getByText('No matches in loaded clips')).toBeVisible();
+  expect(screen.getByText(/Load more to check older clips/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
   await waitFor(() =>
     expect(
@@ -110,6 +112,12 @@ it('keeps bookmarks scoped and only shows authorized clips across reload and pag
     ).not.toBeInTheDocument(),
   );
   expect(await screen.findByText('No starred clips')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByLabelText('Search clips')).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Starred' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   view.rerender(
     <RecordingLibrary key="a-reload" bookmarkStorageKey="bookmarks-a" />,
   );
