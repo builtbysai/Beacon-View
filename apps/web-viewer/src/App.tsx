@@ -1,3 +1,5 @@
+import { Walkthrough } from './Walkthrough';
+import { isBusy } from './busy';
 import { PublicDownloads } from './PublicFrame';
 import { AppDownloads } from './AppDownloads';
 import { pendingScan } from './claim-intent';
@@ -297,6 +299,20 @@ function AppShell() {
   const [favoritesEditorOpen, setFavoritesEditorOpen] = useState(false);
   const returnPage = useRef<Page>('cameras');
   const reconnectDeviceId = useRef<string | null>(null);
+  const [ordinaryEntry] = useState(
+    () =>
+      ['/', '/sign-in'].includes(location.pathname) &&
+      (!location.search || location.search === '?landing=1') &&
+      !location.hash &&
+      !pendingScan(),
+  );
+  const [replay, setReplay] = useState('');
+  const scope = JSON.stringify([user?.id, household?.id, household?.role]);
+  // Only the first authenticated workspace may start automatically.
+  const firstScope = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!loading && user && household) firstScope.current ??= scope;
+  }, [loading, user, household, scope]);
   const pageHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (
@@ -1715,6 +1731,32 @@ function AppShell() {
         <a className="skip-link" href="#main-content">
           Skip to content
         </a>
+        <Walkthrough
+          key={scope}
+          account={user.id}
+          home={
+            page === 'dashboard' &&
+            !isBusy() &&
+            !camerasError &&
+            !invitation &&
+            !pendingConfirm &&
+            !pairingOpen &&
+            !favoritesEditorOpen &&
+            !browserCameraActive &&
+            !selectedCamera &&
+            !selectedDeviceId &&
+            !reauthenticationOpen &&
+            !pendingScan()
+          }
+          fresh={
+            ordinaryEntry &&
+            (!firstScope.current || firstScope.current === scope) &&
+            !cameras.length &&
+            !pendingDevices.length
+          }
+          replay={replay === scope}
+          consume={() => setReplay('')}
+        />
         <Sidebar
           email={user.email}
           avatarUrl={user.avatarUrl}
@@ -1722,6 +1764,7 @@ function AppShell() {
           onLogout={() => void logout()}
           items={(['dashboard', 'cameras', 'events', 'settings'] as const).map(
             (item) => ({
+              anchor: item,
               label: pageLabels[item],
               icon: navigationIcons[item]!,
               current: page === item,
@@ -1797,7 +1840,7 @@ function AppShell() {
                   (household?.role === 'owner' ||
                   household?.role === 'admin' ? (
                     <div className="welcome-home">
-                      <h1>Home</h1>
+                      <h1 data-walk="home">Home</h1>
                       <section className="welcome-panel">
                         <div>
                           <h2>
@@ -1816,6 +1859,7 @@ function AppShell() {
                           ) : (
                             <div className="welcome-actions">
                               <button
+                                data-walk="setup"
                                 className="btn primary"
                                 onClick={() => navigate('camera mode')}
                               >
@@ -1857,7 +1901,7 @@ function AppShell() {
                     </div>
                   ) : (
                     <section className="dash-empty">
-                      <h1>No cameras shared with you yet</h1>
+                      <h1 data-walk="home">No cameras shared with you yet</h1>
                       <p>
                         Ask the household owner or an admin to grant you access
                         to a camera from Settings &rarr; Household sharing.
@@ -1933,7 +1977,7 @@ function AppShell() {
                     return (
                       <div className="home-dashboard">
                         <div className="home-welcome">
-                          <h2>{greeting}</h2>
+                          <h2 data-walk="home">{greeting}</h2>
                           <p>{subtitle}</p>
                         </div>
 
@@ -2304,6 +2348,15 @@ function AppShell() {
             )}
             {page === 'settings' && (
               <SettingsPage
+                onWalk={
+                  isBusy()
+                    ? undefined
+                    : () => {
+                        if (isBusy()) return;
+                        setReplay(scope);
+                        navigate('dashboard');
+                      }
+                }
                 cameras={cameras}
                 user={user}
                 household={household}

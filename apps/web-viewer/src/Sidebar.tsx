@@ -121,6 +121,7 @@ export function SidebarTrigger({ className = '' }: { className?: string }) {
   return (
     <button
       type="button"
+      data-walk="menu"
       className={`sidebar-trigger ${className}`}
       onClick={toggleSidebar}
       aria-label="Toggle Sidebar"
@@ -142,6 +143,7 @@ export function Sidebar({
   email: string;
   avatarUrl?: string | null | undefined;
   items: {
+    anchor?: string;
     label: string;
     icon: IconName;
     current: boolean;
@@ -371,6 +373,7 @@ export function Sidebar({
               <button
                 type="button"
                 key={item.label}
+                data-walk={item.anchor}
                 className={item.current ? 'nav-active' : 'nav-button'}
                 aria-current={item.current ? 'page' : undefined}
                 aria-label={item.label}
