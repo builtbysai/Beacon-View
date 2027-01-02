@@ -124,7 +124,7 @@ describe('NotificationSettings', () => {
       quietHours: { start: '22:00', end: '07:00', timeZone: 'UTC' },
       motionSnoozedUntil: null as string | null,
     };
-    const until = new Date(Date.now() + 15 * 60_000).toISOString();
+    const now = Date.now();
     vi.mocked(request).mockImplementation((path, options) => {
       if (path === '/api/notification-preferences')
         return Promise.resolve({ preferences: [base] });
@@ -134,7 +134,10 @@ describe('NotificationSettings', () => {
       return Promise.resolve({
         preference: {
           ...base,
-          motionSnoozedUntil: minutes === 0 ? null : until,
+          motionSnoozedUntil:
+            minutes === 0
+              ? null
+              : new Date(now + minutes * 60_000).toISOString(),
         },
       });
     });
@@ -143,12 +146,24 @@ describe('NotificationSettings', () => {
       await screen.findByRole('combobox', {
         name: 'Snooze motion alerts for Snooze camera',
       }),
-      { target: { value: '15' } },
+      { target: { value: '60' } },
     );
     expect(await screen.findByText('Saved')).toBeVisible();
     expect(request).toHaveBeenLastCalledWith(
       '/api/notification-preferences/camera-one/motion-snooze',
-      { method: 'PUT', body: JSON.stringify({ minutes: 15 }) },
+      { method: 'PUT', body: JSON.stringify({ minutes: 60 }) },
+    );
+    const reset = screen.getByRole('option', { name: /15 min.*from now/i });
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: (reset as HTMLOptionElement).value },
+    });
+    const deadline = new Date(now + 15 * 60_000).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+    await waitFor(() =>
+      expect(screen.getByText(/Snoozed until/)).toHaveTextContent(deadline),
     );
     expect(
       screen.getByRole('switch', { name: 'Motion alerts for Snooze camera' }),
