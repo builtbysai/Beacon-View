@@ -59,7 +59,7 @@ describe('MotionSettingsPanel', () => {
         response({
           settings: {
             ...front,
-            enabled: false,
+            enabled: true,
             sensitivity: 'high',
             cooldownSeconds: 120,
           },
@@ -72,10 +72,12 @@ describe('MotionSettingsPanel', () => {
     expect(fetch.mock.calls[0]![0]).toBe(
       '/api/devices/phone-1/motion-settings',
     );
+    fireEvent.click(recordToggle());
+    expect(screen.getByText(/Rear camera.*unsaved/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Motion settings camera'), {
       target: { value: front.cameraId },
     });
-    fireEvent.click(motionToggle());
+    expect(recordToggle()).not.toBeChecked();
     fireEvent.change(screen.getByLabelText('Sensitivity'), {
       target: { value: 'high' },
     });
@@ -89,13 +91,21 @@ describe('MotionSettingsPanel', () => {
     await screen.findByText(
       'Saved. Your phone applies the settings on its next connection check.',
     );
+    fireEvent.change(screen.getByLabelText('Motion settings camera'), {
+      target: { value: rear.cameraId },
+    });
+    expect(recordToggle()).toBeChecked();
+    expect(screen.getByText('Unsaved changes for Rear camera')).toBeVisible();
+    fireEvent.click(recordToggle());
+    expect(screen.queryByText(/unsaved/i)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(fetch.mock.calls[1]![0]).toBe(
       '/api/cameras/front-camera/motion-settings',
     );
     expect(fetch.mock.calls[1]![1]).toMatchObject({
       method: 'PUT',
       body: JSON.stringify({
-        enabled: false,
+        enabled: true,
         recordOnMotion: false,
         sensitivity: 'high',
         cooldownSeconds: 120,
@@ -251,6 +261,10 @@ describe('MotionSettingsPanel', () => {
         />,
       );
       expect(await screen.findByRole('alert')).toHaveTextContent(message);
+      if (driveState === 'unavailable') {
+        expect(screen.queryByRole('link')).toBeNull();
+        return;
+      }
       expect(
         screen.getByRole('link', { name: 'Open Google Drive settings' }),
       ).toHaveAttribute('href', '/settings?section=storage');
@@ -275,6 +289,7 @@ describe('MotionSettingsPanel', () => {
     );
     await screen.findByText('Record on motion');
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(recordToggle()).toHaveAccessibleDescription(/support is unverified/);
     ready.unmount();
     vi.stubGlobal(
       'fetch',
@@ -291,6 +306,34 @@ describe('MotionSettingsPanel', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('distinguishes an unsaved recording request from a saved preference even when ready', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(response({ cameras: [rear] }))
+      .mockResolvedValueOnce(
+        response({ settings: { ...rear, recordOnMotion: true } }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    render(
+      <MotionSettingsPanel
+        cameras={[{ ...cameras[0]!, capabilities: { clipRecording: true } }]}
+        deviceId="device"
+        driveState="ready"
+      />,
+    );
+    await screen.findByText('Record on motion');
+    fireEvent.click(recordToggle());
+    expect(recordToggle()).toHaveAccessibleDescription(/Save to request clips/);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Save motion settings' }),
+    );
+    await screen.findByText(
+      'Saved. Your phone applies the settings on its next connection check.',
+    );
+    expect(recordToggle()).toHaveAccessibleDescription(
+      /Clips requested.*unconfirmed/,
+    );
+  });
   it('says so when the phone cannot record clips at all (V72)', async () => {
     vi.stubGlobal(
       'fetch',
@@ -304,11 +347,16 @@ describe('MotionSettingsPanel', () => {
       <MotionSettingsPanel
         cameras={[{ ...cameras[0]!, capabilities: { clipRecording: false } }]}
         deviceId="device"
-        driveState="ready"
+        driveState="expired"
       />,
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /can’t record clips/,
+      /record clips while streaming/,
     );
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(motionToggle());
+    expect(recordToggle()).toBeChecked();
+    expect(recordToggle()).toHaveAccessibleDescription(/detection is off/);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

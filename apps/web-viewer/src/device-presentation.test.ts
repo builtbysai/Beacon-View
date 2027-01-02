@@ -16,10 +16,29 @@ describe('device presentation', () => {
     expect(relativeLastSeen('2026-09-10T21:00:00.000Z', now)).toBe('3 hr ago');
   });
 
-  it('keeps capability text concise and omits disabled capabilities', () => {
-    expect(capabilitySummary(undefined)).toBe('Standard video');
+  it('shows only explicitly reported features and valid source limits', () => {
+    expect(capabilitySummary(undefined)).toBeNull();
+    expect(capabilitySummary({ clipRecording: false })).toBeNull();
     expect(
-      capabilitySummary({ audio: true, frame_rate: 15, torch: false }),
-    ).toBe('audio · frame rate: 15');
+      capabilitySummary({
+        audio: 'false',
+        internal_key: 'secret',
+        maxSimultaneousSources: -1,
+      }),
+    ).toBeNull();
+    expect(
+      capabilitySummary({
+        clipRecording: true,
+        simultaneousCapture: false,
+        maxSimultaneousSources: 1,
+      }),
+    ).toBe('Clip recording · One source at a time');
+    expect(
+      capabilitySummary({
+        zoom: true,
+        simultaneousCapture: false,
+        maxSimultaneousSources: 2,
+      }),
+    ).toBe('Zoom');
   });
 });
