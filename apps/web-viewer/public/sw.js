@@ -27,10 +27,14 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_VERSION)
+            .filter(
+              (key) =>
+                /^beacon-shell-v[0-9]+$/.test(key) && key !== CACHE_VERSION,
+            )
             .map((key) => caches.delete(key)),
         ),
       )
+      .then(() => scrubShell().catch(() => {}))
       .then(() => self.clients.claim()),
   );
 });
@@ -51,14 +55,61 @@ function trimAssets(cache) {
 
 // An earlier release could return the HTML shell with a 200 for a missing
 // hashed asset. Never reuse or cache that response as JavaScript/CSS/etc.
-function usableAsset(response) {
+const staticTypes = {
+  js: /^(?:application|text)\/javascript$/,
+  css: /^text\/css$/,
+  webp: /^image\/webp$/,
+  woff2: /^font\/woff2$/,
+  png: /^image\/png$/,
+  svg: /^image\/svg\+xml$/,
+};
+
+function usableAsset(response, type) {
+  if (!response || response.status !== 200 || response.redirected) return false;
+  const policy = response.headers.get('cache-control') || '';
+  const mime = response.headers.get('content-type') || '';
   return (
-    response &&
-    response.ok &&
-    !/\btext\/html\b/i.test(response.headers.get('content-type') || '')
+    !/\b(?:no-store|private)\b/i.test(policy) &&
+    type.test(mime.split(';')[0].trim().toLowerCase())
   );
 }
 
+function shellMatch(key) {
+  return caches.match(key, { cacheName: CACHE_VERSION }).catch(() => undefined);
+}
+
+function assetType(url) {
+  if (url.origin !== self.location.origin || url.search || url.hash) return;
+  const asset =
+    /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.(js|css|webp|woff2)$/.exec(
+      url.pathname,
+    );
+  const icon =
+    /^\/icons\/(?:(?:icon-(?:maskable-)?(?:192|512)|apple-touch-icon)\.(png)|icon-maskable\.(svg))$/.exec(
+      url.pathname,
+    );
+  const extension = asset?.[1] || icon?.[1] || icon?.[2];
+  return extension ? staticTypes[extension] : undefined;
+}
+
+// Preserve the offline shell and valid hashed entries, but remove entries
+// that older workers should not have retained. Never touch other cache names.
+async function scrubShell() {
+  const cache = await caches.open(CACHE_VERSION);
+  for (const key of await cache.keys()) {
+    const url = new URL(key.url);
+    if (
+      url.origin === self.location.origin &&
+      !url.search &&
+      !url.hash &&
+      APP_SHELL.includes(url.pathname)
+    )
+      continue;
+    const type = assetType(url);
+    const response = type ? await cache.match(key) : undefined;
+    if (!type || !usableAsset(response, type)) await cache.delete(key);
+  }
+}
 function isApiRequest(url) {
   return url.pathname.startsWith('/api/');
 }
@@ -70,8 +121,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (isApiRequest(url)) return;
   // Do not replace a capability-bearing navigation with the offline app shell.
-  // Its server response sets a stricter referrer policy and no-store.
-  if (url.pathname.startsWith('/shared/') || url.pathname.startsWith('/g/'))
+  // Guest and shared pages also rely on server privacy headers.
+  if (
+    url.pathname.startsWith('/shared/') ||
+    url.pathname.startsWith('/g/') ||
+    [
+      '/pair',
+      '/join',
+      '/auth/desktop/complete',
+      '/account/reset-password',
+      '/account/verify-email',
+    ].includes(url.pathname) ||
+    (url.pathname === '/camera-mode/setup' && url.searchParams.has('code'))
+  )
     return;
 
   // The same-origin theme bootstrap is part of the static shell. Prefer a
@@ -83,7 +145,7 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       fetch(request).catch(() =>
-        caches.match('/theme.js').then((cached) => cached ?? Response.error()),
+        shellMatch('/theme.js').then((cached) => cached ?? Response.error()),
       ),
     );
     return;
@@ -91,36 +153,45 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request).catch(() =>
-        caches.match('/').then((cached) => cached ?? Response.error()),
+        shellMatch('/').then((cached) => cached ?? Response.error()),
       ),
     );
     return;
   }
 
-  if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.startsWith('/icons/')
-  ) {
-    event.respondWith(
-      caches.match(request).then(async (cached) => {
-        if (usableAsset(cached)) return cached;
-        if (cached) {
+  // Match the release asset inventory and the shipped public icons only.
+  if (url.search || url.hash || request.headers.has('Authorization')) return;
+  const type = assetType(url);
+  if (!type) return;
+  event.respondWith(
+    shellMatch(request).then(async (cached) => {
+      if (usableAsset(cached, type)) return cached;
+      if (cached) {
+        try {
           const cache = await caches.open(CACHE_VERSION);
           await cache.delete(request);
+        } catch {
+          // Cache cleanup failure must not block an online asset request.
         }
-        const response = await fetch(request);
-        if (usableAsset(response)) {
-          const copy = response.clone();
-          void caches
+      }
+      const response = await fetch(request);
+      if (usableAsset(response, type)) {
+        const copy = response.clone();
+        event.waitUntil(
+          caches
             .open(CACHE_VERSION)
-            .then((cache) =>
-              cache.put(request, copy).then(() => trimAssets(cache)),
-            );
-        }
-        return response;
-      }),
-    );
-  }
+            .then(async (cache) => {
+              await cache.put(request, copy);
+              await trimAssets(cache);
+            })
+            .catch(() => {
+              // Storage is best effort. Keep the successful network response.
+            }),
+        );
+      }
+      return response;
+    }),
+  );
 });
 
 self.addEventListener('push', (event) => {
