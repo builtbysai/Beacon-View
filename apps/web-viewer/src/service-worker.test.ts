@@ -5,13 +5,25 @@ import { describe, expect, it, vi } from 'vitest';
 
 const source = readFileSync(path.join(process.cwd(), 'public/sw.js'), 'utf8');
 
-function fetchRequest(route: string, offline = false, destination = '') {
+function fetchRequest(
+  route: string,
+  offline = false,
+  destination = '',
+  assets?: { cached?: Response; network: Response },
+) {
   const origin = 'https://beacon.example';
   const respondWith = vi.fn();
   const fetch = offline
     ? vi.fn().mockRejectedValue(new TypeError('offline'))
-    : vi.fn().mockResolvedValue(new Response('network'));
-  const cacheMatch = vi.fn().mockResolvedValue(new Response('cached shell'));
+    : vi.fn().mockResolvedValue(assets?.network ?? new Response('network'));
+  const cacheMatch = vi
+    .fn()
+    .mockResolvedValue(assets ? assets.cached : new Response('cached shell'));
+  const cache = {
+    delete: vi.fn().mockResolvedValue(true),
+    put: vi.fn().mockResolvedValue(undefined),
+    keys: vi.fn().mockResolvedValue([]),
+  };
   const listeners = new Map<string, (event: unknown) => void>();
   runInNewContext(source, {
     self: {
@@ -22,7 +34,7 @@ function fetchRequest(route: string, offline = false, destination = '') {
     URL,
     Response,
     fetch,
-    caches: { match: cacheMatch },
+    caches: { match: cacheMatch, open: vi.fn().mockResolvedValue(cache) },
   });
   listeners.get('fetch')?.({
     request: {
@@ -33,7 +45,7 @@ function fetchRequest(route: string, offline = false, destination = '') {
     },
     respondWith,
   });
-  return { fetch, cacheMatch, respondWith };
+  return { fetch, cacheMatch, respondWith, cache };
 }
 
 describe('service worker capability links', () => {
@@ -97,5 +109,48 @@ describe('static theme bootstrap', () => {
       expect(cacheMatch).not.toHaveBeenCalled();
       expect(respondWith).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe('hashed asset recovery', () => {
+  const route = '/assets/MotionEventList-synthetic.js';
+  it('evicts an earlier cached HTML shell and uses the real script', async () => {
+    const { fetch, cache, respondWith } = fetchRequest(route, false, 'script', {
+      cached: new Response('<html>shell</html>', {
+        headers: { 'content-type': 'text/html' },
+      }),
+      network: new Response('export {}', {
+        headers: { 'content-type': 'text/javascript' },
+      }),
+    });
+    const response = (await respondWith.mock.calls[0]![0]) as Response;
+    expect(await response.text()).toBe('export {}');
+    expect(cache.delete).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(cache.put).toHaveBeenCalledOnce());
+  });
+  it.each([200, 404])(
+    'never caches an HTML asset response (%s)',
+    async (status) => {
+      const { cache, respondWith } = fetchRequest(route, false, 'script', {
+        network: new Response('<html>missing</html>', {
+          status,
+          headers: { 'content-type': 'text/html' },
+        }),
+      });
+      await respondWith.mock.calls[0]![0];
+      expect(cache.put).not.toHaveBeenCalled();
+    },
+  );
+  it('retains already cached JavaScript for an older tab', async () => {
+    const { fetch, respondWith } = fetchRequest(route, true, 'script', {
+      cached: new Response('export {}', {
+        headers: { 'content-type': 'text/javascript' },
+      }),
+      network: new Response('unused'),
+    });
+    const response = (await respondWith.mock.calls[0]![0]) as Response;
+    expect(await response.text()).toBe('export {}');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
