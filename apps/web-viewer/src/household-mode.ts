@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { request } from './api';
 
@@ -98,20 +98,24 @@ export function announceModeChange(): void {
 export function useHouseholdMode(): {
   state: HouseholdModeState | null;
   failed: boolean;
+  refresh: () => Promise<void>;
   setMode: (mode: HouseholdModeName) => Promise<void>;
   saveSettings: (settings: ModeSettings) => Promise<void>;
 } {
   const [state, setState] = useState<HouseholdModeState | null>(null);
   const [failed, setFailed] = useState(false);
+  const refreshRevision = useRef(0);
 
   const load = useCallback(async () => {
+    const revision = ++refreshRevision.current;
     try {
       const next = await request<HouseholdModeState>('/api/household/mode');
       if (!isModeState(next)) throw new Error('Unexpected mode response');
+      if (revision !== refreshRevision.current) return;
       setState(next);
       setFailed(false);
     } catch {
-      setFailed(true);
+      if (revision === refreshRevision.current) setFailed(true);
     }
   }, []);
 
@@ -119,7 +123,10 @@ export function useHouseholdMode(): {
     const reload = () => void load();
     reload();
     window.addEventListener(MODE_EVENT, reload);
-    return () => window.removeEventListener(MODE_EVENT, reload);
+    return () => {
+      ++refreshRevision.current;
+      window.removeEventListener(MODE_EVENT, reload);
+    };
   }, [load]);
 
   const setMode = useCallback(async (mode: HouseholdModeName) => {
@@ -127,7 +134,9 @@ export function useHouseholdMode(): {
       body: JSON.stringify({ mode }),
       method: 'PUT',
     });
+    ++refreshRevision.current;
     setState(next);
+    setFailed(false);
   }, []);
 
   const saveSettings = useCallback(async (settings: ModeSettings) => {
@@ -135,8 +144,10 @@ export function useHouseholdMode(): {
       '/api/household/mode-settings',
       { body: JSON.stringify(settings), method: 'PUT' },
     );
+    ++refreshRevision.current;
     setState(next);
+    setFailed(false);
   }, []);
 
-  return { failed, saveSettings, setMode, state };
+  return { failed, refresh: load, saveSettings, setMode, state };
 }
