@@ -9,7 +9,7 @@ function fetchRequest(
   route: string,
   offline = false,
   destination = '',
-  assets?: { cached?: Response; network: Response },
+  assets?: { cached?: Response; network: Response; cacheUnavailable?: boolean },
 ) {
   const origin = 'https://beacon.example';
   const respondWith = vi.fn();
@@ -19,11 +19,14 @@ function fetchRequest(
   const cacheMatch = vi
     .fn()
     .mockResolvedValue(assets ? assets.cached : new Response('cached shell'));
+  if (assets?.cacheUnavailable)
+    cacheMatch.mockRejectedValue(new Error('storage unavailable'));
   const cache = {
     delete: vi.fn().mockResolvedValue(true),
     put: vi.fn().mockResolvedValue(undefined),
     keys: vi.fn().mockResolvedValue([]),
   };
+  const waitUntil = vi.fn();
   const listeners = new Map<string, (event: unknown) => void>();
   runInNewContext(source, {
     self: {
@@ -39,17 +42,25 @@ function fetchRequest(
   listeners.get('fetch')?.({
     request: {
       url: origin + route,
+      headers: new Headers(),
       method: 'GET',
       mode: destination ? 'no-cors' : 'navigate',
       destination,
     },
+    waitUntil,
     respondWith,
   });
-  return { fetch, cacheMatch, respondWith, cache };
+  return { fetch, cacheMatch, respondWith, cache, waitUntil };
 }
 
 describe('service worker capability links', () => {
   it.each([
+    '/pair?code=',
+    '/camera-mode/setup?code=',
+    '/join?token=',
+    '/auth/desktop/complete',
+    '/account/reset-password?token=',
+    '/account/verify-email?token=',
     '/g/synthetic-capability',
     '/g/synthetic-capability?cast=1',
     '/api/guest/cameras',
@@ -68,7 +79,9 @@ describe('service worker capability links', () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(respondWith).toHaveBeenCalledOnce();
     const result = (await respondWith.mock.calls[0]?.[0]) as Response;
-    expect(cacheMatch).toHaveBeenCalledWith('/');
+    expect(cacheMatch).toHaveBeenCalledWith('/', {
+      cacheName: 'beacon-shell-v1',
+    });
     expect(await result.text()).toBe('cached shell');
   });
 });
@@ -94,7 +107,9 @@ describe('static theme bootstrap', () => {
     );
     expect(fetch).toHaveBeenCalledOnce();
     const result = (await respondWith.mock.calls[0]?.[0]) as Response;
-    expect(cacheMatch).toHaveBeenCalledWith('/theme.js');
+    expect(cacheMatch).toHaveBeenCalledWith('/theme.js', {
+      cacheName: 'beacon-shell-v1',
+    });
     expect(await result.text()).toBe('cached shell');
   });
 
@@ -113,7 +128,73 @@ describe('static theme bootstrap', () => {
 });
 
 describe('hashed asset recovery', () => {
-  const route = '/assets/MotionEventList-synthetic.js';
+  const route = '/assets/MotionEventList-testOnly.js';
+  it('leaves query variants outside the static cache', () => {
+    const { respondWith, cacheMatch } = fetchRequest(
+      route + '?variant',
+      false,
+      'script',
+    );
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(cacheMatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { 'content-type': 'application/json' },
+    { 'content-type': 'text/javascript', 'cache-control': 'private, No-Store' },
+  ] as HeadersInit[])(
+    'discards ineligible cached and fresh responses',
+    async (headers) => {
+      const { cache, respondWith } = fetchRequest(route, false, 'script', {
+        cached: new Response('old', { headers }),
+        network: new Response('fresh', { headers }),
+      });
+      const result = (await respondWith.mock.calls[0]![0]) as Response;
+      expect(await result.text()).toBe('fresh');
+      expect(cache.delete).toHaveBeenCalledOnce();
+      expect(cache.put).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns the network asset after cache lookup or cleanup fails', async () => {
+    const network = () =>
+      new Response('fresh', { headers: { 'content-type': 'text/javascript' } });
+    const lookup = fetchRequest(route, false, 'script', {
+      network: network(),
+      cacheUnavailable: true,
+    });
+    expect(
+      await ((await lookup.respondWith.mock.calls[0]![0]) as Response).text(),
+    ).toBe('fresh');
+    // The fetch handler starts the cache read synchronously; verify cleanup
+    // rejection separately using an ineligible existing response.
+    const cleanup = fetchRequest(route, false, 'script', {
+      cached: new Response('old'),
+      network: network(),
+    });
+    cleanup.cache.delete.mockRejectedValueOnce(new Error('quota'));
+    const result = (await cleanup.respondWith.mock.calls[0]![0]) as Response;
+    expect(await result.text()).toBe('fresh');
+  });
+  it('keeps the public logo usable when storage is full', async () => {
+    const { cache, respondWith, waitUntil } = fetchRequest(
+      '/icons/icon-192.png',
+      false,
+      'image',
+      {
+        network: new Response('logo', {
+          headers: { 'content-type': 'image/png' },
+        }),
+      },
+    );
+    cache.put.mockRejectedValueOnce(new Error('quota'));
+    const result = (await respondWith.mock.calls[0]![0]) as Response;
+    expect(await result.text()).toBe('logo');
+    expect(waitUntil).toHaveBeenCalledOnce();
+    await waitUntil.mock.calls[0]![0];
+    expect(cache.put).toHaveBeenCalledOnce();
+  });
+
   it('evicts an earlier cached HTML shell and uses the real script', async () => {
     const { fetch, cache, respondWith } = fetchRequest(route, false, 'script', {
       cached: new Response('<html>shell</html>', {
