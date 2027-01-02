@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CameraTile } from './CameraTile';
+import { FavoriteCameraCard } from './FavoriteCameraCard';
 
 afterEach(cleanup);
 
@@ -74,6 +75,65 @@ describe('CameraTile', () => {
     rerender(<CameraTile camera={baseCamera} onOpen={onOpen} />);
     fireEvent.click(screen.getByRole('button', { name: /Ready/ }));
     expect(onOpen).toHaveBeenCalledWith(baseCamera);
+  });
+
+  it('routes unknown presence to device settings without offering live or offline recovery', () => {
+    const onDevice = vi.fn();
+    const onOpen = vi.fn();
+    const camera = {
+      ...baseCamera,
+      online: undefined as unknown as boolean,
+      streaming: true,
+      viewerCount: 1,
+    };
+    render(<CameraTile camera={camera} onDevice={onDevice} onOpen={onOpen} />);
+    expect(screen.queryByText(/Check connection|Offline|Live/)).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /Status unknown.*Camera settings.*Rear camera/,
+      }),
+    );
+    expect(onDevice).toHaveBeenCalledWith(camera.deviceId);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('does not report stale viewer counts on unavailable favorites', () => {
+    const camera = {
+      ...baseCamera,
+      online: false,
+      streaming: true,
+      viewerCount: 7,
+    };
+    const onOpen = vi.fn();
+    const onDevice = vi.fn();
+    const { rerender } = render(
+      <FavoriteCameraCard
+        camera={camera}
+        canReconnect={false}
+        onOpen={onOpen}
+        onDevice={onDevice}
+        onReconnect={vi.fn()}
+        onRemoveFavorite={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText('7')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: /Offline.*View live/ }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(onDevice).toHaveBeenCalledWith(camera.deviceId);
+    expect(onOpen).not.toHaveBeenCalled();
+    rerender(
+      <FavoriteCameraCard
+        camera={{ ...camera, online: true }}
+        canReconnect={false}
+        onOpen={onOpen}
+        onDevice={onDevice}
+        onReconnect={vi.fn()}
+        onRemoveFavorite={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('7')).toBeInTheDocument();
   });
 
   it('offers Remove when the viewer paired this camera themselves', () => {

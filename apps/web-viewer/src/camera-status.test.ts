@@ -23,7 +23,7 @@ describe('camera availability presented to viewers', () => {
     expect(cameraStatus({ ...camera, online: false }).label).toBe('Offline');
     expect(cameraStatus(camera)).toMatchObject({
       available: true,
-      label: 'Live',
+      label: 'In use',
     });
     expect(cameraStatus({ ...camera, streaming: false }).label).toBe('Ready');
   });

@@ -96,7 +96,7 @@ export function FavoriteCameraCard({
           <span className={`favorite-card-badge status-${state.tone}`}>
             {state.label}
           </span>
-          {camera.viewerCount > 0 && (
+          {state.available && camera.viewerCount > 0 && (
             <span className="favorite-card-viewers" aria-hidden="true">
               <Icon name="eye" />
               {camera.viewerCount}

@@ -32,9 +32,9 @@
   cursor: pointer;
 }
 
-.camera-tile-open:focus-visible {
+.camera-tile-open:focus-visible .camera-tile-frame {
   outline: 2px solid var(--accent-base);
-  outline-offset: 2px;
+  outline-offset: -3px;
 }
 
 .camera-tile-frame {
@@ -242,4 +242,18 @@
 .camera-tile-resume:focus-visible {
   outline: 2px solid var(--accent-base);
   outline-offset: 2px;
+}
+
+.camera-tile-settings {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.camera-tile-settings svg {
+  width: 18px;
+  height: 18px;
 }
