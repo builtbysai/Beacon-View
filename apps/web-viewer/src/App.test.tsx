@@ -1582,6 +1582,16 @@ describe('App', () => {
           json: () => Promise.resolve({}),
           ok: true,
           status: 204,
+        })
+        .mockResolvedValueOnce({
+          json: () => Promise.resolve({ events: [], nextCursor: null }),
+          ok: true,
+          status: 200,
+        })
+        .mockResolvedValueOnce({
+          json: () => Promise.resolve({ events: [], total: 0 }),
+          ok: true,
+          status: 200,
         }),
     );
     render(<App />);
@@ -1616,7 +1626,9 @@ describe('App', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Clear history' }),
     );
-    expect(await screen.findByText('No activity yet.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByText('No activity yet.')).toBeVisible(),
+    );
   });
 
   it('returns to Events, not Cameras, when Back is pressed after opening a camera from a motion event', async () => {

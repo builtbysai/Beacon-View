@@ -323,6 +323,7 @@ export function MotionEventList({
   const [confirmClear, setConfirmClear] = useState(false);
   const [drawerEvent, setDrawerEvent] = useState<ActivityEvent | null>(null);
   const [showLearn, setShowLearn] = useState(false);
+  const [localClearRevision, setLocalClearRevision] = useState(0);
   const drawerDetails =
     drawerEvent && !isMotionEvent(drawerEvent)
       ? activityDetails(drawerEvent.eventType, drawerEvent.metadata)
@@ -383,7 +384,12 @@ export function MotionEventList({
     return () => {
       cancelled = true;
     };
-  }, [focusMotionEventId]);
+  }, [
+    focusMotionEventId,
+    clearRevision,
+    localClearRevision,
+    includeHouseholdActivity,
+  ]);
 
   async function fetchPage(append: boolean, next: string | null = null) {
     const active = generation.current;
@@ -454,10 +460,10 @@ export function MotionEventList({
   }
 
   useEffect(() => {
-    if (!includeHouseholdActivity)
-      setDrawerEvent((current) =>
-        current && !isMotionEvent(current) ? null : current,
-      );
+    setDrawerEvent(null);
+  }, [clearRevision, localClearRevision, includeHouseholdActivity]);
+
+  useEffect(() => {
     const filters = new URLSearchParams({ limit: '50' });
     if (cameraFilter !== 'all') filters.set('cameraId', cameraFilter);
     const since = activitySince(timeFilter, sinceDate);
@@ -502,6 +508,7 @@ export function MotionEventList({
     category,
     refreshRevision,
     clearRevision,
+    localClearRevision,
     includeHouseholdActivity,
   ]);
 
@@ -512,6 +519,7 @@ export function MotionEventList({
     const active = generation.current;
     try {
       await request<void>('/api/motion-events', { method: 'DELETE' });
+      setLocalClearRevision((revision) => revision + 1);
       if (active === generation.current) {
         setEvents(
           (previous) =>
