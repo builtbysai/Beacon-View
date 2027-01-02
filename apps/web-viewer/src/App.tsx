@@ -305,6 +305,15 @@ function AppShell() {
   );
   const [replay, setReplay] = useState('');
   const scope = JSON.stringify([user?.id, household?.id, household?.role]);
+  // Restricted inventory changes trigger a fresh history request. The API
+  // decides which historical cameras are still readable.
+  const activityScope = JSON.stringify([
+    scope,
+    membershipRevision,
+    household?.role === 'viewer' || household?.role === 'guest'
+      ? cameras.map((camera) => camera.id).sort()
+      : null,
+  ]);
   // Only the first authenticated workspace may start automatically.
   const firstScope = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -2160,6 +2169,7 @@ function AppShell() {
                               </div>
                               <div className="feed">
                                 <LatestActivityPreview
+                                  key={activityScope}
                                   refreshRevision={motionEventRevision}
                                   onCamera={(cameraId) => {
                                     const camera = cameras.find(
@@ -2336,7 +2346,7 @@ function AppShell() {
                     />
                   ) : (
                     <MotionEventList
-                      key={`activity_${user.id}_${household?.id ?? ''}`}
+                      key={activityScope}
                       filterStorageKey={`beacon_motion_filters_${user.id}_${household?.id ?? ''}`}
                       includeHouseholdActivity={
                         household?.role === 'owner' ||

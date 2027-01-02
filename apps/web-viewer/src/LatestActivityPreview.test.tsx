@@ -22,7 +22,17 @@ it('retries a failed Home preview and clears stale events after a failed refresh
   };
   vi.mocked(request)
     .mockRejectedValueOnce(new Error('Unavailable'))
-    .mockResolvedValueOnce({ events: [event] })
+    .mockResolvedValueOnce({
+      events: [
+        event,
+        {
+          ...event,
+          id: 'other',
+          cameraName: 'Front camera',
+          occurredAt: '2026-02-30T12:00:00Z',
+        },
+      ],
+    })
     .mockRejectedValueOnce(new Error('Unavailable'));
   const onCamera = vi.fn();
   const view = render(
@@ -33,9 +43,20 @@ it('retries a failed Home preview and clears stale events after a failed refresh
     await screen.findByText('Activity is temporarily unavailable.'),
   ).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  fireEvent.click(
-    await screen.findByRole('button', { name: /Motion detected/ }),
+  const rear = await screen.findByRole('button', {
+    name: /Rear camera.*Hallway phone/,
+  });
+  const date = new Date(event.occurredAt);
+  expect(rear).toHaveTextContent(
+    date.toLocaleDateString(undefined, { dateStyle: 'short' }),
   );
+  expect(rear).toHaveTextContent(
+    date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+  );
+  expect(
+    screen.getByRole('button', { name: /Front camera.*Unknown time/ }),
+  ).toBeVisible();
+  fireEvent.click(rear);
   expect(onCamera).toHaveBeenCalledWith('camera-1');
 
   view.rerender(

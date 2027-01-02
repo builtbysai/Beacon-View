@@ -762,12 +762,57 @@ describe('Activity timeline', () => {
     view.rerender(<MotionEventList {...props} refreshRevision={1} />);
     await screen.findByText('new');
     expect(screen.queryByText('old')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('new'));
+    expect(await screen.findByRole('dialog')).toBeVisible();
 
     view.rerender(
       <MotionEventList {...props} refreshRevision={2} clearRevision={1} />,
     );
     await screen.findByText(/No activity matches these filters./);
     expect(screen.queryByText('new')).not.toBeInTheDocument();
+  });
+
+  it('discards a focused response that arrives after access changes', async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const handled = vi.fn();
+    let first = true;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (!url.endsWith('/historic')) return Promise.resolve(response([]));
+        if (first) {
+          first = false;
+          return pending;
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+    const view = render(
+      <MotionEventList
+        {...props}
+        includeHouseholdActivity
+        focusMotionEventId="historic"
+        onFocusHandled={handled}
+      />,
+    );
+    await screen.findByText(/No activity matches these filters/);
+    view.rerender(
+      <MotionEventList
+        {...props}
+        focusMotionEventId="historic"
+        onFocusHandled={handled}
+      />,
+    );
+    await screen.findByText(/That event could not be found/);
+    await act(async () => {
+      finish(Response.json(event('historic')));
+      await pending;
+    });
+    expect(handled).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('ignores a late response after filter changes and never resets an empty camera filter', async () => {
@@ -861,7 +906,8 @@ describe('Activity timeline', () => {
         ) => Promise<ReturnType<typeof response>>
       >()
       .mockResolvedValueOnce(response([event('saved')]))
-      .mockResolvedValueOnce({ ...response([]), status: 204 });
+      .mockResolvedValueOnce({ ...response([]), status: 204 })
+      .mockResolvedValueOnce(response([]));
     vi.stubGlobal('fetch', fetch);
     render(<MotionEventList {...props} />);
     await screen.findByText('saved');
@@ -884,5 +930,7 @@ describe('Activity timeline', () => {
     );
     expect(screen.getByRole('status')).toHaveFocus();
     expect(fetch.mock.calls[1]![1].method).toBe('DELETE');
+    await screen.findByText(/No activity matches these filters/);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 });
