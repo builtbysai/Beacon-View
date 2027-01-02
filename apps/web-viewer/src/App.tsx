@@ -14,7 +14,7 @@ import {
   useLayoutEffect,
 } from 'react';
 import type { FormEvent } from 'react';
-import { ApiError, request, SESSION_ENDED_EVENT } from './api';
+import { ApiError, csrfToken, request, SESSION_ENDED_EVENT } from './api';
 import { friendlyError } from './friendly-errors';
 import { alertDestination, resolveAlert, takeAlertId } from './alert-link';
 import { useDriveRecording } from './drive-recording';
@@ -226,7 +226,11 @@ function AppShell() {
   const [camerasError, setCamerasError] = useState('');
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [pendingConfirmBusy, setPendingConfirmBusy] = useState(false);
-  const [reauthenticationOpen, setReauthenticationOpen] = useState(false);
+  const [reauthenticationOpen, setReauthenticationOpen] = useState<
+    (() => void) | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+  const deletionBusy = useRef(false);
   const [pendingConfirm, setPendingConfirm] = useState<{
     title: string;
     description: string;
@@ -460,6 +464,10 @@ function AppShell() {
     (message = '') => {
       stopLivePlayer?.();
       ++sessionRevision.current;
+      deletionBusy.current = false;
+      setDeleting(false);
+      setPendingConfirm(null);
+      setReauthenticationOpen(null);
       ++inventoryRevision.current;
       setUser(null);
       setHousehold(null);
@@ -1330,33 +1338,63 @@ function AppShell() {
   }
 
   function requestDeleteAccount() {
+    if (!user || deletionBusy.current) return;
+    const revision = sessionRevision.current;
+    const csrf = csrfToken();
     setPendingConfirm({
-      title: 'Sorry to see you go',
-      description:
-        'Deleting your account permanently removes your Beacon household, paired cameras, settings, motion history, and camera activity. Live connections stop immediately.',
+      title: 'Delete your account?',
+      description: `This permanently deletes the Beacon account for ${user.email} and any household you own. If cleanup fails, clips may remain in Google Drive. Check Drive for any remaining clips.`,
       confirmLabel: 'Delete account',
-      onConfirm: () => {
-        setPendingConfirm(null);
-        void deleteAccount();
-      },
+      onConfirm: () => void deleteAccount(revision, csrf),
     });
   }
 
-  async function deleteAccount() {
+  async function deleteAccount(revision: number, csrf: string, retry = false) {
+    if (revision !== sessionRevision.current || deletionBusy.current) return;
+    if (csrf !== csrfToken()) {
+      clearLocalSession('Your session changed. Sign in again to continue.');
+      return;
+    }
+    deletionBusy.current = true;
+    setDeleting(true);
+    setReauthenticationOpen(null);
     try {
       setError('');
       await request('/api/account', {
         body: JSON.stringify({ confirmation: 'DELETE' }),
+        headers: { 'x-csrf-token': csrf },
         method: 'DELETE',
       });
+      if (revision !== sessionRevision.current) return;
+      // The deletion response normally clears its cookies. A different token
+      // means another tab has signed in; do not unsubscribe that account.
+      const currentCsrf = csrfToken();
+      if (currentCsrf && currentCsrf !== csrf) {
+        clearLocalSession('Your session changed. Sign in again to continue.');
+        return;
+      }
       await disableWebNotifications().catch(() => undefined);
+      if (revision !== sessionRevision.current) return;
       setPairingOpen(false);
       clearLocalSession();
       pushRoute('/');
       setPage('dashboard');
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 403) {
-        setReauthenticationOpen(true);
+      if (revision !== sessionRevision.current) return;
+      deletionBusy.current = false;
+      setDeleting(false);
+      setPendingConfirm(null);
+      if (
+        !retry &&
+        caught instanceof ApiError &&
+        caught.status === 403 &&
+        // The current API uses stable server error identifiers, not error codes.
+        caught.serverMessage ===
+          'Sign in again, then retry account deletion within 10 minutes'
+      ) {
+        setReauthenticationOpen(
+          () => () => void deleteAccount(revision, csrf, true),
+        );
         return;
       }
       setError(
@@ -1687,9 +1725,11 @@ function AppShell() {
             title={pendingConfirm.title}
             description={pendingConfirm.description}
             confirmLabel={pendingConfirm.confirmLabel}
-            busy={pendingConfirmBusy}
+            busy={pendingConfirmBusy || deleting}
             onConfirm={pendingConfirm.onConfirm}
-            onCancel={() => setPendingConfirm(null)}
+            onCancel={() => {
+              if (!deletionBusy.current) setPendingConfirm(null);
+            }}
           />
         )}
         {reauthenticationOpen && (
@@ -1701,11 +1741,8 @@ function AppShell() {
             allowGoogle={Boolean(
               user.googleLinked && capabilities?.auth.google !== false,
             )}
-            onCancel={() => setReauthenticationOpen(false)}
-            onConfirmed={() => {
-              setReauthenticationOpen(false);
-              void deleteAccount();
-            }}
+            onCancel={() => setReauthenticationOpen(null)}
+            onConfirmed={reauthenticationOpen}
           />
         )}
       </>
@@ -2369,6 +2406,7 @@ function AppShell() {
                   pushRoute(`/settings?section=${section}`);
                   setSettingsSection(section);
                 }}
+                deleting={deleting}
                 onDeleteAccount={requestDeleteAccount}
                 onAddDevice={() => navigate('camera mode')}
                 onOpenDiagnostics={() => navigate('diagnostics')}
@@ -2434,9 +2472,11 @@ function AppShell() {
             title={pendingConfirm.title}
             description={pendingConfirm.description}
             confirmLabel={pendingConfirm.confirmLabel}
-            busy={pendingConfirmBusy}
+            busy={pendingConfirmBusy || deleting}
             onConfirm={pendingConfirm.onConfirm}
-            onCancel={() => setPendingConfirm(null)}
+            onCancel={() => {
+              if (!deletionBusy.current) setPendingConfirm(null);
+            }}
           />
         )}
         {invitation && (
@@ -2508,11 +2548,8 @@ function AppShell() {
             allowGoogle={Boolean(
               user.googleLinked && capabilities?.auth.google !== false,
             )}
-            onCancel={() => setReauthenticationOpen(false)}
-            onConfirmed={() => {
-              setReauthenticationOpen(false);
-              void deleteAccount();
-            }}
+            onCancel={() => setReauthenticationOpen(null)}
+            onConfirmed={reauthenticationOpen}
           />
         )}
       </div>
