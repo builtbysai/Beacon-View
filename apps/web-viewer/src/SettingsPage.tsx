@@ -46,6 +46,7 @@ type SettingsPageProps = {
   onDeleteAccount: () => void;
   onCurrentSessionRevoked: (message?: string) => void;
   onUserChanged: () => void;
+  onWalk?: (() => void) | undefined;
   onOpenDiagnostics: () => void;
   /** Opens the same Add a device flow from Settings. */
   onAddDevice: () => void;
@@ -156,6 +157,7 @@ export function SettingsPage({
   onCurrentSessionRevoked,
   onUserChanged,
   onAddDevice,
+  onWalk,
   onOpenDiagnostics,
 }: SettingsPageProps) {
   const manager = household.role === 'owner' || household.role === 'admin';
@@ -449,6 +451,11 @@ export function SettingsPage({
               ))}
             </div>
           ))}
+          {onWalk && (
+            <button className="btn secondary" onClick={onWalk}>
+              Show me around
+            </button>
+          )}
           <AutosaveIndicator />
         </nav>
 

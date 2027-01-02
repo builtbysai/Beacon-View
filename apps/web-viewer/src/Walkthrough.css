@@ -1,0 +1,81 @@
+html:has(.walk[open]) {
+  overflow: hidden;
+}
+dialog.walk {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  width: calc(100% - 24px);
+  height: calc(100dvh - 24px);
+  max-height: none;
+  max-width: none;
+  background: transparent;
+  color: var(--text-primary);
+  overflow: visible;
+}
+.walk::backdrop {
+  background: transparent;
+}
+.walk-frame {
+  position: fixed;
+  border: 2px solid #b2ded5;
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax rgb(9 18 28 / 62%);
+  pointer-events: none;
+}
+.walk-panel {
+  position: absolute;
+  width: min(328px, 100%);
+  box-sizing: border-box;
+  padding: 18px;
+  background: var(--bg-surface);
+  border-radius: 14px;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.walk-panel h2 {
+  font-size: 20px;
+  margin: 6px 0;
+}
+.walk-panel p {
+  font-size: 15px;
+  line-height: 1.45;
+  margin: 0 0 14px;
+}
+.walk-panel footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.walk-panel button {
+  min-height: 42px;
+}
+.walk-panel button:not(.btn) {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  padding: 0 9px;
+}
+.walk-panel button:first-child {
+  margin-right: auto;
+}
+@media (max-width: 768px) {
+  dialog.walk {
+    height: calc(
+      100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+    );
+    margin-top: calc(12px + env(safe-area-inset-top));
+  }
+}
+#primary-sidebar[data-state='closed'][data-preview] {
+  transform: translateX(0);
+  transition: none;
+  visibility: visible;
+}
+html:has(.walk[open]) #primary-sidebar {
+  transition: none;
+}
