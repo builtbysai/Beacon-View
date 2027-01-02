@@ -87,11 +87,14 @@ export function HouseholdSharingSettings({
   refreshRevision?: number;
   /** Reports the real active-member count up so Household can show it
    * without this component's own fetch being duplicated. */
-  onMemberCountChange?: (count: number) => void;
+  onMemberCountChange?: (count: number | null) => void;
 }) {
   const canManage = role === 'owner' || role === 'admin';
-  const [sharing, setSharing] = useState<SharingState | null>(null);
-  const [guestLinks, setGuestLinks] = useState<GuestLink[]>([]);
+  const [sharing, setSharing] = useState<
+    (SharingState & { guestLinks: GuestLink[] }) | null
+  >(null);
+  const [loadError, setLoadError] = useState('');
+  const generation = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -108,34 +111,48 @@ export function HouseholdSharingSettings({
 
   const load = useCallback(async () => {
     if (!canManage) return;
-    const [result, links] = await Promise.all([
-      request<SharingState>('/api/household/sharing'),
-      request<{ guestLinks: GuestLink[] }>('/api/household/guest-links'),
-    ]);
-    setSharing(result);
-    setGuestLinks(links.guestLinks);
+    const current = ++generation.current;
+    setSharing(null);
+    setLoadError('');
+    try {
+      const [result, links] = await Promise.all([
+        request<SharingState>('/api/household/sharing'),
+        request<{ guestLinks: GuestLink[] }>('/api/household/guest-links'),
+      ]);
+      if (current === generation.current) {
+        setSharing({ ...result, guestLinks: links.guestLinks });
+      }
+    } catch (caught) {
+      if (current === generation.current) {
+        setLoadError(
+          friendlyError(
+            caught,
+            'Sharing settings couldn’t be loaded. Try again.',
+          ),
+        );
+      }
+    }
   }, [canManage]);
 
   useEffect(() => {
-    void load().catch((caught) =>
-      setError(
-        friendlyError(
-          caught,
-          'Sharing settings couldn’t be loaded. Try again.',
-        ),
-      ),
-    );
-    // refreshRevision is never read in the body -- it's here purely as a
-    // signal to reload when a household event says something changed.
+    // A membership event invalidates any open editor based on the prior list.
+    setManageMember(null);
+    setConfirmRevoke(null);
+    setConfirmRemove(null);
+    void load();
+    return () => {
+      generation.current++;
+    };
   }, [load, refreshRevision]);
 
   useEffect(() => {
-    if (sharing) {
+    if (canManage) {
       onMemberCountChange?.(
-        sharing.members.filter((member) => member.status === 'active').length,
+        sharing?.members.filter((member) => member.status === 'active')
+          .length ?? null,
       );
     }
-  }, [onMemberCountChange, sharing]);
+  }, [canManage, onMemberCountChange, sharing]);
 
   async function createInvitation(
     formData: FormData,
@@ -353,7 +370,7 @@ export function HouseholdSharingSettings({
       data,
       kind: 'invitation',
     })) ?? []),
-    ...guestLinks.map((data): OutstandingShare => ({
+    ...(sharing?.guestLinks ?? []).map((data): OutstandingShare => ({
       data,
       kind: 'guestLink',
     })),
@@ -397,8 +414,21 @@ export function HouseholdSharingSettings({
         </p>
       )}
 
-      {sharing === null ? (
-        <p className="settings-card-inline-message">Loading…</p>
+      {loadError ? (
+        <div role="alert" className="settings-card-inline-message">
+          <p>{loadError}</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void load()}
+          >
+            Retry
+          </button>
+        </div>
+      ) : sharing === null ? (
+        <p role="status" className="settings-card-inline-message">
+          Loading…
+        </p>
       ) : members.length === 0 && outstanding.length === 0 ? (
         <p className="settings-card-empty">No household members.</p>
       ) : (

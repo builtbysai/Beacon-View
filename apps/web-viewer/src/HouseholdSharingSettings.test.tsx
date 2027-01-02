@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -34,6 +35,91 @@ const camera = {
 };
 
 describe('HouseholdSharingSettings', () => {
+  it('ignores an old household refresh that finishes after revocation', async () => {
+    let resolveOld!: (value: unknown) => void;
+    const old = new Promise<unknown>((resolve) => {
+      resolveOld = resolve;
+    });
+    vi.mocked(request)
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce({ guestLinks: [] })
+      .mockResolvedValueOnce({ members: [], invitations: [] })
+      .mockResolvedValueOnce({ guestLinks: [] });
+    const view = render(<HouseholdSharingSettings role="admin" cameras={[]} />);
+    view.rerender(
+      <HouseholdSharingSettings
+        role="admin"
+        cameras={[]}
+        refreshRevision={1}
+      />,
+    );
+    await screen.findByText('No household members.');
+    await act(async () => {
+      resolveOld({
+        members: [
+          {
+            id: 'old',
+            email: 'removed@example.com',
+            role: 'viewer',
+            status: 'active',
+            grants: [],
+          },
+        ],
+        invitations: [],
+      });
+      await old;
+    });
+    expect(screen.queryByText('removed@example.com')).toBeNull();
+  });
+
+  it('closes a stale member editor when membership is refreshed', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce({
+        members: [
+          {
+            id: 'old',
+            email: 'old@example.com',
+            role: 'viewer',
+            status: 'active',
+            grants: [],
+            expiresAt: null,
+          },
+        ],
+        invitations: [],
+      })
+      .mockResolvedValueOnce({ guestLinks: [] })
+      .mockResolvedValueOnce({ members: [], invitations: [] })
+      .mockResolvedValueOnce({ guestLinks: [] });
+    const view = render(<HouseholdSharingSettings role="owner" cameras={[]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    view.rerender(
+      <HouseholdSharingSettings
+        role="owner"
+        cameras={[]}
+        refreshRevision={1}
+      />,
+    );
+    await screen.findByText('No household members.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('old@example.com')).toBeNull();
+  });
+
+  it('retries a failed read without reporting loading or empty while failed', async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce({ members: [], invitations: [] })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ members: [], invitations: [] })
+      .mockResolvedValueOnce({ guestLinks: [] });
+    render(<HouseholdSharingSettings role="owner" cameras={[]} />);
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.queryByText('No household members.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('No household members.');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('creates an email-bound invitation and reveals its code once', async () => {
     vi.mocked(request).mockImplementation((path, options) => {
       if (path === '/api/household/sharing')

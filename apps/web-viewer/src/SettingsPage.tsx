@@ -1,5 +1,12 @@
 import { currentOffset, scrollHostFor } from './history-nav';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type { IconName } from './Icon';
 
@@ -202,7 +209,14 @@ export function SettingsPage({
   const [activeSection, setActiveSection] = useState<SettingsSection>(
     sections[0]!,
   );
-  const [memberCount, setMemberCount] = useState<number | null>(null);
+  const sharingKey = JSON.stringify([user.id, household.id, household.role]);
+  const [count, setCount] = useState<{ scope: string; value: number | null }>();
+  const setMemberCount = useCallback(
+    (value: number | null) => {
+      setCount({ scope: sharingKey, value });
+    },
+    [sharingKey],
+  );
 
   useEffect(() => {
     const target =
@@ -295,7 +309,9 @@ export function SettingsPage({
       <>
         <HouseholdSwitcher
           currentHouseholdId={household.id}
-          memberCount={manager ? memberCount : null}
+          memberCount={
+            manager && count?.scope === sharingKey ? count.value : null
+          }
           cameraCount={cameras.length}
         />
       </>
@@ -338,6 +354,7 @@ export function SettingsPage({
     access: (
       <>
         <HouseholdSharingSettings
+          key={sharingKey}
           cameras={cameras}
           role={household.role}
           refreshRevision={membershipRevision}

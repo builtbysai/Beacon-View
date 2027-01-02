@@ -121,9 +121,7 @@ export function HouseholdSwitcher({
         <div className="household-metric">
           <span>People</span>
           <strong>{memberCount ?? '—'}</strong>
-          <small>
-            {memberCount === null ? 'Loading membership' : 'In this household'}
-          </small>
+          <small>In this household</small>
         </div>
         <div className="household-metric">
           <span>Cameras</span>
