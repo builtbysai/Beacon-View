@@ -1,0 +1,62 @@
+#storage h3 {
+  margin: 16px 0 8px;
+  font-size: var(--text-sm);
+}
+
+#storage .settings-row-identity,
+#storage .settings-row-identity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.drive-account {
+  display: block;
+}
+
+.storage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.storage-actions :is(button, a),
+.settings-row select.history-duration {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-default);
+  border-radius: 8px !important;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.storage-actions a.button-link {
+  background: var(--accent-subtle);
+  color: var(--accent-ink);
+  border-color: var(--accent-ink);
+}
+
+.storage-actions :is(button, a):hover {
+  border-color: var(--accent-ink);
+}
+
+#storage .settings-card-inline-message {
+  margin: 8px 16px;
+  font-size: var(--text-sm);
+}
+
+.history-control {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.history-control > span {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}

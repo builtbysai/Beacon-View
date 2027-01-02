@@ -347,9 +347,16 @@ export function SettingsPage({
     ),
     data: (
       <>
-        {manager && <MotionRetentionSettings />}
+        {manager && (
+          <MotionRetentionSettings
+            key={JSON.stringify([user.id, household.id, household.role])}
+          />
+        )}
         <div id="storage">
-          <GoogleDriveSettings />
+          <h3>Recording storage</h3>
+          <GoogleDriveSettings
+            key={JSON.stringify([user.id, household.id, household.role])}
+          />
         </div>
       </>
     ),

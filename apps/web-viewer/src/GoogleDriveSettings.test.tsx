@@ -106,7 +106,7 @@ describe('GoogleDriveSettings', () => {
     expect(
       await screen.findByRole('link', { name: 'Grant access' }),
     ).toHaveAttribute('href', '/api/drive/connect?purpose=recordings');
-    expect(screen.getByText('Cloud recording')).toBeVisible();
+    expect(screen.getByText(/Clip upload permission missing/)).toBeVisible();
   });
 
   const linked = {
@@ -191,7 +191,11 @@ describe('GoogleDriveSettings', () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce(linked);
     render(<GoogleDriveSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByText(linked.providerEmail)).toBeVisible();
+    expect(screen.getByText(/Clip uploads allowed/)).toBeVisible();
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
     expect(
       await screen.findByText(/Drive still shows a connection/),
     ).toBeVisible();
