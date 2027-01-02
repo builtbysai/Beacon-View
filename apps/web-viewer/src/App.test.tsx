@@ -40,6 +40,7 @@ afterEach(() => {
   cleanup();
   window.localStorage.clear();
   window.sessionStorage.clear();
+  document.cookie = 'beacon_csrf=; Max-Age=0; path=/';
   window.history.replaceState({}, '', '/');
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -1859,7 +1860,17 @@ describe('App', () => {
     await waitFor(() => expect(main.scrollTop).toBe(690));
   });
 
-  it('reauthenticates in place before retrying account deletion', async () => {
+  it.each(['same', 'ended', 'rotated', 'csrf-rejected', 'retry-fails'])(
+    'guards deletion retries (%s session)',
+    checkDeletion,
+  );
+
+  async function checkDeletion(session: string) {
+    document.cookie = 'beacon_csrf=synthetic-original; path=/';
+    let finishReauth!: (response: Response) => void;
+    const reauth = new Promise<Response>((resolve) => {
+      finishReauth = resolve;
+    });
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
     let deletionAttempts = 0;
@@ -1891,10 +1902,15 @@ describe('App', () => {
         if (url === '/api/account' && init?.method === 'DELETE') {
           deletionAttempts += 1;
           return Promise.resolve(
-            deletionAttempts === 1
+            deletionAttempts === 1 || session === 'retry-fails'
               ? {
                   json: () =>
-                    Promise.resolve({ error: 'Recent sign-in required' }),
+                    Promise.resolve({
+                      error:
+                        session === 'csrf-rejected'
+                          ? 'CSRF validation failed'
+                          : 'Sign in again, then retry account deletion within 10 minutes',
+                    }),
                   ok: false,
                   status: 403,
                 }
@@ -1905,12 +1921,7 @@ describe('App', () => {
                 },
           );
         }
-        if (url === '/api/account/reauth')
-          return Promise.resolve({
-            json: () => Promise.resolve(undefined),
-            ok: true,
-            status: 204,
-          });
+        if (url === '/api/account/reauth') return reauth;
         const payload =
           url === '/api/account/households'
             ? { households: [] }
@@ -1949,8 +1960,28 @@ describe('App', () => {
       await screen.findByRole('button', { name: 'Delete account' }),
     );
     fireEvent.click(
-      (await screen.findAllByRole('button', { name: 'Delete account' }))[1]!,
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Cancel',
+      }),
     );
+    expect(deletionAttempts).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/clips may remain in Google Drive/i)).toBeVisible();
+    const confirm = dialog.getByRole('button', { name: 'Delete account' });
+    fireEvent.click(confirm);
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    if (session === 'csrf-rejected') {
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+      );
+      expect(deletionAttempts).toBe(1);
+      expect(
+        fetchMock.mock.calls.some(([url]) => url === '/api/account/reauth'),
+      ).toBe(false);
+      return;
+    }
     expect(
       await screen.findByRole('heading', { name: 'Confirm it’s you' }),
     ).toBeVisible();
@@ -1960,10 +1991,34 @@ describe('App', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    await waitFor(() => expect(deletionAttempts).toBe(2));
+    if (session === 'ended') {
+      fireEvent(window, new Event('beacon:session-ended'));
+    } else if (session === 'rotated') {
+      document.cookie = 'beacon_csrf=synthetic-rotated; path=/';
+    }
+    await act(async () => {
+      finishReauth(new Response(null, { status: 204 }));
+      await reauth;
+    });
+    expect(deletionAttempts).toBe(
+      ['ended', 'rotated'].includes(session) ? 1 : 2,
+    );
+    if (session === 'retry-fails') {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    }
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/account',
+      expect.objectContaining({
+        method: 'DELETE',
+        body: JSON.stringify({ confirmation: 'DELETE' }),
+        headers: expect.objectContaining({
+          'x-csrf-token': 'synthetic-original',
+        }),
+      }),
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/account/reauth',
       expect.objectContaining({ method: 'POST' }),
     );
-  });
+  }
 });

@@ -50,6 +50,7 @@ type SettingsPageProps = {
   passkeysAvailable?: boolean;
   requestedSection: string | null;
   onSectionChange: (section: SettingsSection) => void;
+  deleting?: boolean;
   onDeleteAccount: () => void;
   onCurrentSessionRevoked: (message?: string) => void;
   onUserChanged: () => void;
@@ -160,6 +161,7 @@ export function SettingsPage({
   passkeysAvailable = false,
   requestedSection,
   onSectionChange,
+  deleting,
   onDeleteAccount,
   onCurrentSessionRevoked,
   onUserChanged,
@@ -433,13 +435,14 @@ export function SettingsPage({
         <div className="settings-card settings-card-danger settings-danger-card">
           <SettingsRow
             title="Delete account"
-            description="Permanently removes your Beacon account, data and access."
+            description="Permanently deletes your Beacon account."
           >
             <button
               className="quiet-button quiet-button-danger"
+              disabled={deleting}
               onClick={onDeleteAccount}
             >
-              Delete account
+              {deleting ? 'Deleting…' : 'Delete account'}
             </button>
           </SettingsRow>
         </div>
