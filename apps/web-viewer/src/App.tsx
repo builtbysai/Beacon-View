@@ -79,6 +79,7 @@ import {
 } from './history-nav';
 import {
   contentWidthClass,
+  cameraIdFromPath,
   deviceSettingsIdFromPath,
   legacyDeviceIdFromPath,
   navigationIcons,
@@ -183,16 +184,8 @@ export function App() {
   );
 }
 
-function safeCameraRouteId(value: string): string | null {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return null;
-  }
-}
-
 function AppShell() {
-  const directCamera = /^\/cameras\/[^/]+$/.test(window.location.pathname);
+  const directCamera = cameraIdFromPath() !== null;
   const [user, setUser] = useState<User | null>(null);
   const [household, setHousehold] = useState<HouseholdSession | null>(null);
   const [cameras, setCameras] = useState<Camera[]>([]);
@@ -237,7 +230,7 @@ function AppShell() {
     confirmLabel: string;
     onConfirm: () => void;
   } | null>(null);
-  const [page, setPage] = useState<Page>(() =>
+  const [page, setPage] = useState<Page | null>(() =>
     ['/', '/camera-mode'].includes(window.location.pathname) && pendingScan()
       ? 'camera mode'
       : pageFromPath(),
@@ -380,7 +373,7 @@ function AppShell() {
   const priorPage = useRef(page);
 
   useEffect(() => {
-    document.title = `${pageLabels[page]} · Beacon`;
+    document.title = `${page ? pageLabels[page] : 'Page unavailable'} · Beacon`;
     if (priorPage.current !== page)
       pageHeading.current?.focus({ preventScroll: true });
     priorPage.current = page;
@@ -435,14 +428,10 @@ function AppShell() {
           ? (overlayState?.cameraSettingsBackgroundPage ?? 'cameras')
           : pageFromPath(),
       );
-      const cameraMatch =
-        window.location.pathname.match(/^\/cameras\/([^/]+)$/);
       setSelectedDeviceId(settingsId);
       const cameraId = settingsId
         ? overlayState?.cameraSettingsBackgroundCameraId
-        : cameraMatch
-          ? safeCameraRouteId(cameraMatch[1]!)
-          : null;
+        : cameraIdFromPath();
       setSelectedCamera(
         cameraId
           ? (cameras.find((camera) => camera.id === cameraId) ?? null)
@@ -513,11 +502,11 @@ function AppShell() {
     setCameras(cameraResult.cameras);
     setDevices(deviceResult.devices);
     setCamerasError('');
-    const cameraMatch = window.location.pathname.match(/^\/cameras\/([^/]+)$/);
-    if (cameraMatch) {
+    const routeId = cameraIdFromPath();
+    if (routeId) {
       setSelectedCamera((current) => {
         const routeCamera = cameraResult.cameras.find(
-          (camera) => camera.id === safeCameraRouteId(cameraMatch[1]!),
+          (camera) => camera.id === routeId,
         );
         const pending = requestedSource.current;
         if (
@@ -529,7 +518,7 @@ function AppShell() {
         const next = current
           ? reconcileLiveCamera(current, cameraResult.cameras)
           : (routeCamera ?? null);
-        if (next && next.id !== safeCameraRouteId(cameraMatch[1]!)) {
+        if (next && next.id !== routeId) {
           replaceRoute(`/cameras/${encodeURIComponent(next.id)}`);
         }
         return next;
@@ -1074,7 +1063,7 @@ function AppShell() {
   }
 
   function openPairing(deviceId?: string) {
-    returnPage.current = page;
+    returnPage.current = page ?? 'cameras';
     reconnectDeviceId.current = deviceId ?? null;
     setPairingState('pending');
     setPairingCode('');
@@ -1464,6 +1453,20 @@ function AppShell() {
     saveFavoriteDeviceIds(household.id, next);
     setFavoriteDeviceIds(next);
   }
+
+  if (!page)
+    return (
+      <main className="shell loading-shell startup-error">
+        <Brand />
+        <h1 ref={pageHeading} tabIndex={-1}>
+          We couldn’t open this link
+        </h1>
+        <p role="alert">Check the link or go to Home.</p>
+        <a className="primary" href="/" referrerPolicy="no-referrer">
+          Go to Home
+        </a>
+      </main>
+    );
 
   if (window.location.pathname.startsWith('/g/')) return <GuestViewPage />;
   if (window.location.pathname.startsWith('/shared/'))
