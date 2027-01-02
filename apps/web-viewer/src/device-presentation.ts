@@ -99,15 +99,24 @@ export function relativeLastSeen(
 
 export function capabilitySummary(
   capabilities: Record<string, boolean | number | string> | undefined,
-): string {
-  if (!capabilities || Object.keys(capabilities).length === 0)
-    return 'Standard video';
-  return Object.entries(capabilities)
-    .filter(([, value]) => value !== false)
-    .map(([key, value]) =>
-      value === true
-        ? key.replaceAll('_', ' ')
-        : `${key.replaceAll('_', ' ')}: ${String(value)}`,
-    )
-    .join(' · ');
+): string | null {
+  if (!capabilities) return null;
+  const labels = [];
+  if (capabilities.audio === true) labels.push('Audio');
+  if (capabilities.clipRecording === true) labels.push('Clip recording');
+  if (capabilities.zoom === true) labels.push('Zoom');
+  if (capabilities.torch === true) labels.push('Flashlight');
+  const limit = capabilities.maxSimultaneousSources;
+  if (typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0) {
+    if (limit > 1 && capabilities.simultaneousCapture === false) {
+      // Contradictory reports should not promise parallel capture.
+      return labels.join(' · ') || null;
+    }
+    labels.push(
+      limit === 1 ? 'One source at a time' : `Up to ${limit} sources at once`,
+    );
+  } else if (capabilities.simultaneousCapture === true) {
+    labels.push('Simultaneous capture');
+  }
+  return labels.join(' · ') || null;
 }

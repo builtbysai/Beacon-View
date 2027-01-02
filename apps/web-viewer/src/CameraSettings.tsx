@@ -89,22 +89,23 @@ export function CameraSettings({
     (total, camera) => total + camera.viewerCount,
     0,
   );
-  const healthy =
+  const available =
     device.online && device.enabled && !device.privacyMode && !device.revoked;
-  const connectionLabel = device.privacyMode
-    ? 'Privacy mode on'
-    : device.revoked
-      ? 'Access revoked'
-      : !device.enabled
-        ? 'Pairing disabled'
+  const connectionLabel = device.revoked
+    ? 'Access revoked'
+    : !device.enabled
+      ? 'Pairing disabled'
+      : device.privacyMode
+        ? 'Privacy mode on'
         : device.online
           ? 'Online'
           : 'Offline';
+  const features = capabilitySummary(device.capabilities);
   const health = deviceHealth(device, Date.now());
-  const overheating = canManageSettings && healthy && health.hot;
+  const overheating = canManageSettings && available && health.hot;
   const warning = overheating
     ? 'The device reports high heat. Let it cool in a ventilated place before relying on live video.'
-    : healthy && health.low
+    : available && health.low
       ? 'Battery is low. Connect this camera to power to keep it available.'
       : null;
   const needsReconnect =
@@ -190,7 +191,7 @@ export function CameraSettings({
         <section className="camera-settings-summary" aria-label="Device health">
           <div>
             <span>Connection</span>
-            <strong className={healthy ? 'online' : 'offline'}>
+            <strong className={available ? 'online' : 'offline'}>
               {connectionLabel}
             </strong>
           </div>
@@ -274,42 +275,38 @@ export function CameraSettings({
             </p>
           ) : (
             <div className="camera-settings-source-grid">
-              {cameras.map((camera) => (
-                <div className="camera-settings-source" key={camera.id}>
-                  <CameraTile
-                    camera={camera}
-                    onOpen={onLive}
-                    previewOnHover={false}
-                    conciseStatus
-                    {...(needsReconnect && onReconnect
-                      ? { onReconnect: () => onReconnect(device) }
-                      : {})}
-                    {...(canManageSettings ? { onRename: onCameraRename } : {})}
-                    onDelete={onCameraDelete}
-                    {...(onCameraLeave ? { onLeave: onCameraLeave } : {})}
-                  />
-                  {(camera.facing !== 'unknown' ||
-                    (camera.capabilities &&
-                      Object.values(camera.capabilities).some(
-                        (value) => value !== false,
-                      ))) && (
-                    <p className="camera-settings-source-meta">
-                      {camera.facing !== 'unknown' && (
-                        <span>
-                          {camera.facing[0]?.toUpperCase()}
-                          {camera.facing.slice(1)} source
-                        </span>
-                      )}
-                      {camera.capabilities &&
-                        Object.values(camera.capabilities).some(
-                          (value) => value !== false,
-                        ) && (
-                          <span>{capabilitySummary(camera.capabilities)}</span>
+              {cameras.map((camera) => {
+                const sourceFeatures = capabilitySummary(camera.capabilities);
+                return (
+                  <div className="camera-settings-source" key={camera.id}>
+                    <CameraTile
+                      camera={camera}
+                      onOpen={onLive}
+                      previewOnHover={false}
+                      conciseStatus
+                      {...(needsReconnect && onReconnect
+                        ? { onReconnect: () => onReconnect(device) }
+                        : {})}
+                      {...(canManageSettings
+                        ? { onRename: onCameraRename }
+                        : {})}
+                      onDelete={onCameraDelete}
+                      {...(onCameraLeave ? { onLeave: onCameraLeave } : {})}
+                    />
+                    {(camera.facing !== 'unknown' || sourceFeatures) && (
+                      <p className="camera-settings-source-meta">
+                        {camera.facing !== 'unknown' && (
+                          <span>
+                            {camera.facing[0]?.toUpperCase()}
+                            {camera.facing.slice(1)} source
+                          </span>
                         )}
-                    </p>
-                  )}
-                </div>
-              ))}
+                        {sourceFeatures && <span>{sourceFeatures}</span>}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
@@ -364,14 +361,12 @@ export function CameraSettings({
             </div>
           </div>
           <dl className="camera-settings-info-list">
-            <div>
-              <dt>Device</dt>
-              <dd>{deviceKindLabel(device)}</dd>
-            </div>
-            <div>
-              <dt>Power</dt>
-              <dd>{health.power}</dd>
-            </div>
+            {device.platform === 'android' && (
+              <div>
+                <dt>Power</dt>
+                <dd>{health.power}</dd>
+              </div>
+            )}
             {device.platform === 'android' && canManageSettings && (
               <div>
                 <dt>Heat</dt>
@@ -384,14 +379,19 @@ export function CameraSettings({
                 <dd>{health.updated}</dd>
               </div>
             )}
-            <div>
-              <dt>Capabilities</dt>
-              <dd>{capabilitySummary(device.capabilities)}</dd>
-            </div>
-            <div>
-              <dt>Software version</dt>
-              <dd>{device.softwareVersion ?? 'Not reported'}</dd>
-            </div>
+            {features && (
+              <div>
+                <dt>Capabilities</dt>
+                <dd>{features}</dd>
+              </div>
+            )}
+            {(device.platform === 'android' ||
+              device.softwareVersion?.trim()) && (
+              <div>
+                <dt>Software version</dt>
+                <dd>{device.softwareVersion?.trim() || 'Not reported'}</dd>
+              </div>
+            )}
             <div>
               <dt>Access</dt>
               <dd>

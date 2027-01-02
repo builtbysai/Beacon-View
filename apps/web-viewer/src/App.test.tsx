@@ -1360,7 +1360,7 @@ describe('App', () => {
     expect(
       screen.queryByRole('button', { name: 'Revoke device' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('Capabilities')).toBeVisible();
+    expect(screen.queryByText('Capabilities')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Remove camera' }));
     expect(
       await screen.findByRole('heading', { name: 'Remove Pixel?' }),

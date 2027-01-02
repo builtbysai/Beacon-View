@@ -109,7 +109,7 @@ export function deviceGuidance(device: DeviceGuidanceInput): DeviceGuidance {
     attention: false,
     title: 'Keep this camera ready',
     summary:
-      'The device is connected and has a working camera. Beacon still depends on its local permissions, power, and network.',
+      'The device is connected and has reported a camera. Beacon still depends on its local permissions, power, and network.',
     steps:
       device.platform === 'android'
         ? [

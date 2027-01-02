@@ -54,7 +54,7 @@ it('shows source metadata without offering controls the viewer cannot use', () =
   );
 
   expect(screen.getByText('Rear source')).toBeVisible();
-  expect(screen.getByText('zoom')).toBeVisible();
+  expect(screen.getByText('Zoom')).toBeVisible();
   expect(screen.getByRole('alert')).toHaveTextContent(
     'The camera could not be updated.',
   );
@@ -70,6 +70,11 @@ it('shows source metadata without offering controls the viewer cannot use', () =
 
 it.each([
   [{ revoked: true }, 'Pair this device again', /fresh one-time setup link/],
+  [
+    { revoked: true, privacyMode: true },
+    'Pair this device again',
+    /fresh one-time setup link/,
+  ],
   [
     { privacyMode: true },
     'Privacy mode is blocking live view',
@@ -116,7 +121,10 @@ it.each([
     expect(screen.getByText(title)).toBeVisible();
     expect(screen.getByText(step)).toBeVisible();
     expect(document.querySelector('details')).toBeNull();
-    if (device.privacyMode) expect(screen.queryByText('Reconnect')).toBeNull();
+    if (device.revoked)
+      expect(screen.getByText('Access revoked')).toBeVisible();
+    if (device.privacyMode && !device.revoked)
+      expect(screen.queryByText('Reconnect')).toBeNull();
   },
 );
 
