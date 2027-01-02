@@ -483,7 +483,7 @@ describe('App', () => {
     render(<App />);
     expect(
       await screen.findByRole('heading', {
-        name: 'How will you use this device?',
+        name: 'Add your first device',
       }),
     ).toBeVisible();
     expect(
@@ -624,7 +624,7 @@ describe('App', () => {
     );
     render(<App />);
 
-    fireEvent.click(await screen.findByText('Skip'));
+    await screen.findByText('Add your first device');
     expect(screen.getByText('Add your first device')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Home' })).toHaveAttribute(
       'aria-current',
@@ -643,7 +643,7 @@ describe('App', () => {
   });
 
   it.each(['/sign-in', '/?landing=1'])(
-    'offers initial onboarding from ordinary auth route %s',
+    'shows Home immediately from ordinary auth route %s',
     async (route) => {
       window.history.replaceState({}, '', route);
       vi.stubGlobal('WebSocket', TestSocket);
@@ -672,26 +672,13 @@ describe('App', () => {
       render(<App />);
       expect(
         await screen.findByRole('heading', {
-          name: 'How will you use this device?',
+          name: 'Add your first device',
         }),
       ).toBeVisible();
-      expect(
-        screen.queryByRole('button', { name: 'Back' }),
-      ).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Watch here' }));
-      expect(
-        screen.getByRole('button', { name: 'Add a device' }),
-      ).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-      expect(
-        screen.queryByRole('button', { name: 'Add a device' }),
-      ).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-      expect(screen.getByText('Add your first device')).toBeVisible();
     },
   );
 
-  it('supports skipping and replaying Home setup', async () => {
+  it('opens camera setup directly and returns to Home', async () => {
     vi.stubGlobal('WebSocket', TestSocket);
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
     vi.stubGlobal(
@@ -721,13 +708,8 @@ describe('App', () => {
       }),
     );
     render(<App />);
-    const skip = await screen.findByRole('button', { name: 'Skip' });
-    fireEvent.click(screen.getByText('Watch here'));
-    expect(screen.getByText('Connect another device')).toHaveFocus();
-    fireEvent.click(screen.getByText('Back'));
-    expect(fetch).toHaveBeenCalledTimes(3);
-    fireEvent.click(skip);
-    expect(localStorage.getItem('beacon.homeGuide.v1.u')).toBe('seen');
+    await screen.findByText('Add your first device');
+    expect(screen.queryByText('Quick tour')).toBeNull();
     expect(screen.queryByText('Device setup guide')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add a device' })).toBeNull();
     expect(
@@ -743,13 +725,8 @@ describe('App', () => {
     ).toBeVisible();
     window.history.pushState({}, '', '/');
     fireEvent(window, new PopStateEvent('popstate'));
-    const setupGuide = await screen.findByRole('button', {
-      name: 'Quick tour',
-    });
-    fireEvent.click(setupGuide);
-    fireEvent.click(screen.getByText('Watch here'));
-    fireEvent.click(screen.getByText('Add a device'));
-    expect(window.location.pathname).toBe('/camera-mode');
+    await screen.findByText('Add your first device');
+    expect(screen.queryByText('Quick tour')).toBeNull();
   });
 
   it('tells a viewer with no camera grants to ask for access, not to add a camera', async () => {
@@ -775,9 +752,6 @@ describe('App', () => {
       ),
     );
     render(<App />);
-    await screen.findByText('Get camera access');
-    expect(screen.queryByText('Watch here')).toBeNull();
-    fireEvent.click(screen.getByText('Skip'));
     expect(
       await screen.findByText('No cameras shared with you yet'),
     ).toBeVisible();
@@ -1023,7 +997,6 @@ describe('App', () => {
       ),
     );
     render(<App />);
-    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     act(() => {
       window.history.pushState({}, '', '/trust');
@@ -1228,7 +1201,6 @@ describe('App', () => {
     vi.stubGlobal('fetch', fetch);
     render(<App />);
 
-    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     fireEvent.click(screen.getByRole('button', { name: 'Add device' }));
     fireEvent.click(
@@ -1592,7 +1564,6 @@ describe('App', () => {
         }),
     );
     render(<App />);
-    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
     fireEvent.click(screen.getByRole('button', { name: 'Activity' }));
 
@@ -1838,7 +1809,6 @@ describe('App', () => {
       ),
     );
     render(<App />);
-    fireEvent.click(await screen.findByText('Skip'));
     await screen.findByText('Add your first device');
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));

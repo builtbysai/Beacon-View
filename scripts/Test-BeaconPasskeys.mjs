@@ -209,7 +209,7 @@ try {
   await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await page
     .getByRole('heading', {
-      name: /Add your first device|How will you use this device/,
+      name: 'Add your first device',
     })
     .waitFor({ timeout: 20000 });
   assert.equal(
