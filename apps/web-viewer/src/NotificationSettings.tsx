@@ -566,16 +566,18 @@ function NotificationCameraRow({
               }}
             >
               <option value="">
-                {snoozed ? 'Extend snooze' : 'Snooze motion'}
+                {snoozed ? 'Reset snooze' : 'Snooze motion'}
               </option>
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="60">60 minutes</option>
+              {[15, 30, 60].map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes} {snoozed ? 'min from now' : 'minutes'}
+                </option>
+              ))}
             </select>
           </label>
           {snoozed && (
             <>
-              <small>
+              <small role="status">
                 Snoozed until{' '}
                 {snoozedUntil.toLocaleTimeString([], {
                   hour: 'numeric',
