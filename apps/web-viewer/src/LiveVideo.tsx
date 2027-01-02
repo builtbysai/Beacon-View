@@ -867,7 +867,11 @@ export function LiveVideo({
       const report = await peer.getStats();
       if (!active || !generation.current.isCurrent(currentGeneration)) return;
       const sample = readStreamQuality(report, previousBytes.current);
-      if (!sample) return;
+      if (!sample) {
+        previousBytes.current = null;
+        setQuality(null);
+        return;
+      }
       previousBytes.current = sample.previous;
       setQuality(sample.quality);
     }
@@ -1365,24 +1369,33 @@ export function LiveVideo({
             {quality && (
               <dl className="stream-quality" aria-label="Live stream quality">
                 <div>
+                  <dt>Video packets received</dt>
+                  <dd>{quality.packetsReceived ?? '—'}</dd>
+                </div>
+                <div>
+                  <dt>Frames decoded</dt>
+                  <dd>{quality.framesDecoded ?? '—'}</dd>
+                </div>
+                <div>
                   <dt>Path</dt>
                   <dd>{quality.path}</dd>
                 </div>
                 <div>
                   <dt>Video</dt>
                   <dd>
-                    {quality.fps} fps · {quality.bitrateKbps} kbps
+                    {quality.fps ?? '—'} fps · {quality.bitrateKbps ?? '—'} kbps
                   </dd>
                 </div>
                 <div>
                   <dt>Latency</dt>
                   <dd>
-                    {quality.rttMs} ms RTT · {quality.jitterMs} ms jitter
+                    {quality.rttMs ?? '—'} ms RTT · {quality.jitterMs ?? '—'} ms
+                    jitter
                   </dd>
                 </div>
                 <div>
                   <dt>Loss</dt>
-                  <dd>{quality.lostPackets} packets</dd>
+                  <dd>{quality.lostPackets ?? '—'} packets</dd>
                 </div>
               </dl>
             )}
