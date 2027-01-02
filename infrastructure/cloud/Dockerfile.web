@@ -17,4 +17,6 @@ RUN pnpm --filter @beacon/web-viewer build
 FROM caddy:2.10.2-alpine
 
 COPY --from=build /app/apps/web-viewer/dist /srv
+# Only content-addressed public assets from verified prior web images.
+COPY infrastructure/cloud/compat-assets /srv/compat-assets
 COPY infrastructure/cloud/Caddyfile /etc/caddy/Caddyfile

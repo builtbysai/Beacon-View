@@ -49,6 +49,16 @@ function trimAssets(cache) {
   });
 }
 
+// An earlier release could return the HTML shell with a 200 for a missing
+// hashed asset. Never reuse or cache that response as JavaScript/CSS/etc.
+function usableAsset(response) {
+  return (
+    response &&
+    response.ok &&
+    !/\btext\/html\b/i.test(response.headers.get('content-type') || '')
+  );
+}
+
 function isApiRequest(url) {
   return url.pathname.startsWith('/api/');
 }
@@ -92,21 +102,23 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/icons/')
   ) {
     event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ??
-          fetch(request).then((response) => {
-            if (response.ok) {
-              const copy = response.clone();
-              void caches
-                .open(CACHE_VERSION)
-                .then((cache) =>
-                  cache.put(request, copy).then(() => trimAssets(cache)),
-                );
-            }
-            return response;
-          }),
-      ),
+      caches.match(request).then(async (cached) => {
+        if (usableAsset(cached)) return cached;
+        if (cached) {
+          const cache = await caches.open(CACHE_VERSION);
+          await cache.delete(request);
+        }
+        const response = await fetch(request);
+        if (usableAsset(response)) {
+          const copy = response.clone();
+          void caches
+            .open(CACHE_VERSION)
+            .then((cache) =>
+              cache.put(request, copy).then(() => trimAssets(cache)),
+            );
+        }
+        return response;
+      }),
     );
   }
 });

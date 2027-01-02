@@ -70,6 +70,23 @@ import /etc/caddy/products/*.caddy
 		file_server
 	}
 
+	# Hashed assets must never fall through to the HTML app shell. During a
+	# qualified rollout, verified recent static assets remain available for
+	# tabs that still run an earlier entry bundle.
+	handle /assets/* {
+		root * /srv
+		try_files {path} /compat-assets{path} =404
+		header {
+			Cache-Control "public, max-age=31536000, immutable"
+			match status 200 304
+		}
+		file_server
+	}
+	# Compatibility assets are reached only through the original asset URL.
+	handle /compat-assets/* {
+		respond 404
+	}
+
 	# The deployed build's entry script, polled by open pages to offer an update (ADR 0118).
 	handle /version.json {
 		root * /srv
