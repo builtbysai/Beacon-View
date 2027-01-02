@@ -21,8 +21,7 @@ export function MotionSettingsPanel({
     name: string;
     capabilities?: Record<string, boolean | number | string> | undefined;
   }[];
-  /** Whether clips can be saved right now; when they cannot, record on
-   * motion looks set up but produces nothing, so say so (V63). */
+  /** Last known storage status, independent of camera activity. */
   driveState?:
     | 'checking'
     | 'unknown'
@@ -32,6 +31,7 @@ export function MotionSettingsPanel({
     | 'unavailable';
 }) {
   const [settings, setSettings] = useState<MotionSettings[] | null>(null);
+  const [saved, setSaved] = useState<MotionSettings[]>([]);
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,6 +56,7 @@ export function MotionSettingsPanel({
       .then((result) => {
         if (generation.current !== current) return;
         setSettings(result.cameras);
+        setSaved(result.cameras);
         setSelected(result.cameras[0]?.cameraId ?? '');
       })
       .catch(() => {
@@ -69,6 +70,44 @@ export function MotionSettingsPanel({
   }, [deviceId, reload]);
 
   const active = settings?.find((item) => item.cameraId === selected);
+
+  function isDirty(item: MotionSettings) {
+    const original = saved.find((entry) => entry.cameraId === item.cameraId);
+    return (
+      !original ||
+      item.enabled !== original.enabled ||
+      item.recordOnMotion !== original.recordOnMotion ||
+      item.sensitivity !== original.sensitivity ||
+      item.cooldownSeconds !== original.cooldownSeconds ||
+      item.quietHours?.start !== original.quietHours?.start ||
+      item.quietHours?.end !== original.quietHours?.end ||
+      item.quietHours?.timeZone !== original.quietHours?.timeZone
+    );
+  }
+
+  const camera = cameras.find((item) => item.id === selected);
+  const support = camera?.capabilities?.clipRecording;
+  const needsDrive = driveState === 'expired' || driveState === 'not_connected';
+  function clipHint() {
+    if (!active?.recordOnMotion)
+      return 'Request a short clip when motion is detected.';
+    if (!active.enabled)
+      return 'Motion detection is off. The clip preference is retained.';
+    if (support === false)
+      return 'This camera can’t record clips while streaming.';
+    if (driveState === 'unavailable')
+      return 'Clips are not available on this Beacon server.';
+    if (driveState === 'expired')
+      return 'Google Drive needs to be reconnected.';
+    if (driveState === 'not_connected') return 'Google Drive is not connected.';
+    if (driveState === 'checking') return 'Checking Google Drive…';
+    if (driveState !== 'ready') return 'Google Drive access is unverified.';
+    if (support !== true) return 'Clip recording support is unverified.';
+    const original = saved.find((item) => item.cameraId === active.cameraId);
+    if (!original?.recordOnMotion || !original.enabled)
+      return 'Save to request clips. Recording and upload are unconfirmed.';
+    return 'Clips requested. Recording and upload are unconfirmed.';
+  }
 
   function change(patch: Partial<MotionSettings>) {
     setSettings(
@@ -94,6 +133,11 @@ export function MotionSettingsPanel({
         { method: 'PUT', body: JSON.stringify(body) },
       );
       if (generation.current !== current) return;
+      setSaved((items) =>
+        items.map((item) =>
+          item.cameraId === cameraId ? result.settings : item,
+        ),
+      );
       setSettings(
         (items) =>
           items?.map((item) =>
@@ -125,8 +169,7 @@ export function MotionSettingsPanel({
         <div>
           <h3 id={`${helpId}-title`}>Motion</h3>
           <p id={helpId}>
-            Detection controls for this camera. Motion creates activity metadata
-            only.
+            Motion detection creates events. Short clips are optional.
           </p>
         </div>
       </div>
@@ -185,6 +228,7 @@ export function MotionSettingsPanel({
                   <option key={item.cameraId} value={item.cameraId}>
                     {cameras.find((camera) => camera.id === item.cameraId)
                       ?.name ?? 'Camera'}
+                    {isDirty(item) && ' — unsaved'}
                   </option>
                 ))}
               </select>
@@ -239,39 +283,38 @@ export function MotionSettingsPanel({
           <div className="camera-settings-form-row">
             <span>
               <strong>Record on motion</strong>
-              <small>Save a short clip when motion is detected.</small>
-              {active.recordOnMotion &&
-                cameras.find((camera) => camera.id === active.cameraId)
-                  ?.capabilities?.clipRecording === false && (
-                  <small role="alert">
-                    This phone’s camera can’t record clips while it streams, so
-                    none will be saved from it.
-                  </small>
-                )}
-              {active.recordOnMotion &&
-                (driveState === 'unknown' ||
-                  driveState === 'not_connected' ||
-                  driveState === 'expired' ||
-                  driveState === 'unavailable') && (
-                  <small role="alert">
-                    {driveState === 'unknown'
-                      ? 'Could not check Google Drive. Check your connection before relying on motion clips.'
-                      : driveState === 'unavailable'
-                        ? 'Clips are not available on this Beacon server, so none will be saved.'
-                        : driveState === 'expired'
-                          ? 'Google Drive needs to be reconnected, or no clips will be saved.'
-                          : 'Google Drive is not connected, so no clips will be saved.'}{' '}
-                    <a href="/settings?section=storage">
-                      Open Google Drive settings
-                    </a>
-                  </small>
-                )}
+              <small
+                id={`${helpId}-clips`}
+                role={
+                  active.recordOnMotion &&
+                  active.enabled &&
+                  (support === false ||
+                    needsDrive ||
+                    driveState === 'unavailable')
+                    ? 'alert'
+                    : 'status'
+                }
+              >
+                {clipHint()}
+                {active.recordOnMotion &&
+                  active.enabled &&
+                  support !== false &&
+                  needsDrive && (
+                    <>
+                      {' '}
+                      <a href="/settings?section=storage">
+                        Open Google Drive settings
+                      </a>
+                    </>
+                  )}
+              </small>
             </span>
             <label className="camera-settings-switch-label">
               <input
                 aria-label="Record a short clip when motion is detected"
                 className="visually-hidden"
                 type="checkbox"
+                aria-describedby={`${helpId}-clips`}
                 checked={active.recordOnMotion}
                 disabled={busy || !active.enabled}
                 onChange={(event) =>
@@ -402,7 +445,11 @@ export function MotionSettingsPanel({
           </fieldset>
 
           <div className="camera-motion-save-row">
-            <p role="status">{notice}</p>
+            <p role="status">
+              {!busy && isDirty(active)
+                ? `Unsaved changes for ${camera?.name ?? 'this camera'}`
+                : notice}
+            </p>
             <button type="submit" className="secondary" disabled={busy}>
               {busy ? 'Saving…' : 'Save motion settings'}
             </button>
